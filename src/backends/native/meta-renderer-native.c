@@ -157,6 +157,12 @@ meta_renderer_native_gpu_data_free (MetaRendererNativeGpuData *renderer_gpu_data
   g_free (renderer_gpu_data);
 }
 
+GList *
+meta_renderer_native_get_gpu_datas_list (MetaRendererNative  *renderer_native)
+{
+  return g_hash_table_get_values (renderer_native->gpu_datas);
+}
+
 MetaRendererNativeGpuData *
 meta_renderer_native_get_gpu_data (MetaRendererNative *renderer_native,
                                    MetaGpuKms         *gpu_kms)

@@ -65,7 +65,9 @@
 #include "backends/native/meta-kms-plane.h"
 #include "backends/native/meta-kms-utils.h"
 #include "backends/native/meta-onscreen-native.h"
+#include "backends/native/meta-render-device.h"
 #include "backends/native/meta-renderer-native.h"
+#include "backends/native/meta-renderer-native-private.h"
 #endif
 
 #include "linux-dmabuf-v1-server-protocol.h"
@@ -124,6 +126,7 @@ struct _MetaWaylandDmaBufManager
   dev_t main_device_id;
 
   GArray *formats;
+  GArray *primary_display_formats;
   MetaAnonymousFile *format_table_file;
   MetaWaylandDmaBufFeedback *default_feedback;
 };
@@ -1389,10 +1392,10 @@ ensure_scanout_tranche (MetaWaylandDmaBufSurfaceFeedback *surface_feedback,
     }
   else
     {
-      for (i = 0; i < dma_buf_manager->formats->len; i++)
+      for (i = 0; i < dma_buf_manager->primary_display_formats->len; i++)
         {
           MetaWaylandDmaBufFormat format =
-            g_array_index (dma_buf_manager->formats,
+            g_array_index (dma_buf_manager->primary_display_formats,
                            MetaWaylandDmaBufFormat,
                            i);
 
@@ -1621,16 +1624,33 @@ dma_buf_bind (struct wl_client *client,
 
       sent_formats = g_hash_table_new (NULL, NULL);
 
-      for (i = 0; i < dma_buf_manager->formats->len; i++)
+      for (i = 0; i < dma_buf_manager->primary_display_formats->len; i++)
         {
           MetaWaylandDmaBufFormat *format =
-            &g_array_index (dma_buf_manager->formats,
+            &g_array_index (dma_buf_manager->primary_display_formats,
                             MetaWaylandDmaBufFormat,
                             i);
 
           send_modifiers (resource, format, sent_formats);
         }
     }
+}
+
+static gboolean
+dma_buf_format_exists (MetaWaylandDmaBufManager *dma_buf_manager,
+                       MetaWaylandDmaBufFormat *new_format)
+{
+  for (int i = 0; i < dma_buf_manager->formats->len; i++)
+    {
+      MetaWaylandDmaBufFormat *format =
+        &g_array_index (dma_buf_manager->formats, MetaWaylandDmaBufFormat, i);
+
+      if (format->drm_format == new_format->drm_format
+          && format->drm_modifier == new_format->drm_modifier)
+        return TRUE;
+    }
+
+  return FALSE;
 }
 
 static void
@@ -1676,6 +1696,11 @@ add_format (MetaWaylandDmaBufManager *dma_buf_manager,
         .drm_modifier = modifiers[i],
         .table_index = dma_buf_manager->formats->len,
       };
+
+      // Verify that this format/mod pair does not already exist in the list
+      if (dma_buf_format_exists (dma_buf_manager, &format))
+        continue;
+
       g_array_append_val (dma_buf_manager->formats, format);
     }
 
@@ -1743,9 +1768,6 @@ init_formats (MetaWaylandDmaBufManager  *dma_buf_manager,
   int i;
   const MetaFormatInfo *format_info;
 
-  dma_buf_manager->formats = g_array_new (FALSE, FALSE,
-                                          sizeof (MetaWaylandDmaBufFormat));
-
   if (!meta_egl_query_dma_buf_formats (egl, egl_display, 0, NULL, &num_formats,
                                        error))
     return FALSE;
@@ -1778,7 +1800,6 @@ init_formats (MetaWaylandDmaBufManager  *dma_buf_manager,
       return FALSE;
     }
 
-  init_format_table (dma_buf_manager);
   return TRUE;
 }
 
@@ -1795,12 +1816,45 @@ init_default_feedback (MetaWaylandDmaBufManager *dma_buf_manager)
   priority = META_WAYLAND_DMA_BUF_TRANCHE_PRIORITY_DEFAULT;
   flags = META_WAYLAND_DMA_BUF_TRANCHE_FLAG_NONE;
   tranche = meta_wayland_dma_buf_tranche_new (dma_buf_manager->main_device_id,
-                                              dma_buf_manager->formats,
+                                              dma_buf_manager->primary_display_formats,
                                               priority,
                                               flags);
   meta_wayland_dma_buf_feedback_add_tranche (dma_buf_manager->default_feedback,
                                              tranche);
 }
+
+#ifdef HAVE_NATIVE_BACKEND
+static gboolean
+init_formats_for_secondary_gpu (MetaWaylandDmaBufManager  *dma_buf_manager,
+                                MetaEgl *egl,
+                                EGLDisplay primary_display,
+                                MetaRendererNativeGpuData *gpu_data,
+                                GError                   **error)
+{
+  EGLDisplay egl_display = meta_render_device_get_egl_display (gpu_data->render_device);
+  g_autoptr (GError) local_error = NULL;
+
+  // If this is the primary GPU, skip it since we already handled it
+  if (egl_display == primary_display)
+    return TRUE;
+
+  // do meta_egl_make_current
+  if (!meta_egl_make_current (egl,
+                              egl_display,
+                              EGL_NO_SURFACE, // TODO: need surface here?
+                              EGL_NO_SURFACE,
+                              gpu_data->secondary.egl_context,
+                              &local_error))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   "Failed to make current: %s", local_error->message);
+      return FALSE;
+    }
+
+  // TODO: restore original EGL context after?
+  return init_formats (dma_buf_manager, egl_display, error);
+}
+#endif
 
 /**
  * meta_wayland_dma_buf_manager_new:
@@ -1817,6 +1871,11 @@ meta_wayland_dma_buf_manager_new (MetaWaylandCompositor  *compositor,
   MetaContext *context =
     meta_wayland_compositor_get_context (compositor);
   MetaBackend *backend = meta_context_get_backend (context);
+  MetaRenderer *renderer = meta_backend_get_renderer (backend);
+#ifdef HAVE_NATIVE_BACKEND
+  MetaRendererNative *renderer_native = META_RENDERER_NATIVE (renderer);
+  g_autoptr (GList) gpu_datas = meta_renderer_native_get_gpu_datas_list (renderer_native);
+#endif
   MetaEgl *egl = meta_backend_get_egl (backend);
   ClutterBackend *clutter_backend = meta_backend_get_clutter_backend (backend);
   CoglContext *cogl_context = clutter_backend_get_cogl_context (clutter_backend);
@@ -1829,6 +1888,7 @@ meta_wayland_dma_buf_manager_new (MetaWaylandCompositor  *compositor,
   g_autoptr (MetaWaylandDmaBufManager) dma_buf_manager = NULL;
   const char *device_path = NULL;
   struct stat device_stat;
+  GList *l;
 
   g_assert (backend && egl && clutter_backend && cogl_context && egl_display);
 
@@ -1909,13 +1969,43 @@ initialize:
 
   dma_buf_manager->compositor = compositor;
   dma_buf_manager->main_device_id = device_id;
+  dma_buf_manager->formats = g_array_new (FALSE, FALSE,
+                                          sizeof (MetaWaylandDmaBufFormat));
 
+
+  // First add the formats for our primary display
   if (!init_formats (dma_buf_manager, egl_display, &local_error))
     {
       g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
                    "No supported formats detected: %s", local_error->message);
       return NULL;
     }
+
+  // Save a list of our primary gpu's formats, we will use this to create the
+  // default feedback list
+  dma_buf_manager->primary_display_formats = g_array_copy (dma_buf_manager->formats);
+
+#ifdef HAVE_NATIVE_BACKEND
+  // If we have native, then compile a list of all supported formats/mods for
+  // secondary gpus in the system. We will then filter this big list depending on
+  // the device/output being advertised.
+  for (l = gpu_datas; l; l = l->next)
+    {
+      MetaRendererNativeGpuData *data = l->data;
+
+      if (!init_formats_for_secondary_gpu (dma_buf_manager,
+                                           egl,
+                                           egl_display,
+                                           data,
+                                           &local_error))
+        {
+          g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                       "No supported formats detected: %s", local_error->message);
+          return NULL;
+        }
+    }
+#endif
+  init_format_table (dma_buf_manager);
 
   if (!wl_global_create (compositor->wayland_display,
                          &zwp_linux_dmabuf_v1_interface,
@@ -1973,6 +2063,7 @@ meta_wayland_dma_buf_manager_finalize (GObject *object)
   g_clear_pointer (&dma_buf_manager->format_table_file,
                    meta_anonymous_file_free);
   g_clear_pointer (&dma_buf_manager->formats, g_array_unref);
+  g_clear_pointer (&dma_buf_manager->primary_display_formats, g_array_unref);
   g_clear_pointer (&dma_buf_manager->default_feedback,
                    meta_wayland_dma_buf_feedback_free);
 
