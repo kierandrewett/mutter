@@ -214,6 +214,7 @@ clutter_private_headers = [
   'clutter-paint-volume-private.h',
   'clutter-private.h',
   'clutter-settings-private.h',
+  'clutter-snapshot-private.h',
   'clutter-stage-accessible-private.h',
   'clutter-stage-manager-accessible-private.h',
   'clutter-stage-manager-private.h',
