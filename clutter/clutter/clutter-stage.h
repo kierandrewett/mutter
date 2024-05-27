@@ -244,6 +244,8 @@ CLUTTER_EXPORT
 gboolean clutter_stage_pointing_input_foreach (ClutterStage                 *self,
                                                ClutterStageInputForeachFunc  func,
                                                gpointer                      user_data);
+CLUTTER_EXPORT
+void clutter_stage_enable_snapshots (ClutterStage *stage);
 
 CLUTTER_EXPORT
 gboolean clutter_stage_is_active (ClutterStage *stage);
