@@ -27,6 +27,11 @@
 
 G_BEGIN_DECLS
 
+#ifdef HAVE_NATIVE_BACKEND
+struct MetaRendererNativeGpuData;
+typedef struct _MetaRendererNativeGpuData MetaRendererNativeGpuData;
+#endif
+
 #define META_TYPE_MULTI_TEXTURE (meta_multi_texture_get_type ())
 META_EXPORT
 G_DECLARE_FINAL_TYPE (MetaMultiTexture,
@@ -39,6 +44,21 @@ META_EXPORT
 MetaMultiTexture * meta_multi_texture_new (MetaMultiTextureFormat   format,
                                            CoglTexture            **planes,
                                            int                      n_planes);
+
+#ifdef HAVE_NATIVE_BACKEND
+META_EXPORT MetaMultiTexture *
+meta_multi_texture_new_with_gpu (MetaMultiTextureFormat      format,
+                                 MetaRendererNativeGpuData  *primary_gpu_data,
+                                 MetaRendererNativeGpuData  *gpu_data,
+                                 CoglTexture               **planes,
+                                 int                         n_planes);
+
+META_EXPORT MetaMultiTexture *
+meta_multi_texture_new_simple_with_gpu (CoglTexture                *plane,
+                                        MetaMultiTextureFormat      format,
+                                        MetaRendererNativeGpuData  *primary_gpu_data,
+                                        MetaRendererNativeGpuData  *gpu_data);
+#endif
 
 META_EXPORT
 MetaMultiTexture * meta_multi_texture_new_simple (CoglTexture *plane);

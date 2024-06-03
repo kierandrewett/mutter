@@ -43,6 +43,9 @@
 #include "meta/meta-multi-texture.h"
 
 #include "meta/meta-enum-types.h"
+#ifdef HAVE_NATIVE_BACKEND
+#include "backends/native/meta-renderer-native-private.h"
+#endif
 
 struct _MetaMultiTexture
 {
@@ -52,9 +55,28 @@ struct _MetaMultiTexture
 
   int n_planes;
   CoglTexture **planes;
+
+#ifdef HAVE_NATIVE_BACKEND
+  MetaRendererNativeGpuData *primary_gpu_data;
+
+  struct {
+    MetaRendererNativeGpuData *gpu_data;
+    CoglTexture **planes;
+  } secondary_gpu;
+#endif
 };
 
 G_DEFINE_TYPE (MetaMultiTexture, meta_multi_texture, G_TYPE_OBJECT);
+
+static bool
+multi_texture_is_secondary (MetaMultiTexture *multi_texture)
+{
+#ifdef HAVE_NATIVE_BACKEND
+  return multi_texture->secondary_gpu.gpu_data != NULL;
+#else
+  return FALSE;
+#endif
+}
 
 /**
  * meta_multi_texture_get_format:
@@ -125,6 +147,14 @@ meta_multi_texture_get_plane (MetaMultiTexture *multi_texture,
   g_return_val_if_fail (META_IS_MULTI_TEXTURE (multi_texture), 0);
   g_return_val_if_fail (index < multi_texture->n_planes, NULL);
 
+#ifdef HAVE_NATIVE_BACKEND
+  // Perform a copy to the primary GPU if needed
+  if (multi_texture_is_secondary (multi_texture))
+    {
+      return NULL;
+    }
+#endif
+
   return multi_texture->planes[index];
 }
 
@@ -142,6 +172,11 @@ int
 meta_multi_texture_get_width (MetaMultiTexture *multi_texture)
 {
   g_return_val_if_fail (META_IS_MULTI_TEXTURE (multi_texture), 0);
+
+#ifdef HAVE_NATIVE_BACKEND
+  if (multi_texture_is_secondary (multi_texture))
+    return cogl_texture_get_width (multi_texture->secondary_gpu.planes[0]);
+#endif
 
   return cogl_texture_get_width (multi_texture->planes[0]);
 }
@@ -161,6 +196,11 @@ meta_multi_texture_get_height (MetaMultiTexture *multi_texture)
 {
   g_return_val_if_fail (META_IS_MULTI_TEXTURE (multi_texture), 0);
 
+#ifdef HAVE_NATIVE_BACKEND
+  if (multi_texture_is_secondary (multi_texture))
+    return cogl_texture_get_height (multi_texture->secondary_gpu.planes[0]);
+#endif
+
   return cogl_texture_get_height (multi_texture->planes[0]);
 }
 
@@ -174,6 +214,19 @@ meta_multi_texture_finalize (GObject *object)
     g_clear_object (&multi_texture->planes[i]);
 
   g_free (multi_texture->planes);
+
+#ifdef HAVE_NATIVE_BACKEND
+  if (multi_texture_is_secondary (multi_texture))
+    {
+      for (i = 0; i < multi_texture->n_planes; i++)
+        g_clear_object (&multi_texture->secondary_gpu.planes[i]);
+
+      g_free (multi_texture->secondary_gpu.planes);
+
+      g_clear_object (&multi_texture->secondary_gpu.gpu_data);
+      g_clear_object (&multi_texture->primary_gpu_data);
+    }
+#endif
 
   G_OBJECT_CLASS (meta_multi_texture_parent_class)->finalize (object);
 }
@@ -247,6 +300,57 @@ meta_multi_texture_new_simple (CoglTexture *plane)
   return multi_texture;
 }
 
+#ifdef HAVE_NATIVE_BACKEND
+MetaMultiTexture *
+meta_multi_texture_new_with_gpu (MetaMultiTextureFormat      format,
+                                 MetaRendererNativeGpuData  *primary_gpu_data,
+                                 MetaRendererNativeGpuData  *gpu_data,
+                                 CoglTexture               **planes,
+                                 int                         n_planes)
+{
+  MetaMultiTexture *multi_texture;
+
+  g_return_val_if_fail (planes != NULL, NULL);
+  g_return_val_if_fail (n_planes > 0, NULL);
+
+  multi_texture = g_object_new (META_TYPE_MULTI_TEXTURE, NULL);
+  multi_texture->format = format;
+  multi_texture->n_planes = n_planes;
+  // Still zero initialize planes here
+  multi_texture->planes = g_malloc (sizeof (CoglTexture *) * n_planes);
+  memset (multi_texture->planes, 0, sizeof (CoglTexture *) * n_planes);
+  multi_texture->primary_gpu_data = gpu_data;
+  multi_texture->secondary_gpu.gpu_data = gpu_data;
+  multi_texture->secondary_gpu.planes = planes;
+
+  return multi_texture;
+}
+
+MetaMultiTexture *
+meta_multi_texture_new_simple_with_gpu (CoglTexture                *plane,
+                                        MetaMultiTextureFormat      format,
+                                        MetaRendererNativeGpuData  *primary_gpu_data,
+                                        MetaRendererNativeGpuData  *gpu_data)
+{
+  MetaMultiTexture *multi_texture;
+
+  g_return_val_if_fail (plane != NULL, NULL);
+
+  multi_texture = g_object_new (META_TYPE_MULTI_TEXTURE, NULL);
+  multi_texture->format = META_MULTI_TEXTURE_FORMAT_SIMPLE;
+  multi_texture->n_planes = 1;
+  multi_texture->planes = g_malloc (sizeof (CoglTexture *));
+  multi_texture->planes[0] = NULL;
+  multi_texture->primary_gpu_data = gpu_data;
+  multi_texture->secondary_gpu.gpu_data = gpu_data;
+  multi_texture->secondary_gpu.planes = g_malloc (sizeof (CoglTexture *));
+  multi_texture->secondary_gpu.planes[0] = plane;
+
+  return multi_texture;
+}
+#endif
+
+
 /**
  * meta_multi_texture_to_string:
  * @multi_texture: a #MetaMultiTexture
@@ -281,6 +385,23 @@ meta_multi_texture_to_string (MetaMultiTexture *multi_texture)
                               plane,
                               cogl_pixel_format_to_string (plane_format));
     }
+
+#ifdef HAVE_NATIVE_BACKEND
+  if (multi_texture_is_secondary (multi_texture))
+    {
+      g_string_append (str, "  .secondary_gpu.planes   =  {\n");
+
+      for (i = 0; i < multi_texture->n_planes; i++)
+        {
+          CoglTexture *plane = multi_texture->secondary_gpu.planes[i];
+          CoglPixelFormat plane_format = _cogl_texture_get_format (plane);
+
+          g_string_append_printf (str, "    (%p) { .format = %s },\n",
+                                  plane,
+                                  cogl_pixel_format_to_string (plane_format));
+        }
+    }
+#endif
 
   g_string_append (str, "  }\n");
   g_string_append (str, "}");
