@@ -1276,6 +1276,7 @@ static void
 init_stage (MetaBackend *backend)
 {
   MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
+  const char *enable_snapshot;
 
   priv->stage = meta_stage_new (backend);
 
@@ -1283,9 +1284,13 @@ init_stage (MetaBackend *backend)
 
   META_BACKEND_GET_CLASS (backend)->select_stage_events (backend);
 
-  if (meta_settings_is_experimental_feature_enabled (priv->settings,
-                                                     META_EXPERIMENTAL_FEATURE_SNAPSHOT))
-    clutter_stage_enable_snapshots (CLUTTER_STAGE (priv->stage));
+  enable_snapshot = g_getenv ("META_ENABLE_SNAPSHOT");
+  if ((enable_snapshot && g_strcmp0 (enable_snapshot, "1") == 0) ||
+      (!enable_snapshot && meta_settings_is_experimental_feature_enabled (priv->settings,
+                                                                          META_EXPERIMENTAL_FEATURE_SNAPSHOT)))
+    {
+      clutter_stage_enable_snapshots (CLUTTER_STAGE (priv->stage));
+    }
 }
 
 static void
