@@ -310,6 +310,8 @@ experimental_features_handler (GVariant *features_variant,
         feature = META_EXPERIMENTAL_FEATURE_VARIABLE_REFRESH_RATE;
       else if (g_str_equal (feature_str, "xwayland-native-scaling"))
         feature = META_EXPERIMENTAL_FEATURE_XWAYLAND_NATIVE_SCALING;
+      else if (g_str_equal (feature_str, "snapshot"))
+        feature = META_EXPERIMENTAL_FEATURE_SNAPSHOT;
 
       if (feature)
         g_message ("Enabling experimental feature '%s'", feature_str);
