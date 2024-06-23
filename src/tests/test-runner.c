@@ -2064,7 +2064,6 @@ test_case_do (TestCase    *test,
     {
       MetaTestClient *client;
       const char *window_id;
-      MetaWindow *window;
       MetaWindowActor *window_actor;
 
       if (argc != 2)
@@ -2073,11 +2072,10 @@ test_case_do (TestCase    *test,
       if (!test_case_parse_window_id (test, argv[1], &client, &window_id, error))
         return FALSE;
 
-      window = meta_test_client_find_window (client, window_id, error);
-      if (!window)
+      window_actor = meta_test_client_find_window_actor (client, window_id, error);
+      if (!window_actor)
         return FALSE;
 
-      window_actor = meta_window_actor_from_window (window);
       g_object_add_weak_pointer (G_OBJECT (window_actor),
                                  (gpointer *) &window_actor);
       while (window_actor && meta_window_actor_effect_in_progress (window_actor))
