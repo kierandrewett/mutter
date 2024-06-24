@@ -266,10 +266,18 @@ check_test_client_x11_state (MetaTestClient *test_client)
     }
 
   if (!meta_test_client_do (test_client, &error,
-                            "sync",
+                            "sync_x11",
                             NULL))
     {
-      g_error ("Failed to sync test client '%s': %s",
+      g_error ("Failed to sync test client first time '%s': %s",
+               meta_test_client_get_id (test_client), error->message);
+    }
+
+  if (!meta_test_client_do (test_client, &error,
+                            "sync_x11",
+                            NULL))
+    {
+      g_error ("Failed to sync test client second time '%s': %s",
                meta_test_client_get_id (test_client), error->message);
     }
 

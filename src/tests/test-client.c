@@ -667,15 +667,31 @@ process_line (const char *line)
 
       g_hash_table_remove_all (windows);
     }
-  else if (strcmp (argv[0], "sync") == 0)
+  else if (strcmp (argv[0], "sync_x11") == 0)
     {
       if (argc != 1)
         {
-          g_print ("usage: sync\n");
+          g_print ("usage: sync_x11\n");
+          goto fail;
+        }
+
+      if (wayland)
+        {
+          g_print ("%s not supported under wayland\n", argv[0]);
           goto fail;
         }
 
       gdk_display_sync (gdk_display_get_default ());
+    }
+  else if (strcmp (argv[0], "flush") == 0)
+    {
+      if (argc != 1)
+        {
+          g_print ("usage: flush\n");
+          goto fail;
+        }
+
+      /* dummy command, gdk_display_flush() is called after processing line anyway */
     }
   else if (strcmp (argv[0], "set_counter") == 0)
     {
