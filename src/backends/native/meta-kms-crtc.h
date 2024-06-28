@@ -44,6 +44,12 @@ typedef struct _MetaKmsCrtcState
     int size;
     gboolean supported;
   } gamma;
+
+  struct {
+    MetaGlobalIet *value;
+    int size;
+    gboolean supported;
+  } global_iet;
 } MetaKmsCrtcState;
 
 #define META_TYPE_KMS_CRTC (meta_kms_crtc_get_type ())
@@ -72,3 +78,12 @@ void meta_kms_crtc_update_shortterm_max_dispatch_duration (MetaKmsCrtc *crtc,
                                                            int64_t      duration_us);
 
 int64_t meta_kms_crtc_get_deadline_evasion (MetaKmsCrtc *crtc);
+
+MetaGlobalIet * meta_crtc_global_iet_new (int             size,
+                                          const uint32_t *iet);
+
+MetaGlobalIet * meta_crtc_global_iet_copy (const MetaGlobalIet *global_iet);
+
+void meta_crtc_global_iet_free (MetaGlobalIet *global_iet);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (MetaGlobalIet, meta_crtc_global_iet_free)

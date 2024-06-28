@@ -125,6 +125,11 @@ typedef struct _MetaKmsCrtcUpdate
     gboolean has_update;
     gboolean is_enabled;
   } vrr;
+
+  struct {
+    gboolean has_update;
+    MetaGlobalIet *state;
+  } global_iet;
 } MetaKmsCrtcUpdate;
 
 typedef struct _MetaKmsPageFlipListener

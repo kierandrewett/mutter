@@ -526,6 +526,26 @@ meta_kms_update_set_vrr (MetaKmsUpdate *update,
   update_latch_crtc (update, crtc);
 }
 
+void
+meta_kms_update_set_global_iet (MetaKmsUpdate       *update,
+                                MetaKmsCrtc         *crtc,
+                                const MetaGlobalIet *global_iet)
+{
+  MetaKmsCrtcUpdate *crtc_update;
+  MetaGlobalIet *global_iet_update = NULL;
+
+  g_assert (meta_kms_crtc_get_device (crtc) == update->device);
+
+  if(global_iet)
+    global_iet_update = meta_crtc_global_iet_copy (global_iet);
+
+  crtc_update = ensure_crtc_update (update, crtc);
+  crtc_update->global_iet.state = global_iet_update;
+  crtc_update->global_iet.has_update = TRUE;
+
+  update_latch_crtc (update, crtc);
+}
+
 static MetaKmsCrtcColorUpdate *
 ensure_color_update (MetaKmsUpdate *update,
                      MetaKmsCrtc   *crtc)
@@ -577,6 +597,14 @@ meta_kms_crtc_color_updates_free (MetaKmsCrtcColorUpdate *color_update)
   if (color_update->gamma.has_update)
     g_clear_pointer (&color_update->gamma.state, meta_gamma_lut_free);
   g_free (color_update);
+}
+
+static void
+meta_kms_crtc_updates_free (MetaKmsCrtcUpdate *crtc_update)
+{
+  if (crtc_update->global_iet.has_update)
+    g_clear_pointer (&crtc_update->global_iet.state, meta_crtc_global_iet_free);
+  g_free (crtc_update);
 }
 
 void
@@ -1008,6 +1036,7 @@ merge_crtc_updates_from (MetaKmsUpdate *update,
       el = find_crtc_update_link_for (update, crtc);
       if (el)
         {
+          meta_kms_crtc_updates_free (el->data);
           MetaKmsCrtcUpdate *crtc_update = el->data;
 
           if (other_crtc_update->vrr.has_update)

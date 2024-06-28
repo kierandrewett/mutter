@@ -152,6 +152,10 @@ void meta_kms_update_set_vrr (MetaKmsUpdate *update,
                               MetaKmsCrtc   *crtc,
                               gboolean       enabled);
 
+void meta_kms_update_set_global_iet (MetaKmsUpdate       *update,
+                                     MetaKmsCrtc         *crtc,
+                                     const MetaGlobalIet *global_iet);
+
 META_EXPORT_TEST
 void meta_kms_update_set_crtc_gamma (MetaKmsUpdate      *update,
                                      MetaKmsCrtc        *crtc,

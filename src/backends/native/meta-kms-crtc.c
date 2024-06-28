@@ -30,6 +30,13 @@
 
 #define DEADLINE_EVASION_CONSTANT_US 200
 
+#ifdef HAVE_LIBGHE
+#include <ghe.h>
+#endif
+
+#define DEADLINE_EVASION_US 800
+#define DEADLINE_EVASION_WITH_KMS_TOPIC_US 1000
+
 #define MINIMUM_REFRESH_RATE 30.f
 
 typedef struct _MetaKmsCrtcPropTable
@@ -223,14 +230,84 @@ read_gamma_state (MetaKmsCrtc       *crtc,
     read_crtc_legacy_gamma (crtc, crtc_state, impl_device, drm_crtc);
 }
 
+void
+meta_crtc_global_iet_free (MetaGlobalIet *global_iet)
+{
+  g_free (global_iet->iet);
+  g_free (global_iet);
+}
+
+MetaGlobalIet *
+meta_crtc_global_iet_new (int             size,
+                          const uint32_t *iet)
+{
+  MetaGlobalIet *global_iet;
+
+  global_iet = g_new0 (MetaGlobalIet, 1);
+  *global_iet = (MetaGlobalIet) {
+    .size = size,
+    .iet = g_memdup2 (iet, size * sizeof (*iet)),
+  };
+
+  return global_iet;
+}
+
+MetaGlobalIet *
+meta_crtc_global_iet_copy (const MetaGlobalIet *global_iet)
+{
+  g_return_val_if_fail (global_iet != NULL, NULL);
+
+  return meta_crtc_global_iet_new (global_iet->size, global_iet->iet);
+}
+
+#ifdef HAVE_LIBGHE
+static void
+fetch_iet_lut_from_algo (MetaKmsCrtc       *crtc,
+                         MetaKmsCrtcState  *crtc_state,
+                         drmModeCrtc       *drm_crtc,
+                         uint32_t          *histogram,
+                         int                fd,
+                         size_t             length)
+
+{
+  MetaKmsProp *prop;
+  uint32_t size;
+  struct globalhist_args *args_ptr =
+         (struct globalhist_args *) g_malloc (sizeof(struct globalhist_args));
+
+  args_ptr->resolution_x = drm_crtc->width;
+  args_ptr->resolution_y = drm_crtc->height;
+  memcpy (args_ptr->histogram, histogram, length);
+
+  set_histogram_data_bin (args_ptr);
+
+  prop = &crtc->prop_table.props[META_KMS_CRTC_PROP_GLOBAL_IET];
+
+  if (!prop->prop_id)
+    return;
+
+  size = GLOBALHIST_IET_LUT_LENGTH;
+  crtc_state->global_iet.size = size;
+  crtc_state->global_iet.supported = TRUE;
+  crtc_state->global_iet.value = meta_crtc_global_iet_new (size, args_ptr->dietfactor);
+
+  g_free(args_ptr);
+}
+#endif
+
 static void
 read_crtc_global_histogram_and_fetch_iet (MetaKmsCrtc       *crtc,
-                                          MetaKmsImplDevice *impl_device)
+                                          MetaKmsCrtcState  *crtc_state,
+                                          MetaKmsImplDevice *impl_device,
+                                          drmModeCrtc       *drm_crtc)
 {
   MetaKmsProp *prop;
   drmModePropertyBlobPtr histogram_blob = NULL;
-  uint32_t blob_id, *histogram_ptr;
+  uint32_t blob_id;
   int fd;
+
+  crtc_state->global_iet.size = 0;
+  crtc_state->global_iet.supported = FALSE;
 
   prop = &crtc->prop_table.props[META_KMS_CRTC_PROP_GLOBAL_HISTOGRAM];
   if(!prop)
@@ -247,6 +324,10 @@ read_crtc_global_histogram_and_fetch_iet (MetaKmsCrtc       *crtc,
     return;
 
   /* Fetch IET LUT */
+#ifdef HAVE_LIBGHE
+  fetch_iet_lut_from_algo (crtc, crtc_state, drm_crtc, histogram_blob->data, fd, histogram_blob->length);
+#endif
+  drmModeFreePropertyBlob (histogram_blob);
 }
 
 static gboolean
@@ -327,7 +408,11 @@ meta_kms_crtc_read_state (MetaKmsCrtc             *crtc,
 
   read_gamma_state (crtc, &crtc_state, impl_device, drm_crtc);
 
-  read_crtc_global_histogram_and_fetch_iet (crtc, impl_device);
+  if (read_histogram)
+     read_crtc_global_histogram_and_fetch_iet (crtc,
+                                               &crtc_state,
+                                               impl_device,
+                                               drm_crtc);
 
   if (!crtc_state.is_active)
     {
@@ -341,6 +426,9 @@ meta_kms_crtc_read_state (MetaKmsCrtc             *crtc,
 
   g_clear_pointer (&crtc->current_state.gamma.value,
                    meta_gamma_lut_free);
+  g_clear_pointer (&crtc->current_state.global_iet.value,
+                   meta_crtc_global_iet_free);
+
   crtc->current_state = crtc_state;
 
   meta_topic (META_DEBUG_KMS,
@@ -352,7 +440,6 @@ meta_kms_crtc_read_state (MetaKmsCrtc             *crtc,
               changes == META_KMS_RESOURCE_CHANGE_NONE
                 ? "no"
                 : "yes");
-
 
   return changes;
 }
@@ -448,6 +535,7 @@ meta_kms_crtc_predict_state_in_impl (MetaKmsCrtc   *crtc,
   for (l = crtc_updates; l; l = l->next)
     {
       MetaKmsCrtcUpdate *crtc_update = l->data;
+      MetaGlobalIet *global_iet = crtc_update->global_iet.state;
 
       if (crtc_update->crtc != crtc)
         continue;
@@ -455,6 +543,14 @@ meta_kms_crtc_predict_state_in_impl (MetaKmsCrtc   *crtc,
       if (crtc_update->vrr.has_update)
         crtc->current_state.vrr.enabled = !!crtc_update->vrr.is_enabled;
 
+      if (crtc_update->global_iet.has_update)
+        {
+          if (global_iet)
+            global_iet = meta_crtc_global_iet_copy (global_iet);
+
+          g_clear_pointer (&crtc->current_state.global_iet.value, meta_crtc_global_iet_free);
+          crtc->current_state.global_iet.value = global_iet;
+        }
       break;
     }
 
@@ -526,6 +622,11 @@ init_properties (MetaKmsCrtc       *crtc,
          .name = "Global Histogram",
          .type = DRM_MODE_PROP_BLOB,
        },
+      [META_KMS_CRTC_PROP_GLOBAL_IET] =
+       {
+         .name = "Global IET",
+         .type = DRM_MODE_PROP_BLOB,
+       },
     },
     .histogram_enum = {
       [META_KMS_CRTC_HISTOGRAM_DISABLE] =
@@ -585,6 +686,7 @@ meta_kms_crtc_finalize (GObject *object)
   MetaKmsCrtc *crtc = META_KMS_CRTC (object);
 
   g_clear_pointer (&crtc->current_state.gamma.value, meta_gamma_lut_free);
+  g_clear_pointer (&crtc->current_state.global_iet.value, meta_crtc_global_iet_free);
 
   G_OBJECT_CLASS (meta_kms_crtc_parent_class)->finalize (object);
 }
