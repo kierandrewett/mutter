@@ -359,6 +359,136 @@ meta_wayland_dma_buf_feedback_copy (MetaWaylandDmaBufFeedback *feedback)
   return new_feedback;
 }
 
+static CoglTexture *
+meta_wayland_dma_buf_get_cogl_tex_simple (MetaWaylandBuffer  *buffer,
+                                          CoglPixelFormat     cogl_format,
+                                          EGLDisplay          egl_display,
+                                          GError            **error)
+{
+  MetaContext *context =
+    meta_wayland_compositor_get_context (buffer->compositor);
+  MetaBackend *backend = meta_context_get_backend (context);
+  MetaEgl *egl = meta_backend_get_egl (backend);
+  ClutterBackend *clutter_backend = meta_backend_get_clutter_backend (backend);
+  CoglContext *cogl_context = clutter_backend_get_cogl_context (clutter_backend);
+  MetaWaylandDmaBufBuffer *dma_buf = buffer->dma_buf.dma_buf;
+  EGLImageKHR egl_image;
+  CoglEglImageFlags flags;
+  CoglTexture *cogl_texture;
+  uint64_t modifiers[META_WAYLAND_DMA_BUF_MAX_FDS];
+  uint32_t n_planes;
+
+  for (n_planes = 0; n_planes < META_WAYLAND_DMA_BUF_MAX_FDS; n_planes++)
+    {
+      if (dma_buf->fds[n_planes] < 0)
+        break;
+
+      modifiers[n_planes] = dma_buf->drm_modifier;
+    }
+
+  egl_image = meta_egl_create_dmabuf_image (egl,
+                                            egl_display,
+                                            dma_buf->width,
+                                            dma_buf->height,
+                                            dma_buf->drm_format,
+                                            n_planes,
+                                            dma_buf->fds,
+                                            dma_buf->strides,
+                                            dma_buf->offsets,
+                                            modifiers,
+                                            error);
+  if (egl_image == EGL_NO_IMAGE_KHR)
+    return NULL;
+
+  flags = COGL_EGL_IMAGE_FLAG_NO_GET_DATA;
+  cogl_texture = cogl_egl_texture_2d_new_from_image (cogl_context,
+                                                     dma_buf->width,
+                                                     dma_buf->height,
+                                                     cogl_format,
+                                                     egl_image,
+                                                     flags,
+                                                     error);
+
+  meta_egl_destroy_image (egl, egl_display, egl_image, NULL);
+
+  return cogl_texture;
+}
+
+static CoglTexture **
+meta_wayland_dma_buf_get_cogl_tex (MetaWaylandBuffer     *buffer,
+                                   MetaMultiTextureFormat multi_format,
+                                   EGLDisplay             egl_display,
+                                   GError               **error)
+{
+  MetaContext *context =
+    meta_wayland_compositor_get_context (buffer->compositor);
+  MetaBackend *backend = meta_context_get_backend (context);
+  MetaEgl *egl = meta_backend_get_egl (backend);
+  ClutterBackend *clutter_backend = meta_backend_get_clutter_backend (backend);
+  CoglContext *cogl_context = clutter_backend_get_cogl_context (clutter_backend);
+  MetaWaylandDmaBufBuffer *dma_buf = buffer->dma_buf.dma_buf;
+  g_autoptr (GPtrArray) planes = NULL;
+  int n_planes, i;
+  const MetaMultiTextureFormatInfo *mt_format_info;
+
+  mt_format_info = meta_multi_texture_format_get_info (multi_format);
+  n_planes = mt_format_info->n_planes;
+
+  /* Each EGLImage is a plane in the final CoglMultiPlaneTexture */
+  planes = g_ptr_array_new_full (n_planes, g_object_unref);
+
+  for (i = 0; i < n_planes; i++)
+    {
+      EGLImageKHR egl_image;
+      CoglEglImageFlags flags;
+      CoglTexture *cogl_texture;
+      uint32_t drm_format = 0;
+      const MetaFormatInfo *plane_format_info;
+      int plane_index = mt_format_info->plane_indices[i];
+      CoglPixelFormat subformat = mt_format_info->subformats[i];
+      int horizontal_factor = mt_format_info->hsub[i];
+      int vertical_factor = mt_format_info->vsub[i];
+
+      plane_format_info = meta_format_info_from_cogl_format (subformat);
+      g_return_val_if_fail (plane_format_info != NULL, FALSE);
+      drm_format = plane_format_info->drm_format;
+
+      egl_image = meta_egl_create_dmabuf_image (egl,
+                                                egl_display,
+                                                dma_buf->width /
+                                                horizontal_factor,
+                                                dma_buf->height /
+                                                vertical_factor,
+                                                drm_format,
+                                                1,
+                                                &dma_buf->fds[plane_index],
+                                                &dma_buf->strides[plane_index],
+                                                &dma_buf->offsets[plane_index],
+                                                &dma_buf->drm_modifier,
+                                                error);
+      if (egl_image == EGL_NO_IMAGE_KHR)
+        return NULL;
+
+      flags = COGL_EGL_IMAGE_FLAG_NO_GET_DATA;
+      cogl_texture = cogl_egl_texture_2d_new_from_image (cogl_context,
+                                                         dma_buf->width,
+                                                         dma_buf->height,
+                                                         subformat,
+                                                         egl_image,
+                                                         flags,
+                                                         error);
+
+      meta_egl_destroy_image (egl, egl_display, egl_image, NULL);
+
+      if (!cogl_texture)
+        return NULL;
+
+      g_ptr_array_add (planes, cogl_texture);
+    }
+
+  return (CoglTexture**) g_ptr_array_free (g_steal_pointer (&planes), FALSE);
+}
+
 static gboolean
 meta_wayland_dma_buf_realize_texture (MetaWaylandBuffer  *buffer,
                                       GError            **error)
@@ -366,7 +496,6 @@ meta_wayland_dma_buf_realize_texture (MetaWaylandBuffer  *buffer,
   MetaContext *context =
     meta_wayland_compositor_get_context (buffer->compositor);
   MetaBackend *backend = meta_context_get_backend (context);
-  MetaEgl *egl = meta_backend_get_egl (backend);
   ClutterBackend *clutter_backend = meta_backend_get_clutter_backend (backend);
   CoglContext *cogl_context = clutter_backend_get_cogl_context (clutter_backend);
   EGLDisplay egl_display = cogl_egl_context_get_egl_display (cogl_context);
@@ -401,45 +530,11 @@ meta_wayland_dma_buf_realize_texture (MetaWaylandBuffer  *buffer,
 
   if (multi_format == META_MULTI_TEXTURE_FORMAT_SIMPLE)
     {
-      EGLImageKHR egl_image;
-      CoglEglImageFlags flags;
-      CoglTexture *cogl_texture;
-      uint64_t modifiers[META_WAYLAND_DMA_BUF_MAX_FDS];
-      uint32_t n_planes;
-
-      for (n_planes = 0; n_planes < META_WAYLAND_DMA_BUF_MAX_FDS; n_planes++)
-        {
-          if (dma_buf->fds[n_planes] < 0)
-            break;
-
-          modifiers[n_planes] = dma_buf->drm_modifier;
-        }
-
-      egl_image = meta_egl_create_dmabuf_image (egl,
-                                                egl_display,
-                                                dma_buf->width,
-                                                dma_buf->height,
-                                                dma_buf->drm_format,
-                                                n_planes,
-                                                dma_buf->fds,
-                                                dma_buf->strides,
-                                                dma_buf->offsets,
-                                                modifiers,
-                                                error);
-      if (egl_image == EGL_NO_IMAGE_KHR)
-        return FALSE;
-
-      flags = COGL_EGL_IMAGE_FLAG_NO_GET_DATA;
-      cogl_texture = cogl_egl_texture_2d_new_from_image (cogl_context,
-                                                         dma_buf->width,
-                                                         dma_buf->height,
-                                                         cogl_format,
-                                                         egl_image,
-                                                         flags,
-                                                         error);
-
-      meta_egl_destroy_image (egl, egl_display, egl_image, NULL);
-
+      CoglTexture *cogl_texture =
+        meta_wayland_dma_buf_get_cogl_tex_simple (buffer,
+                                                  cogl_format,
+                                                  egl_display,
+                                                  error);
       if (!cogl_texture)
         return FALSE;
 
@@ -448,68 +543,18 @@ meta_wayland_dma_buf_realize_texture (MetaWaylandBuffer  *buffer,
     }
   else
     {
-      CoglTexture **textures;
-      g_autoptr (GPtrArray) planes = NULL;
-      int n_planes, i;
-      const MetaMultiTextureFormatInfo *mt_format_info;
+      const MetaMultiTextureFormatInfo *mt_format_info =
+        meta_multi_texture_format_get_info (multi_format);
+      int n_planes = mt_format_info->n_planes;
 
-      mt_format_info = meta_multi_texture_format_get_info (multi_format);
-      n_planes = mt_format_info->n_planes;
+      CoglTexture **textures =
+        meta_wayland_dma_buf_get_cogl_tex (buffer,
+                                           multi_format,
+                                           egl_display,
+                                           error);
+      if (!textures)
+        return FALSE;
 
-      /* Each EGLImage is a plane in the final CoglMultiPlaneTexture */
-      planes = g_ptr_array_new_full (n_planes, g_object_unref);
-
-      for (i = 0; i < n_planes; i++)
-        {
-          EGLImageKHR egl_image;
-          CoglEglImageFlags flags;
-          CoglTexture *cogl_texture;
-          uint32_t drm_format = 0;
-          const MetaFormatInfo *plane_format_info;
-          int plane_index = mt_format_info->plane_indices[i];
-          CoglPixelFormat subformat = mt_format_info->subformats[i];
-          int horizontal_factor = mt_format_info->hsub[i];
-          int vertical_factor = mt_format_info->vsub[i];
-
-          plane_format_info = meta_format_info_from_cogl_format (subformat);
-          g_return_val_if_fail (plane_format_info != NULL, FALSE);
-          drm_format = plane_format_info->drm_format;
-
-          egl_image = meta_egl_create_dmabuf_image (egl,
-                                                    egl_display,
-                                                    dma_buf->width /
-                                                    horizontal_factor,
-                                                    dma_buf->height /
-                                                    vertical_factor,
-                                                    drm_format,
-                                                    1,
-                                                    &dma_buf->fds[plane_index],
-                                                    &dma_buf->strides[plane_index],
-                                                    &dma_buf->offsets[plane_index],
-                                                    &dma_buf->drm_modifier,
-                                                    error);
-          if (egl_image == EGL_NO_IMAGE_KHR)
-            return FALSE;
-
-          flags = COGL_EGL_IMAGE_FLAG_NO_GET_DATA;
-          cogl_texture = cogl_egl_texture_2d_new_from_image (cogl_context,
-                                                             dma_buf->width,
-                                                             dma_buf->height,
-                                                             subformat,
-                                                             egl_image,
-                                                             flags,
-                                                             error);
-
-          meta_egl_destroy_image (egl, egl_display, egl_image, NULL);
-
-          if (!cogl_texture)
-            return FALSE;
-
-          g_ptr_array_add (planes, cogl_texture);
-        }
-
-      textures = (CoglTexture**) g_ptr_array_free (g_steal_pointer (&planes),
-                                                   FALSE);
       buffer->dma_buf.texture = meta_multi_texture_new (multi_format,
                                                         textures,
                                                         n_planes);
