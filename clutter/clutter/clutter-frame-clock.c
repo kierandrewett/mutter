@@ -793,34 +793,6 @@ clutter_frame_clock_estimate_max_update_time_us (ClutterFrameClock *frame_clock,
   return TRUE;
 }
 
-static gboolean
-should_update_now (ClutterFrameClock *frame_clock,
-                   int64_t            next_presentation_time_us,
-                   int64_t            next_smooth_presentation_time_us)
-{
-  /* There's no "idle period" if a frame was dispatched but not presented yet */
-  if (frame_clock->state >= CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_ONE)
-    return FALSE;
-
-  /* Next check is meaningful only for a page flip with timestamp */
-  if (!(frame_clock->prev_presentation->presentation_flags &
-        CLUTTER_FRAME_INFO_FLAG_VSYNC))
-    return FALSE;
-
-  /* Do not update now if we may hit the next refresh cycle after the previous
-   * frame
-   */
-  if (next_presentation_time_us == next_smooth_presentation_time_us)
-    return FALSE;
-
-  /* There was an idle period since the last presentation, so there seems
-   * be no constantly updating actor. In this case it's best to start
-   * working on the next update ASAP, this results in lowest average latency
-   * for sporadic user input.
-   */
-  return TRUE;
-}
-
 static void
 calculate_next_update_time_us (ClutterFrameClock *frame_clock,
                                int64_t           *out_next_update_time_us,
@@ -828,6 +800,7 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
                                gboolean          *out_is_target_presentation_time,
                                int64_t           *out_next_frame_deadline_us)
 {
+  const Frame *last_dispatch = frame_clock->prev_dispatch;
   const Frame *last_presentation = frame_clock->prev_presentation;
   int64_t last_presentation_time_us;
   int64_t now_us;
@@ -851,8 +824,6 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
       last_presentation->presentation_time_us == 0 ||
       !(last_presentation->presentation_flags & CLUTTER_FRAME_INFO_FLAG_VSYNC))
     {
-      const Frame *last_dispatch = frame_clock->prev_dispatch;
-
       *out_next_update_time_us =
         last_dispatch && last_dispatch->dispatch_time_us ?
         ((last_dispatch->dispatch_time_us -
@@ -944,9 +915,9 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
                                             now_us,
                                             refresh_interval_us);
 
-  if (should_update_now (frame_clock,
-                         next_presentation_time_us,
-                         next_smooth_presentation_time_us))
+  if ((frame_clock->state < CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_ONE) &&
+      last_dispatch &&
+      last_dispatch->dispatch_time_us < (now_us - 2 * refresh_interval_us))
     {
       *out_next_update_time_us = now_us;
       *out_next_presentation_time_us = next_presentation_time_us;
