@@ -31,6 +31,7 @@ typedef enum _MetaExperimentalFeature
   META_EXPERIMENTAL_FEATURE_NONE = 0,
   META_EXPERIMENTAL_FEATURE_KMS_MODIFIERS  = (1 << 0),
   META_EXPERIMENTAL_FEATURE_AUTOCLOSE_XWAYLAND  = (1 << 1),
+  META_EXPERIMENTAL_FEATURE_TEARING = (1 << 2),
 } MetaExperimentalFeature;
 
 typedef enum _MetaXwaylandExtension

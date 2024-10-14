@@ -153,6 +153,8 @@ struct _MetaOnscreenNative
   gboolean vrr_allowed;
   gboolean vrr_enabled;
 
+  gboolean is_tearing_allowed;
+
   MetaRendererView *view;
 
   GSource *render_source;
@@ -3463,6 +3465,9 @@ meta_onscreen_native_new (MetaRendererNative *renderer_native,
                           int                 height)
 {
   MetaOnscreenNative *onscreen_native;
+  MetaRenderer *renderer = META_RENDERER (renderer_native);
+  MetaBackend *backend = meta_renderer_get_backend (renderer);
+  MetaSettings *settings = meta_backend_get_settings (backend);
   CoglFramebufferDriverConfig driver_config;
   const MetaOutputInfo *output_info = meta_output_get_info (output);
 
@@ -3499,6 +3504,10 @@ meta_onscreen_native_new (MetaRendererNative *renderer_native,
                           G_CALLBACK (on_privacy_screen_enabled_changed),
                           onscreen_native);
     }
+
+  onscreen_native->is_tearing_allowed =
+    meta_settings_is_experimental_feature_enabled (
+      settings, META_EXPERIMENTAL_FEATURE_TEARING);
 
   return onscreen_native;
 }
