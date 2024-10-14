@@ -284,3 +284,7 @@ void meta_display_set_input_focus   (MetaDisplay *display,
 META_EXPORT
 void meta_display_unset_input_focus (MetaDisplay *display,
                                      guint32      timestamp);
+
+META_EXPORT
+MetaWindow *meta_display_get_window_from_id (MetaDisplay *display,
+                                             uint64_t     window_id);
