@@ -342,7 +342,7 @@ free_modifier_array (GArray *array)
   if (!array)
     return;
 
-  g_array_free (array, TRUE);
+  g_array_unref (array);
 }
 
 static void
@@ -391,7 +391,9 @@ update_formats (MetaKmsPlane      *plane,
 
   for (fmt_i = 0; fmt_i < blob_fmt->count_formats; fmt_i++)
     {
-      GArray *modifiers = g_array_new (FALSE, FALSE, sizeof (uint64_t));
+      g_autoptr (GArray) modifiers = NULL;
+
+      modifiers = g_array_new (FALSE, FALSE, sizeof (uint64_t));
 
       if (meta_is_topic_enabled (META_DEBUG_KMS))
         {
@@ -422,13 +424,13 @@ update_formats (MetaKmsPlane      *plane,
 
       if (modifiers->len == 0)
         {
-          free_modifier_array (modifiers);
+          g_clear_pointer (&modifiers, g_array_unref);
           modifiers = NULL;
         }
 
       g_hash_table_insert (plane->formats_modifiers,
                            GUINT_TO_POINTER (formats[fmt_i]),
-                           modifiers);
+                           g_steal_pointer (&modifiers));
     }
 
   drmModeFreePropertyBlob (blob);
