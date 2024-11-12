@@ -3949,8 +3949,16 @@ meta_window_move_resize_internal (MetaWindow          *window,
 
   did_placement = !window->placed && window->calc_placement;
 
-  /* We don't need it in the idle queue anymore. */
-  meta_window_unqueue (window, META_QUEUE_MOVE_RESIZE);
+  /* Generally, we don't need it in the idle queue anymore, but we
+   * keep it in idle queue on ACKed configurations from Wayland
+   * clients, as the ACKed configuration may be more stale than the
+   * idle wueued request. We detect an ACKed configuration as a
+   * FINISH_MOVE_RESIZE without CLIENT_RESIZE, as CLIENT_RESIZE
+   * indicates it's client initiated.
+   */
+  if ((flags & META_MOVE_RESIZE_WAYLAND_CLIENT_RESIZE) ||
+      !(flags & META_MOVE_RESIZE_WAYLAND_FINISH_MOVE_RESIZE))
+    meta_window_unqueue (window, META_QUEUE_MOVE_RESIZE);
 
   if ((flags & META_MOVE_RESIZE_RESIZE_ACTION) && (flags & META_MOVE_RESIZE_MOVE_ACTION))
     {
