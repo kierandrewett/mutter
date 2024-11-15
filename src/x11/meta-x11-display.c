@@ -618,6 +618,7 @@ query_xi_extension (MetaX11Display *x11_display)
     meta_fatal ("X server doesn't have the XInput extension, version 2.2 or newer");
 }
 
+#if defined(HAVE_X11) && !defined(HAVE_XWAYLAND)
 /*
  * Initialises the bell subsystem. This involves initialising
  * XKB (which, despite being a keyboard extension, is the
@@ -685,6 +686,7 @@ shutdown_x11_bell (MetaX11Display *x11_display)
                             XkbAudibleBellMask,
                             XkbAudibleBellMask);
 }
+#endif /* defined(HAVE_X11) && !defined(HAVE_XWAYLAND) */
 
 static void
 set_desktop_geometry_hint (MetaX11Display *x11_display)
@@ -1685,7 +1687,9 @@ meta_x11_display_new (MetaDisplay  *display,
                            G_CALLBACK (set_work_area_hint),
                            x11_display, 0);
 
+#if defined(HAVE_X11) && !defined(HAVE_XWAYLAND)
   init_x11_bell (x11_display);
+#endif
 
   meta_x11_startup_notification_init (x11_display);
   meta_x11_selection_init (x11_display);
