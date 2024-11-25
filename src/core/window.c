@@ -896,12 +896,18 @@ static gboolean
 meta_window_update_snap_id (MetaWindow *window,
                             uint32_t    pid)
 {
+  g_autoptr (GError) error = NULL;
+  g_autoptr (GKeyFile) portal_info_key_file = NULL;
   g_autofree char *security_label_filename = NULL;
   g_autofree char *security_label_contents = NULL;
+  g_autofree char *desktop_file = NULL;
+  g_autofree char *portal_info = NULL;
+  g_autofree char *pid_str = NULL;
   gsize i, security_label_contents_size = 0;
   char *contents_start;
   char *contents_end;
   char *sandboxed_app_id;
+  int portal_wait_status;
 
   g_return_val_if_fail (pid != 0, FALSE);
   g_return_val_if_fail (window->sandboxed_app_id == NULL, FALSE);
@@ -916,6 +922,40 @@ meta_window_update_snap_id (MetaWindow *window,
 
   if (!g_str_has_prefix (security_label_contents, SNAP_SECURITY_LABEL_PREFIX))
     return FALSE;
+
+  pid_str = g_strdup_printf ("%" PRIu32, pid);
+  if (!g_spawn_sync (NULL, (char **) (const char *[]) {
+                      "snap", "routine", "portal-info", pid_str, NULL,
+                     }, NULL, G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL,
+                     &portal_info, NULL, &portal_wait_status, &error))
+    goto fallback_snap_id;
+
+  if (!g_spawn_check_wait_status (portal_wait_status, &error))
+    goto fallback_snap_id;
+
+  portal_info_key_file = g_key_file_new ();
+  if (!g_key_file_load_from_data (portal_info_key_file, portal_info, -1,
+                                  G_KEY_FILE_NONE, &error))
+    goto fallback_snap_id;
+
+  if (!(desktop_file = g_key_file_get_string (portal_info_key_file,
+                                              "Snap Info", "DesktopFile",
+                                              &error)))
+    goto fallback_snap_id;
+
+  if (g_str_has_suffix (desktop_file, ".desktop"))
+    {
+      memset (desktop_file + strlen (desktop_file) - strlen (".desktop"), '\0',
+              strlen (".desktop"));
+    }
+
+  window->sandboxed_app_id = g_steal_pointer (&desktop_file);
+  return TRUE;
+
+fallback_snap_id:
+  g_assert (error != NULL);
+  g_warning ("Failed get SNAP portal info for pid %d (%s): %s",
+             pid, security_label_contents, error->message);
 
   /* We need to translate the security profile into the desktop-id.
    * The profile is in the form of 'snap.name-space.binary-name (current)'
