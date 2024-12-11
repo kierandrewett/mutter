@@ -105,7 +105,7 @@ meta_test_warp_on_hotplug (void)
 
   run_test_client_command (test_client, "create", "1", NULL);
   run_test_client_command (test_client, "show", "1", NULL);
-  run_test_client_command (test_client, "sync", NULL);
+  run_test_client_command (test_client, "flush", NULL);
 
   meta_wait_for_paint (test_context);
 

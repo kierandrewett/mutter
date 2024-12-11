@@ -233,6 +233,9 @@ check_test_client_x11_state (MetaTestClient *test_client)
     meta_backend_get_monitor_manager (test_backend);
   MetaLogicalMonitor *primary_logical_monitor;
   MetaMonitor *primary_monitor = NULL;
+  MetaBackend *backend = meta_context_get_backend (test_context);
+  ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
+
   GError *error = NULL;
 
   primary_logical_monitor =
@@ -246,11 +249,35 @@ check_test_client_x11_state (MetaTestClient *test_client)
       primary_monitor = g_list_first (monitors)->data;
     }
 
+  if (clutter_stage_peek_stage_views (stage) != NULL)
+    {
+      gboolean got_stage_update = FALSE;
+
+      g_signal_connect_swapped (stage, "after-update",
+                                G_CALLBACK (on_monitors_changed),
+                                &got_stage_update);
+
+      clutter_stage_schedule_update (stage);
+
+      while (!got_stage_update)
+        g_main_context_iteration (NULL, TRUE);
+
+      g_signal_handlers_disconnect_by_data (stage, &got_stage_update);
+    }
+
   if (!meta_test_client_do (test_client, &error,
-                            "sync",
+                            "sync_x11",
                             NULL))
     {
-      g_error ("Failed to sync test client '%s': %s",
+      g_error ("Failed to sync test client first time '%s': %s",
+               meta_test_client_get_id (test_client), error->message);
+    }
+
+  if (!meta_test_client_do (test_client, &error,
+                            "sync_x11",
+                            NULL))
+    {
+      g_error ("Failed to sync test client second time '%s': %s",
                meta_test_client_get_id (test_client), error->message);
     }
 
