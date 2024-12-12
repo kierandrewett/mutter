@@ -2515,6 +2515,7 @@ init_secondary_gpu_state_gpu_copy_mode (MetaRendererNative         *renderer_nat
   CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
   MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
   MetaEgl *egl = meta_onscreen_native_get_egl (onscreen_native);
+  uint32_t gbm_flags = GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING;
   MetaRenderDevice *render_device;
   MetaRenderDeviceGbm *render_device_gbm;
   struct gbm_device *gbm_device;
@@ -2526,6 +2527,17 @@ init_secondary_gpu_state_gpu_copy_mode (MetaRendererNative         *renderer_nat
   MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state;
   MetaGpuKms *gpu_kms;
   uint32_t format;
+  MetaRendererNativeGpuData *primary_gpu_data;
+  MetaRenderDevice *primary_render_device;
+  MetaRenderDeviceGbm *primary_render_device_gbm;
+  struct gbm_device *primary_gbm_device;
+  struct gbm_bo *gbm_bo;
+  EGLImageKHR egl_image;
+
+  primary_gpu_data = meta_renderer_native_get_gpu_data (renderer_native, onscreen_native->render_gpu);
+  primary_render_device = primary_gpu_data->render_device;
+  primary_render_device_gbm = META_RENDER_DEVICE_GBM (primary_render_device);
+  primary_gbm_device = meta_render_device_gbm_get_gbm_device (primary_render_device_gbm);
 
   render_device = renderer_gpu_data->render_device;
   egl_display = meta_render_device_get_egl_display (render_device);
@@ -2537,10 +2549,29 @@ init_secondary_gpu_state_gpu_copy_mode (MetaRendererNative         *renderer_nat
 
   render_device_gbm = META_RENDER_DEVICE_GBM (render_device);
   gbm_device = meta_render_device_gbm_get_gbm_device (render_device_gbm);
+
+  gbm_bo = gbm_bo_create (primary_gbm_device,
+                          width, height,
+                          format, gbm_flags);
+  if (!gbm_bo)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   "Failed to create gbm_bo: %s", g_strerror (errno));
+      return FALSE;
+    }
+  egl_image = meta_egl_ensure_gbm_bo_egl_image (egl,
+                                                egl_display,
+                                                gbm_bo,
+                                                error);
+  meta_egl_destroy_image (egl, egl_display, egl_image, NULL);
+  gbm_bo_destroy (gbm_bo);
+  if (!egl_image)
+    return FALSE;
+
   gbm_surface = gbm_surface_create (gbm_device,
                                     width, height,
                                     format,
-                                    GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
+                                    gbm_flags);
 
   if (!gbm_surface)
     {
