@@ -32,6 +32,7 @@ documentation and API references below first.
 
 ## Documentation
 
+- [Contributing](doc/contributing.md)
 - [Coding style and conventions](doc/coding-style.md)
 - [Git conventions](doc/git-conventions.md)
 - [Code overview](doc/code-overview.md)
