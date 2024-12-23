@@ -229,6 +229,9 @@ struct _ClutterActorClass
                                      ClutterPaintNode     *root,
                                      ClutterPaintContext  *paint_context);
 
+  void     (* snapshot)             (ClutterActor          *self,
+                                     ClutterSnapshot       *snapshot);
+
   gboolean (* touch_event)          (ClutterActor         *self,
                                      ClutterEvent         *event);
   void     (* resource_scale_changed) (ClutterActor *self);
@@ -285,6 +288,10 @@ void                            clutter_actor_paint                             
 CLUTTER_EXPORT
 void                            clutter_actor_continue_paint                    (ClutterActor                *self,
                                                                                  ClutterPaintContext         *paint_context);
+CLUTTER_EXPORT
+void                            clutter_actor_snapshot_child                    (ClutterActor                *self,
+                                                                                 ClutterActor                *child,
+                                                                                 ClutterSnapshot             *snapshot);
 CLUTTER_EXPORT
 ClutterPaintNode *              clutter_actor_create_texture_paint_node         (ClutterActor                *self,
                                                                                  CoglTexture                 *texture);

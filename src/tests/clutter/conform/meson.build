@@ -41,6 +41,7 @@ clutter_conform_tests_general_tests = [
   'gesture-relationship',
   'interval',
   'pipeline-cache',
+  'snapshot',
   'timeline',
   'timeline-interpolate',
   'timeline-progress',

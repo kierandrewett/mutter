@@ -6,6 +6,7 @@
     <value nick="autoclose-xwayland" value="4"/>
     <value nick="variable-refresh-rate" value="8"/>
     <value nick="xwayland-native-scaling" value="16"/>
+    <value nick="snapshot" value="32"/>
   </flags>
 
   <schema id="org.gnome.mutter" path="/org/gnome/mutter/"
@@ -143,6 +144,11 @@
                                         be unscaled. Setting only takes effect
                                         when “scale-monitor-framebuffer” is
                                         enabled as well.
+
+        • “snapshot”                  — render using Clutter snapshots. Warning!
+                                        This is highly unstable and incomplete.
+                                        Requires a restart.
+
       </description>
     </key>
 
