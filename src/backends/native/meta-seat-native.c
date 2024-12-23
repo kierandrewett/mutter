@@ -145,6 +145,17 @@ proxy_mods_state_changed (MetaSeatImpl   *seat_impl,
   g_signal_emit_by_name (keymap, "state-changed");
 }
 
+static gboolean
+initialize_kbd_a11y_in_impl (gpointer user_data)
+{
+  GTask *task = user_data;
+  MetaSeatNative *seat_native = g_task_get_task_data (task);
+
+  meta_seat_impl_initialize_kbd_a11y_in_impl (seat_native->impl);
+
+  return G_SOURCE_REMOVE;
+}
+
 static void
 meta_seat_native_constructed (GObject *object)
 {
@@ -171,6 +182,11 @@ meta_seat_native_constructed (GObject *object)
                                                "us", "", "", DEFAULT_XKB_MODEL,
                                                NULL, &error))
     g_warning ("Failed to set keyboard map: %s", error->message);
+
+  meta_seat_native_run_impl_task (seat,
+                                  initialize_kbd_a11y_in_impl,
+                                  seat,
+                                  NULL);
 
   if (G_OBJECT_CLASS (meta_seat_native_parent_class)->constructed)
     G_OBJECT_CLASS (meta_seat_native_parent_class)->constructed (object);
