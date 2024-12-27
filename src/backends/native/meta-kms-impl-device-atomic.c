@@ -384,6 +384,53 @@ process_crtc_update (MetaKmsImplDevice  *impl_device,
         return FALSE;
     }
 
+  if (crtc_update->global_iet.has_update)
+    {
+      MetaGlobalIet *global_iet = crtc_update->global_iet.state;
+      uint32_t iet_blob_id = 0;
+      if (global_iet)
+        {
+         g_autofree uint32_t *iet = NULL;
+         size_t iet_size;
+         int i;
+
+         iet_size = sizeof (iet) * global_iet->size;
+         iet = g_malloc (iet_size);
+
+         for (i =0; i < global_iet->size; i++)
+           {
+             iet[i] = global_iet->iet[i];
+           }
+
+         iet_blob_id = store_new_blob (impl_device,
+                                       blob_ids,
+                                       global_iet->iet,
+                                       sizeof (global_iet->iet),
+                                       error);
+          if (iet_blob_id == 0)
+            return FALSE;
+
+          meta_topic (META_DEBUG_KMS,
+                      "[atomic] Setting CRTC (%u, %s) Global IET, size: %zu",
+                      meta_kms_crtc_get_id (crtc),
+                      meta_kms_impl_device_get_path (impl_device),
+                      global_iet->size);
+        }
+      else
+        {
+          meta_topic (META_DEBUG_KMS,
+                      "[atomic] Setting CRTC (%u, %s) Global IET to bypass",
+                      meta_kms_crtc_get_id (crtc),
+                      meta_kms_impl_device_get_path (impl_device));
+        }
+
+      if (!add_crtc_property (impl_device,
+                              crtc, req,
+                              META_KMS_CRTC_PROP_GLOBAL_IET,
+                              iet_blob_id,
+                              error))
+          return FALSE;
+    }
   return TRUE;
 }
 
@@ -431,6 +478,19 @@ process_mode_set (MetaKmsImplDevice  *impl_device,
                               1,
                               error))
         return FALSE;
+
+      meta_topic (META_DEBUG_KMS,
+                  "[atomic] Setting Global Histogram of CRTC %u (%s) to %s",
+                  meta_kms_crtc_get_id (crtc),
+                  meta_kms_impl_device_get_path (impl_device),
+                  meta_kms_mode_get_name (mode));
+
+      if (!add_crtc_property (impl_device,
+                              crtc, req,
+                              META_KMS_CRTC_PROP_GLOBAL_HISTOGRAM_ENABLED,
+                              META_KMS_CRTC_HISTOGRAM_ENABLE,
+                              error))
+         return FALSE;
 
       for (l = mode_set->connectors; l; l = l->next)
         {

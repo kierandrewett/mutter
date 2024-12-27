@@ -29,15 +29,27 @@ typedef enum _MetaKmsCrtcProp
   META_KMS_CRTC_PROP_GAMMA_LUT,
   META_KMS_CRTC_PROP_GAMMA_LUT_SIZE,
   META_KMS_CRTC_PROP_VRR_ENABLED,
+  META_KMS_CRTC_PROP_GLOBAL_HISTOGRAM_ENABLED,
+  META_KMS_CRTC_PROP_GLOBAL_HISTOGRAM,
+  META_KMS_CRTC_PROP_GLOBAL_IET,
   META_KMS_CRTC_N_PROPS
 } MetaKmsCrtcProp;
+
+typedef enum _MetaKmsCrtcHistogram
+{
+  META_KMS_CRTC_HISTOGRAM_DISABLE = 0,
+  META_KMS_CRTC_HISTOGRAM_ENABLE,
+  META_KMS_CRTC_HISTOGRAM_N_PROPS,
+  META_KMS_CRTC_HISTOGRAM_UNKNOWN,
+} MetaKmsCrtcHistogram;
 
 MetaKmsCrtc * meta_kms_crtc_new (MetaKmsImplDevice  *impl_device,
                                  drmModeCrtc        *drm_crtc,
                                  int                 idx,
                                  GError            **error);
 
-MetaKmsResourceChanges meta_kms_crtc_update_state_in_impl (MetaKmsCrtc *crtc);
+MetaKmsResourceChanges meta_kms_crtc_update_state_in_impl (MetaKmsCrtc *crtc,
+                                                           gboolean     read_histogram);
 
 void meta_kms_crtc_disable_in_impl (MetaKmsCrtc *crtc);
 

@@ -90,6 +90,12 @@ typedef struct _MetaGammaLut
   size_t size;
 } MetaGammaLut;
 
+typedef struct _MetaGlobalIet
+{
+  uint32_t *iet;
+  size_t size;
+} MetaGlobalIet;
+
 typedef struct _MetaInputCapture MetaInputCapture;
 typedef struct _MetaInputCaptureSession MetaInputCaptureSession;
 

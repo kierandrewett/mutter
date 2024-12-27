@@ -1857,6 +1857,8 @@ meta_onscreen_native_prepare_frame (CoglOnscreen *onscreen,
   MetaKmsDevice *kms_device = meta_kms_crtc_get_device (kms_crtc);;
   MetaFrameNative *frame_native = meta_frame_native_from_frame (frame);
   int64_t target_frame_counter = cogl_onscreen_get_frame_counter (onscreen);
+  const MetaKmsCrtcState *crtc_state =
+    meta_kms_crtc_get_current_state (kms_crtc);
 
   if (onscreen_native->property.gamma_lut.invalidated)
     {
@@ -1922,6 +1924,13 @@ meta_onscreen_native_prepare_frame (CoglOnscreen *onscreen,
       onscreen_native->property.hdr_metadata.invalidated = FALSE;
       onscreen_native->property.hdr_metadata.target_frame_counter =
         target_frame_counter;
+    }
+
+  if (crtc_state->global_iet.supported)
+    {
+      MetaKmsUpdate *kms_update;
+      kms_update = meta_frame_native_ensure_kms_update (frame_native, kms_device);
+      meta_kms_update_set_global_iet (kms_update, kms_crtc, crtc_state->global_iet.value);
     }
 }
 
