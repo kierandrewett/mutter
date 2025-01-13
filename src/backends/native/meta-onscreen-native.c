@@ -2363,14 +2363,30 @@ get_supported_modifiers (CoglOnscreen *onscreen,
 {
   MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
   MetaCrtcKms *crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+  MetaGpu *primary_gpu = META_GPU (onscreen_native->render_gpu);
   MetaGpu *gpu;
+  MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state;
+  MetaRendererNativeGpuData *renderer_gpu_data;
+  MetaSharedFramebufferCopyMode copy_mode;
+
   g_autoptr (GArray) modifiers = NULL;
 
   gpu = meta_crtc_get_gpu (META_CRTC (crtc_kms));
-  if (gpu == META_GPU (onscreen_native->render_gpu))
-    modifiers = get_supported_kms_modifiers (crtc_kms, format);
+  if (gpu == primary_gpu)
+    {
+      modifiers = get_supported_kms_modifiers (crtc_kms, format);
+    }
   else
-    modifiers = get_supported_egl_modifiers (onscreen, gpu, format);
+    {
+      secondary_gpu_state = onscreen_native->secondary_gpu_state;
+      renderer_gpu_data = secondary_gpu_state->renderer_gpu_data;
+      copy_mode = renderer_gpu_data->secondary.copy_mode;
+
+      if (copy_mode == META_SHARED_FRAMEBUFFER_COPY_MODE_SECONDARY_GPU)
+        modifiers = get_supported_egl_modifiers (onscreen, primary_gpu, format);
+      else
+        modifiers = get_supported_egl_modifiers (onscreen, gpu, format);
+    }
 
   return g_steal_pointer (&modifiers);
 }
