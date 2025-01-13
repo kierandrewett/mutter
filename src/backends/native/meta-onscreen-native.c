@@ -2331,18 +2331,16 @@ get_supported_kms_modifiers (MetaCrtcKms *crtc_kms,
 
 static GArray *
 get_supported_egl_modifiers (CoglOnscreen *onscreen,
-                             MetaCrtcKms  *crtc_kms,
+                             MetaGpu      *gpu,
                              uint32_t      format)
 {
   MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
   MetaRendererNative *renderer_native = onscreen_native->renderer_native;
-  MetaGpu *gpu;
   MetaRendererNativeGpuData *renderer_gpu_data;
   MetaRenderDevice *render_device;
   GArray *modifiers;
   g_autoptr (GError) error = NULL;
 
-  gpu = meta_crtc_get_gpu (META_CRTC (crtc_kms));
   renderer_gpu_data = meta_renderer_native_get_gpu_data (renderer_native,
                                                          META_GPU_KMS (gpu));
   render_device = renderer_gpu_data->render_device;
@@ -2372,7 +2370,7 @@ get_supported_modifiers (CoglOnscreen *onscreen,
   if (gpu == META_GPU (onscreen_native->render_gpu))
     modifiers = get_supported_kms_modifiers (crtc_kms, format);
   else
-    modifiers = get_supported_egl_modifiers (onscreen, crtc_kms, format);
+    modifiers = get_supported_egl_modifiers (onscreen, gpu, format);
 
   return g_steal_pointer (&modifiers);
 }
