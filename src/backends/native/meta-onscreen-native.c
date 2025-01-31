@@ -2464,9 +2464,11 @@ meta_onscreen_native_allocate (CoglFramebuffer  *framebuffer,
   EGLStreamKHR egl_stream;
 #endif
   CoglFramebufferClass *parent_class;
+  gboolean is_secondary_gpu;
 
-  if (META_GPU_KMS (meta_crtc_get_gpu (onscreen_native->crtc)) !=
-      onscreen_native->render_gpu)
+  is_secondary_gpu = META_GPU_KMS (meta_crtc_get_gpu (onscreen_native->crtc)) != onscreen_native->render_gpu;
+
+  if (is_secondary_gpu)
     {
       if (!init_secondary_gpu_state (onscreen_native->renderer_native,
                                      onscreen, error))
@@ -2487,7 +2489,19 @@ meta_onscreen_native_allocate (CoglFramebuffer  *framebuffer,
                                 &gbm_surface,
                                 &egl_surface,
                                 error))
-        return FALSE;
+        {
+          if (is_secondary_gpu)
+            {
+              onscreen_native->secondary_gpu_state->renderer_gpu_data->secondary.copy_mode = META_SHARED_FRAMEBUFFER_COPY_MODE_PRIMARY;
+
+              if (!create_surfaces_gbm (onscreen,
+                                        width, height,
+                                        &gbm_surface,
+                                        &egl_surface,
+                                        error))
+                return FALSE;
+            }
+        }
 
       onscreen_native->gbm.surface = gbm_surface;
       cogl_onscreen_egl_set_egl_surface (onscreen_egl, egl_surface);
