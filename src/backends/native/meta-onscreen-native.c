@@ -2054,12 +2054,26 @@ static gboolean
 should_surface_be_sharable (CoglOnscreen *onscreen)
 {
   MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
+  MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state;
+  MetaRendererNativeGpuData *renderer_gpu_data;
+  MetaSharedFramebufferCopyMode copy_mode;
 
   if (META_GPU_KMS (meta_crtc_get_gpu (onscreen_native->crtc)) ==
       onscreen_native->render_gpu)
-    return FALSE;
+    {
+      return FALSE;
+    }
   else
-    return TRUE;
+    {
+      secondary_gpu_state = onscreen_native->secondary_gpu_state;
+      renderer_gpu_data = secondary_gpu_state->renderer_gpu_data;
+      copy_mode = renderer_gpu_data->secondary.copy_mode;
+
+      if (copy_mode == META_SHARED_FRAMEBUFFER_COPY_MODE_PRIMARY)
+        return FALSE;
+      else
+        return TRUE;
+    }
 }
 
 static uint32_t
