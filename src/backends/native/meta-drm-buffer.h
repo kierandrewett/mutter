@@ -30,6 +30,7 @@ typedef enum _MetaDrmBufferFlags
 {
   META_DRM_BUFFER_FLAG_NONE = 0,
   META_DRM_BUFFER_FLAG_DISABLE_MODIFIERS = 1 << 0,
+  META_DRM_BUFFER_FLAG_USE_LINEAR = 1 << 1,
 } MetaDrmBufferFlags;
 
 #define META_TYPE_DRM_BUFFER (meta_drm_buffer_get_type ())
