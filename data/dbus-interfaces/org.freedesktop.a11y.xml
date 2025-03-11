@@ -101,7 +101,7 @@
     <!--
         KeyEvent:
         @released: whether this is a key-up event
-        @state: XKB modifier mask for currently pressed modifiers
+        @state: XKB modifier mask for currently effective modifiers (pressed, latched, etc.)
         @keysym: XKB keysym for this key
         @unichar: Unicode character for this key, or 0 if none
         @keycode: hardware-dependent keycode for this key
