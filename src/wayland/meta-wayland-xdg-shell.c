@@ -1029,6 +1029,14 @@ meta_wayland_xdg_toplevel_post_apply_state (MetaWaylandSurfaceRole  *surface_rol
     meta_window_recalc_features (window);
 }
 
+static struct wl_resource *
+meta_wayland_xdg_toplevel_get_resource (MetaWaylandSurfaceRole *surface_role)
+{
+  MetaWaylandXdgToplevel *xdg_toplevel = META_WAYLAND_XDG_TOPLEVEL (surface_role);
+
+  return xdg_toplevel->resource;
+}
+
 static MetaWaylandSurface *
 meta_wayland_xdg_toplevel_get_toplevel (MetaWaylandSurfaceRole *surface_role)
 {
@@ -1143,6 +1151,7 @@ meta_wayland_xdg_toplevel_class_init (MetaWaylandXdgToplevelClass *klass)
   surface_role_class = META_WAYLAND_SURFACE_ROLE_CLASS (klass);
   surface_role_class->apply_state = meta_wayland_xdg_toplevel_apply_state;
   surface_role_class->post_apply_state = meta_wayland_xdg_toplevel_post_apply_state;
+  surface_role_class->get_resource = meta_wayland_xdg_toplevel_get_resource;
   surface_role_class->get_toplevel = meta_wayland_xdg_toplevel_get_toplevel;
 
   shell_surface_class = META_WAYLAND_SHELL_SURFACE_CLASS (klass);
@@ -1154,12 +1163,6 @@ meta_wayland_xdg_toplevel_class_init (MetaWaylandXdgToplevelClass *klass)
   xdg_surface_class->shell_client_destroyed =
     meta_wayland_xdg_toplevel_shell_client_destroyed;
   xdg_surface_class->reset = meta_wayland_xdg_toplevel_reset;
-}
-
-struct wl_resource *
-meta_wayland_xdg_toplevel_get_resource (MetaWaylandXdgToplevel *xdg_toplevel)
-{
-  return xdg_toplevel->resource;
 }
 
 void
@@ -1472,6 +1475,14 @@ meta_wayland_xdg_popup_post_apply_state (MetaWaylandSurfaceRole  *surface_role,
     }
 }
 
+static struct wl_resource *
+meta_wayland_xdg_popup_get_resource (MetaWaylandSurfaceRole *surface_role)
+{
+  MetaWaylandXdgPopup *xdg_popup = META_WAYLAND_XDG_POPUP (surface_role);
+
+  return xdg_popup->resource;
+}
+
 static MetaWaylandSurface *
 meta_wayland_xdg_popup_get_toplevel (MetaWaylandSurfaceRole *surface_role)
 {
@@ -1672,6 +1683,7 @@ meta_wayland_xdg_popup_class_init (MetaWaylandXdgPopupClass *klass)
   surface_role_class->commit_state = meta_wayland_xdg_popup_commit_state;
   surface_role_class->apply_state = meta_wayland_xdg_popup_apply_state;
   surface_role_class->post_apply_state = meta_wayland_xdg_popup_post_apply_state;
+  surface_role_class->get_resource = meta_wayland_xdg_popup_get_resource;
   surface_role_class->get_toplevel = meta_wayland_xdg_popup_get_toplevel;
 
   shell_surface_class = META_WAYLAND_SHELL_SURFACE_CLASS (klass);

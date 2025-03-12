@@ -2255,6 +2255,18 @@ meta_wayland_surface_notify_subsurface_state_changed (MetaWaylandSurface *surfac
     meta_wayland_surface_role_notify_subsurface_state_changed (surface->role);
 }
 
+struct wl_resource *
+meta_wayland_surface_role_get_resource (MetaWaylandSurfaceRole *surface_role)
+{
+  MetaWaylandSurfaceRoleClass *klass;
+
+  klass = META_WAYLAND_SURFACE_ROLE_GET_CLASS (surface_role);
+  if (klass->get_resource)
+    return klass->get_resource (surface_role);
+  else
+    return NULL;
+}
+
 MetaWaylandSurface *
 meta_wayland_surface_role_get_surface (MetaWaylandSurfaceRole *role)
 {

@@ -156,6 +156,15 @@ meta_wayland_subsurface_assigned (MetaWaylandSurfaceRole *surface_role)
   surface_role_class->assigned (surface_role);
 }
 
+static struct wl_resource *
+meta_wayland_subsurface_get_resource (MetaWaylandSurfaceRole *surface_role)
+{
+  MetaWaylandSurface *surface =
+    meta_wayland_surface_role_get_surface (surface_role);
+
+  return surface->wl_subsurface;
+}
+
 static MetaWaylandSurface *
 meta_wayland_subsurface_get_toplevel (MetaWaylandSurfaceRole *surface_role)
 {
@@ -278,6 +287,7 @@ meta_wayland_subsurface_class_init (MetaWaylandSubsurfaceClass *klass)
     META_WAYLAND_ACTOR_SURFACE_CLASS (klass);
 
   surface_role_class->assigned = meta_wayland_subsurface_assigned;
+  surface_role_class->get_resource = meta_wayland_subsurface_get_resource;
   surface_role_class->get_toplevel = meta_wayland_subsurface_get_toplevel;
   surface_role_class->get_window = meta_wayland_subsurface_get_window;
   surface_role_class->is_synchronized = meta_wayland_subsurface_is_synchronized;

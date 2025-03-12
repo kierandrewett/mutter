@@ -58,6 +58,7 @@ struct _MetaWaylandSurfaceRoleClass
                             MetaWaylandSurfaceState *pending);
   gboolean (*is_on_logical_monitor) (MetaWaylandSurfaceRole *surface_role,
                                      MetaLogicalMonitor     *logical_monitor);
+  struct wl_resource * (*get_resource) (MetaWaylandSurfaceRole *surface_role);
   MetaWaylandSurface * (*get_toplevel) (MetaWaylandSurfaceRole *surface_role);
   gboolean (*is_synchronized) (MetaWaylandSurfaceRole *surface_role);
   void (*notify_subsurface_state_changed) (MetaWaylandSurfaceRole *surface_role);
@@ -362,6 +363,7 @@ void                meta_wayland_surface_get_absolute_coordinates (MetaWaylandSu
                                                                    float              *x,
                                                                    float              *y);
 
+struct wl_resource *meta_wayland_surface_role_get_resource (MetaWaylandSurfaceRole *role);
 MetaWaylandSurface * meta_wayland_surface_role_get_surface (MetaWaylandSurfaceRole *role);
 
 MtkRegion * meta_wayland_surface_calculate_input_region (MetaWaylandSurface *surface);

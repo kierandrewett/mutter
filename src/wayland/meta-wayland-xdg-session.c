@@ -164,11 +164,10 @@ meta_wayland_xdg_toplevel_session_new (MetaWaylandXdgSession *xdg_session,
 static void
 meta_wayland_xdg_toplevel_session_emit_restored (MetaWaylandXdgToplevelSession *toplevel_session)
 {
-  MetaWaylandXdgToplevel *xdg_toplevel =
-    META_WAYLAND_XDG_TOPLEVEL (toplevel_session->surface->role);
-  struct wl_resource *xdg_toplevel_resource =
-    meta_wayland_xdg_toplevel_get_resource (xdg_toplevel);
+  struct wl_resource *xdg_toplevel_resource;
 
+  xdg_toplevel_resource =
+    meta_wayland_surface_role_get_resource (toplevel_session->surface->role);
   xx_toplevel_session_v1_send_restored (toplevel_session->resource,
                                         xdg_toplevel_resource);
 }
