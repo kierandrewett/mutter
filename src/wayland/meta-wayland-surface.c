@@ -1651,6 +1651,23 @@ wl_surface_destructor (struct wl_resource *resource)
   g_clear_object (&surface->pending_state);
   g_clear_pointer (&surface->sub.transaction, meta_wayland_transaction_free);
 
+  if (surface->role)
+    {
+      struct wl_resource *role_resource;
+
+      role_resource = meta_wayland_surface_role_get_resource (surface->role);
+      if (role_resource)
+        {
+          wl_resource_post_error (surface->resource,
+                                  WL_SURFACE_ERROR_DEFUNCT_ROLE_OBJECT,
+                                  "wl_surface@%d destroyed before role object %s@%d",
+                                  wl_resource_get_id (surface->resource),
+                                  wl_resource_get_class (role_resource),
+                                  wl_resource_get_id (role_resource));
+          wl_resource_destroy (role_resource);
+        }
+    }
+
   if (surface->resource)
     wl_resource_set_user_data (g_steal_pointer (&surface->resource), NULL);
 
@@ -1658,7 +1675,6 @@ wl_surface_destructor (struct wl_resource *resource)
                                            subsurface_surface)
     meta_wayland_subsurface_parent_destroyed (subsurface_surface);
 
-  g_clear_pointer (&surface->wl_subsurface, wl_resource_destroy);
   g_clear_pointer (&surface->committed_state.subsurface_branch_node, g_node_destroy);
 
   g_clear_object (&surface->committed_state.texture);
