@@ -106,6 +106,9 @@ wayland_test_clients = [
     'name': 'xdg-toplevel-destroy-surface',
   },
   {
+    'name': 'xdg-toplevel-destroy-xdg-surface',
+  },
+  {
     'name': 'xdg-toplevel-suspended',
   },
   {

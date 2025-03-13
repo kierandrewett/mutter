@@ -1739,8 +1739,25 @@ static void
 xdg_surface_destructor (struct wl_resource *resource)
 {
   MetaWaylandXdgSurface *xdg_surface = wl_resource_get_user_data (resource);
+  MetaWaylandSurface *surface = surface_from_xdg_surface_resource (resource);
   MetaWaylandXdgSurfacePrivate *priv =
     meta_wayland_xdg_surface_get_instance_private (xdg_surface);
+
+  if (surface->role)
+    {
+      struct wl_resource *role_resource;
+
+      role_resource = meta_wayland_surface_role_get_resource (surface->role);
+      if (role_resource)
+        {
+          wl_resource_post_error (priv->resource, XDG_SURFACE_ERROR_DEFUNCT_ROLE_OBJECT,
+                                  "xdg_surface@%d destroyed before role object %s@%d",
+                                  wl_resource_get_id (surface->resource),
+                                  wl_resource_get_class (role_resource),
+                                  wl_resource_get_id (role_resource));
+          wl_resource_destroy (role_resource);
+        }
+    }
 
   priv->shell_client->surfaces = g_list_remove (priv->shell_client->surfaces,
                                                 xdg_surface);
