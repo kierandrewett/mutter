@@ -1743,6 +1743,9 @@ has_touchscreen (MetaSeatImpl *seat_impl)
     {
       ClutterInputDeviceType device_type;
 
+      if (!clutter_input_device_get_device_node (l->data))
+        continue;
+
       device_type = clutter_input_device_get_device_type (l->data);
 
       if (device_type == CLUTTER_TOUCHSCREEN_DEVICE)
@@ -1767,6 +1770,9 @@ has_pointer (MetaSeatImpl *seat_impl)
   for (l = seat_impl->devices; l; l = l->next)
     {
       ClutterInputDeviceType device_type;
+
+      if (!clutter_input_device_get_device_node (l->data))
+        continue;
 
       device_type = clutter_input_device_get_device_type (l->data);
       if (device_type_is_pointer (device_type))
