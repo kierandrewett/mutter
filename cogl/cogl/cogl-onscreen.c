@@ -325,7 +325,6 @@ cogl_onscreen_swap_buffers_with_damage (CoglOnscreen *onscreen,
 {
   CoglOnscreenPrivate *priv = cogl_onscreen_get_instance_private (onscreen);
   CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
-  CoglContext *context = cogl_framebuffer_get_context (framebuffer);
   CoglOnscreenClass *klass = COGL_ONSCREEN_GET_CLASS (onscreen);
 
   g_return_if_fail  (COGL_IS_ONSCREEN (framebuffer));
@@ -334,11 +333,6 @@ cogl_onscreen_swap_buffers_with_damage (CoglOnscreen *onscreen,
   g_queue_push_tail (&priv->pending_frame_infos, info);
 
   _cogl_framebuffer_flush_journal (framebuffer);
-
-  if (G_UNLIKELY (COGL_DEBUG_ENABLED (COGL_DEBUG_SYNC_FRAME)))
-    cogl_framebuffer_finish (framebuffer);
-  else
-    _cogl_context_update_sync (context);
 
   cogl_framebuffer_discard_buffers (framebuffer,
                                     COGL_BUFFER_BIT_DEPTH |
@@ -349,6 +343,9 @@ cogl_onscreen_swap_buffers_with_damage (CoglOnscreen *onscreen,
                                    n_rectangles,
                                    info,
                                    user_data);
+
+  if (G_UNLIKELY (COGL_DEBUG_ENABLED (COGL_DEBUG_SYNC_FRAME)))
+    cogl_framebuffer_finish (framebuffer);
 
   if (!_cogl_winsys_has_feature (COGL_WINSYS_FEATURE_SYNC_AND_COMPLETE_EVENT))
     {
@@ -384,7 +381,6 @@ cogl_onscreen_swap_region (CoglOnscreen *onscreen,
 {
   CoglOnscreenPrivate *priv = cogl_onscreen_get_instance_private (onscreen);
   CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
-  CoglContext *context = cogl_framebuffer_get_context (framebuffer);
   CoglOnscreenClass *klass = COGL_ONSCREEN_GET_CLASS (onscreen);
 
   g_return_if_fail  (COGL_IS_ONSCREEN (framebuffer));
@@ -393,11 +389,6 @@ cogl_onscreen_swap_region (CoglOnscreen *onscreen,
   g_queue_push_tail (&priv->pending_frame_infos, info);
 
   _cogl_framebuffer_flush_journal (framebuffer);
-
-  if (G_UNLIKELY (COGL_DEBUG_ENABLED (COGL_DEBUG_SYNC_FRAME)))
-    cogl_framebuffer_finish (framebuffer);
-  else
-    _cogl_context_update_sync (context);
 
   /* This should only be called if the winsys advertises
      COGL_WINSYS_FEATURE_SWAP_REGION */
@@ -412,6 +403,9 @@ cogl_onscreen_swap_region (CoglOnscreen *onscreen,
                       n_rectangles,
                       info,
                       user_data);
+
+  if (G_UNLIKELY (COGL_DEBUG_ENABLED (COGL_DEBUG_SYNC_FRAME)))
+    cogl_framebuffer_finish (framebuffer);
 
   if (!_cogl_winsys_has_feature (COGL_WINSYS_FEATURE_SYNC_AND_COMPLETE_EVENT))
     {
