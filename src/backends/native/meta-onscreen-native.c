@@ -54,6 +54,7 @@
 #include "cogl/cogl.h"
 #include "common/meta-cogl-drm-formats.h"
 #include "common/meta-drm-format-helpers.h"
+#include "meta/prefs.h"
 
 typedef enum _MetaSharedFramebufferImportStatus
 {
@@ -2006,6 +2007,10 @@ meta_onscreen_native_prepare_frame (CoglOnscreen *onscreen,
   MetaKmsDevice *kms_device = meta_kms_crtc_get_device (kms_crtc);;
   MetaFrameNative *frame_native = meta_frame_native_from_frame (frame);
   int64_t target_frame_counter = cogl_onscreen_get_frame_counter (onscreen);
+  const MetaKmsCrtcState *crtc_state =
+    meta_kms_crtc_get_current_state (kms_crtc);
+  uint16_t sharpness_strength;
+  ClutterStageView *stage_view = CLUTTER_STAGE_VIEW (onscreen_native->view);
 
   if (onscreen_native->property.gamma_lut.invalidated)
     {
@@ -2037,6 +2042,17 @@ meta_onscreen_native_prepare_frame (CoglOnscreen *onscreen,
       onscreen_native->property.privacy_screen.invalidated = FALSE;
       onscreen_native->property.privacy_screen.target_frame_counter =
         target_frame_counter;
+    }
+
+  sharpness_strength = meta_prefs_get_adaptive_sharpness_strength ();
+  if (crtc_state->adaptive_sharpness.supported &&
+      sharpness_strength != crtc_state->adaptive_sharpness.value)
+    {
+      MetaKmsUpdate *kms_update;
+
+      kms_update = meta_frame_native_ensure_kms_update (frame_native, kms_device);
+      meta_kms_update_set_adaptive_sharpness (kms_update, kms_crtc, sharpness_strength);
+      clutter_stage_view_schedule_update (stage_view);
     }
 }
 
