@@ -1933,6 +1933,8 @@ meta_seat_x11_grab (ClutterSeat *seat,
 
   seat_x11->grab_state = state;
 
+  seat_x11->has_pointer_focus = TRUE;
+
   meta_backend_x11_sync_pointer (META_BACKEND_X11 (backend));
 
   return state;
@@ -1960,6 +1962,8 @@ meta_seat_x11_ungrab (ClutterSeat *seat,
     }
 
   seat_x11->grab_state = CLUTTER_GRAB_STATE_NONE;
+
+  seat_x11->has_pointer_focus = FALSE;
 
   meta_backend_x11_sync_pointer (META_BACKEND_X11 (backend));
 }
