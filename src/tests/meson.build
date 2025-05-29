@@ -994,6 +994,24 @@ wayland_test_cases = [
 test_cases += wayland_test_cases
 privileged_test_cases += wayland_test_cases
 
+if have_xwayland or have_x11_tests
+  x11_test_client = executable('x11-test-client',
+    sources: ['x11-test-client.c'],
+    include_directories: tests_includes,
+    c_args: [
+      tests_c_args,
+      '-DG_LOG_DOMAIN="x11-test-client"',
+    ],
+    dependencies: [
+      x11_dep,
+      glib_dep,
+    ],
+    install: have_installed_tests,
+    install_dir: mutter_installed_tests_libexecdir,
+    install_rpath: pkglibdir,
+  )
+endif
+
 if have_xwayland
   x11_compositor_checker = executable('x11-compositor-checker',
     sources: ['x11-compositor-checker.c'],
@@ -1031,6 +1049,7 @@ if have_xwayland
         test_client,
         x11_compositor_checker,
         x11_frames,
+        x11_test_client,
       ],
       'sources': [
         'xwayland-tests.c',
@@ -1235,10 +1254,10 @@ if have_x11_tests
   ]
 
   zenity = find_program('zenity', required: true)
-
   foreach mode: ['', 'sync']
     x11_env = test_env
     x11_env.set('ZENITY', zenity.full_path())
+    x11_env.set('TEST_CLIENT', x11_test_client.full_path())
     if mode == 'sync'
       x11_env.set('MUTTER_SYNC', '1')
     endif

@@ -29,6 +29,7 @@ ${ZENITY:-zenity} --info &
 ZENITY2_PID=$!
 sleep 4
 
+export G_DEBUG=fatal-criticals
 echo \# Replacing existing mutter with a new instance > /dev/stderr
 $MUTTER --x11 --replace --mutter-plugin="$MUTTER_TEST_PLUGIN_PATH" &
 MUTTER2_PID=$!
@@ -45,6 +46,9 @@ kill $ZENITY1_PID
 sleep 1
 kill $ZENITY2_PID
 sleep 1
+
+echo \# Executing x11-test-client > /dev/stderr
+${TEST_CLIENT:-x11-test-client}
 
 echo \# Terminating mutter > /dev/stderr
 kill $MUTTER2_PID
