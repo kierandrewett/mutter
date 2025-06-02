@@ -237,23 +237,10 @@ test_managed (Display *dpy, gboolean first)
   XMapWindow (dpy, win);
   assert_property (dpy, "WM_STATE", PropertyNewValue);
   assert_WM_STATE (dpy, win, NormalState);
-  if (first && is_x11)
-    {
-      assert_event (dpy, ConfigureNotify);
-      assert_event (dpy, ConfigureNotify);
-      assert_property (dpy, "WM_STATE", PropertyNewValue);
-      assert_WM_STATE (dpy, win, IconicState);
-    }
   assert_event (dpy, ReparentNotify);
   assert_event (dpy, ConfigureNotify);
   assert_event (dpy, MapNotify);
-  if (!first && is_x11)
-    assert_event (dpy, ConfigureNotify);
-  if (first && is_x11)
-    {
-      assert_property (dpy, "WM_STATE", PropertyNewValue);
-      assert_WM_STATE (dpy, win, NormalState);
-    }
+  if (is_x11) assert_event (dpy, ConfigureNotify);
   assert_event (dpy, 0);
 
 
@@ -288,7 +275,7 @@ test_motif_wm_hints (Display *dpy)
 
   Atom atom = XInternAtom (dpy, "_MOTIF_WM_HINTS", False);
   XSetWindowAttributes attrs;
-  Window win, active = None;
+  Window win;
 
   ignore_properties[0] = atom__NET_WM_ALLOWED_ACTIONS;
   ignore_properties[1] = atom__GTK_EDGE_CONSTRAINTS;
@@ -347,36 +334,17 @@ test_motif_wm_hints (Display *dpy)
   hints.decorations = 1; /* all */
   XChangeProperty (dpy, win, atom, atom, 32, PropModeReplace, (unsigned char *)&hints, sizeof(hints) / sizeof(long) );
   assert_property (dpy, "_MOTIF_WM_HINTS", PropertyNewValue);
-  if (!getenv ("MUTTER_SYNC") && is_x11)
-    {
-      assert_property (dpy, "WM_STATE", PropertyNewValue);
-      assert_WM_STATE (dpy, win, IconicState);
-      assert_event (dpy, FocusOut);
-      assert_event (dpy, UnmapNotify);
-      assert_event (dpy, ConfigureNotify);
-      assert_event (dpy, ReparentNotify);
-      assert_event (dpy, ConfigureNotify);
-      assert_event (dpy, MapNotify);
-      assert_property (dpy, "WM_STATE", PropertyNewValue);
-      assert_WM_STATE (dpy, win, NormalState);
-    }
-  else
-    {
-      assert_event (dpy, UnmapNotify);
-      assert_event (dpy, FocusOut);
-      assert_event (dpy, ReparentNotify);
-      assert_event (dpy, MapNotify);
-      assert_event (dpy, ConfigureNotify);
-      assert_event (dpy, FocusIn);
-    }
+  assert_event (dpy, UnmapNotify);
+  assert_event (dpy, FocusOut);
+  assert_event (dpy, ReparentNotify);
+  assert_event (dpy, MapNotify);
+  assert_event (dpy, ConfigureNotify);
+  assert_event (dpy, FocusIn);
   assert_event (dpy, 0);
 
   XGetWindowAttributes (dpy, win, &attribs);
   g_assert (attribs.map_state == IsViewable);
-  if (!getenv ("MUTTER_SYNC") && is_x11)
-    assert__NET_ACTIVE_WINDOW (dpy, None);
-  else
-    assert__NET_ACTIVE_WINDOW (dpy, win);
+  assert__NET_ACTIVE_WINDOW (dpy, win);
 
   /* test switching decorations on / off rapidly */
   for (int i = 0; i < 10; i++)
@@ -390,20 +358,12 @@ test_motif_wm_hints (Display *dpy)
 
   XGetWindowAttributes (dpy, win, &attribs);
   g_assert (attribs.map_state == IsViewable);
-  if (!getenv ("MUTTER_SYNC") && is_x11)
-    assert__NET_ACTIVE_WINDOW (dpy, None);
-  else
-  {
-    /* result is flaky with MUTTER_SYNC=1 */
-    active = get__NET_ACTIVE_WINDOW (dpy);
-    assert__NET_ACTIVE_WINDOW (dpy, active);
-  }
+  assert__NET_ACTIVE_WINDOW (dpy, win);
 
   g_message ("Unmapping %#lx window", win);
   XWithdrawWindow (dpy, win, XDefaultScreen (dpy));
   assert_event (dpy, UnmapNotify);
-  if (active == win)
-    assert_event (dpy, FocusOut);
+  assert_event (dpy, FocusOut);
   assert_property (dpy, "WM_STATE", PropertyNewValue);
   assert_WM_STATE (dpy, win, WithdrawnState);
   assert_event (dpy, ConfigureNotify);

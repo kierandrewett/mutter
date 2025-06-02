@@ -1845,12 +1845,6 @@ meta_window_is_showable (MetaWindow *window)
     return FALSE;
 #endif
 
-#ifdef HAVE_X11_CLIENT
-  if (window->client_type == META_WINDOW_CLIENT_TYPE_X11 &&
-      window->decorated && !meta_window_x11_is_ssd (window))
-    return FALSE;
-#endif
-
   return TRUE;
 }
 
@@ -2351,6 +2345,18 @@ static void
 implement_showing (MetaWindow *window,
                    gboolean    showing)
 {
+#ifdef HAVE_X11_CLIENT
+  if (window->client_type == META_WINDOW_CLIENT_TYPE_X11 &&
+      ((window->decorated && !meta_window_x11_is_ssd (window)) ||
+        window->reparents_pending > 0))
+    {
+      meta_topic (META_DEBUG_WINDOW_STATE,
+                  "Delaying showing = %d for window %s, changing frame",
+                  showing, window->desc);
+      return;
+    }
+#endif
+
   /* Actually show/hide the window */
   meta_topic (META_DEBUG_WINDOW_STATE,
               "Implement showing = %d for window %s",
