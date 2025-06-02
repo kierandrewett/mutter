@@ -156,6 +156,7 @@ meta_window_x11_set_frame_xwindow (MetaWindow *window,
                    frame->xwindow,
                    child_x,
                    child_y);
+  window->reparents_pending += 1;
 
   if (mtk_x11_error_trap_pop_with_return (x11_display->xdisplay))
     {
@@ -170,6 +171,7 @@ meta_window_x11_set_frame_xwindow (MetaWindow *window,
                   frame->xwindow, window->desc);
 
       meta_x11_display_unregister_x_window (x11_display, frame->xwindow);
+      window->reparents_pending -= 1;
       return;
     }
 
@@ -182,8 +184,6 @@ meta_window_x11_set_frame_xwindow (MetaWindow *window,
 
   /* stick frame to the window */
   priv->frame = g_steal_pointer (&frame);
-
-  window->reparents_pending += 1;
 
   /* Ensure focus is restored after the unmap/map events triggered
    * by XReparentWindow().
