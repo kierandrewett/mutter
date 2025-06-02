@@ -1504,6 +1504,15 @@ handle_other_xevent (MetaX11Display *x11_display,
                   meta_window_x11_initialize_state (window);
                   meta_window_update_visibility (window);
                 }
+              else if (window != NULL)
+                {
+                  meta_topic (META_DEBUG_X11,
+                              "Received old frame %#lx for %s, destroying",
+                              event->xmaprequest.window, window->desc);
+                  XDeleteProperty (x11_display->xdisplay,
+                                   meta_window_x11_get_xwindow (window),
+                                   x11_display->atom__MUTTER_NEEDS_FRAME);
+                }
 
               break;
             }

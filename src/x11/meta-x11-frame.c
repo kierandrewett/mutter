@@ -56,6 +56,8 @@ meta_window_ensure_frame (MetaWindow *window)
   MetaX11Display *x11_display = window->display->x11_display;
   unsigned long data[1] = { 1 };
 
+  meta_topic (META_DEBUG_X11, "Requesting frame for %s", window->desc);
+
   mtk_x11_error_trap_push (x11_display->xdisplay);
 
   XChangeProperty (x11_display->xdisplay,
