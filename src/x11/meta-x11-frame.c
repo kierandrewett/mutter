@@ -158,6 +158,13 @@ meta_window_x11_set_frame_xwindow (MetaWindow *window,
                    child_y);
   window->reparents_pending += 1;
 
+  if (window->mapped)
+    {
+      meta_topic (META_DEBUG_WINDOW_STATE,
+                  "Incrementing unmaps_pending on %s for reparent", window->desc);
+      window->unmaps_pending += 1;
+    }
+
   if (mtk_x11_error_trap_pop_with_return (x11_display->xdisplay))
     {
       /* Reparent failed, so we need to restore the window state and
@@ -172,14 +179,9 @@ meta_window_x11_set_frame_xwindow (MetaWindow *window,
 
       meta_x11_display_unregister_x_window (x11_display, frame->xwindow);
       window->reparents_pending -= 1;
+      if (window->mapped)
+        window->unmaps_pending -= 1;
       return;
-    }
-
-  if (window->mapped)
-    {
-      meta_topic (META_DEBUG_WINDOW_STATE,
-                  "Incrementing unmaps_pending on %s for reparent", window->desc);
-      window->unmaps_pending += 1;
     }
 
   /* stick frame to the window */
@@ -234,13 +236,6 @@ meta_window_destroy_frame (MetaWindow *window)
    * thus the error trap.
    */
   mtk_x11_error_trap_push (x11_display->xdisplay);
-  if (window->mapped)
-    {
-      meta_topic (META_DEBUG_WINDOW_STATE,
-                  "Incrementing unmaps_pending on %s for reparent back to root", window->desc);
-      window->unmaps_pending += 1;
-    }
-
   if (!x11_display->closing)
     {
       int child_x, child_y;
@@ -272,6 +267,13 @@ meta_window_destroy_frame (MetaWindow *window)
                         */
                        child_x, child_y);
       window->reparents_pending += 1;
+
+      if (window->mapped)
+        {
+          meta_topic (META_DEBUG_WINDOW_STATE,
+                      "Incrementing unmaps_pending on %s for reparent back to root", window->desc);
+          window->unmaps_pending += 1;
+        }
     }
 
   if (META_X11_DISPLAY_HAS_SHAPE (x11_display))
