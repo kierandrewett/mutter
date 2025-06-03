@@ -137,6 +137,11 @@ meta_window_x11_set_frame_xwindow (MetaWindow *window,
 
   meta_x11_display_register_x_window (x11_display, &frame->xwindow, window);
 
+  meta_topic (META_DEBUG_WINDOW_STATE,
+              "Reparenting %s from root to %#lx, mapped = %u has_focus = %u",
+              window->desc, frame->xwindow, window->mapped,
+              meta_window_has_focus (window));
+
   meta_stack_tracker_record_remove (window->display->stack_tracker,
                                     meta_window_x11_get_xwindow (window),
                                     XNextRequest (x11_display->xdisplay));
@@ -170,9 +175,6 @@ meta_window_x11_set_frame_xwindow (MetaWindow *window,
 
   if (window->mapped)
     {
-      window->mapped = FALSE; /* the reparent will unmap the window,
-                               * we don't want to take that as a withdraw
-                               */
       meta_topic (META_DEBUG_WINDOW_STATE,
                   "Incrementing unmaps_pending on %s for reparent", window->desc);
       window->unmaps_pending += 1;
@@ -234,10 +236,6 @@ meta_window_destroy_frame (MetaWindow *window)
   mtk_x11_error_trap_push (x11_display->xdisplay);
   if (window->mapped)
     {
-      window->mapped = FALSE; /* Keep track of unmapping it, so we
-                               * can identify a withdraw initiated
-                               * by the client.
-                               */
       meta_topic (META_DEBUG_WINDOW_STATE,
                   "Incrementing unmaps_pending on %s for reparent back to root", window->desc);
       window->unmaps_pending += 1;
@@ -246,6 +244,11 @@ meta_window_destroy_frame (MetaWindow *window)
   if (!x11_display->closing)
     {
       int child_x, child_y;
+
+      meta_topic (META_DEBUG_WINDOW_STATE,
+                  "Reparenting %s from %#lx to root, mapped = %u has_focus = %u",
+                  window->desc, frame->xwindow, window->mapped,
+                  meta_window_has_focus (window));
 
       if (!window->unmanaging)
         {
