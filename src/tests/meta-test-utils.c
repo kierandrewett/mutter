@@ -497,7 +497,8 @@ wait_for_showing_before_redraw (gpointer user_data)
 {
   WaitForShownData *data = user_data;
 
-  if (meta_window_is_hidden (data->window))
+  if (meta_window_is_hidden (data->window) ||
+      data->window->showing_for_first_time)
     {
       data->shown_handler_id = g_signal_connect (data->window, "shown",
                                                  G_CALLBACK (on_window_shown),
