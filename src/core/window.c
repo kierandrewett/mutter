@@ -2563,6 +2563,7 @@ meta_window_show (MetaWindow *window)
   if (window->showing_for_first_time)
     {
       window->showing_for_first_time = FALSE;
+      did_show = TRUE;
       if (takes_focus_on_map)
         {
           guint32 timestamp;
