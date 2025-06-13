@@ -92,13 +92,6 @@ meta_plugin_manager_load (const gchar       *plugin_name)
 }
 
 static void
-on_confirm_display_change (MetaMonitorManager *monitors,
-                           MetaPluginManager  *plugin_mgr)
-{
-  meta_plugin_manager_confirm_display_change (plugin_mgr);
-}
-
-static void
 on_started (MetaContext       *context,
             MetaPluginManager *plugin_mgr)
 {
@@ -116,9 +109,6 @@ MetaPluginManager *
 meta_plugin_manager_new (MetaCompositor *compositor,
                          GVariant       *plugin_options)
 {
-  MetaBackend *backend = meta_compositor_get_backend (compositor);
-  MetaMonitorManager *monitor_manager =
-    meta_backend_get_monitor_manager (backend);
   MetaPluginManager *plugin_mgr;
   MetaPlugin *plugin;
   MetaDisplay *display;
@@ -141,9 +131,6 @@ meta_plugin_manager_new (MetaCompositor *compositor,
   plugin_mgr->plugin = plugin;
 
   _meta_plugin_set_compositor (plugin, compositor);
-
-  g_signal_connect (monitor_manager, "confirm-display-change",
-                    G_CALLBACK (on_confirm_display_change), plugin_mgr);
 
   display = meta_compositor_get_display (compositor);
   context = meta_display_get_context (display);
@@ -353,18 +340,6 @@ meta_plugin_manager_xevent_filter (MetaPluginManager *plugin_mgr,
   return _meta_plugin_xevent_filter (plugin, xev);
 }
 #endif
-
-void
-meta_plugin_manager_confirm_display_change (MetaPluginManager *plugin_mgr)
-{
-  MetaPlugin *plugin = plugin_mgr->plugin;
-  MetaPluginClass *klass = META_PLUGIN_GET_CLASS (plugin);
-
-  if (klass->confirm_display_change)
-    klass->confirm_display_change (plugin);
-  else
-    meta_plugin_complete_display_change (plugin, TRUE);
-}
 
 gboolean
 meta_plugin_manager_show_tile_preview (MetaPluginManager *plugin_mgr,

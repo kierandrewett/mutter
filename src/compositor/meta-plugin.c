@@ -153,9 +153,3 @@ _meta_plugin_set_compositor (MetaPlugin *plugin, MetaCompositor *compositor)
 
   priv->compositor = compositor;
 }
-
-void
-meta_plugin_complete_display_change (MetaPlugin *plugin,
-                                     gboolean    ok)
-{
-}

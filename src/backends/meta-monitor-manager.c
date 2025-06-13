@@ -88,7 +88,6 @@ enum
   MONITORS_CHANGED_INTERNAL,
   MONITORS_CHANGING,
   POWER_SAVE_MODE_CHANGED,
-  CONFIRM_DISPLAY_CHANGE,
   MONITOR_PRIVACY_SCREEN_CHANGED,
   SIGNALS_LAST
 };
@@ -1654,14 +1653,6 @@ meta_monitor_manager_class_init (MetaMonitorManagerClass *klass)
                   NULL, NULL, NULL,
                   G_TYPE_NONE, 1,
                   META_TYPE_POWER_SAVE_CHANGE_REASON);
-
-  signals[CONFIRM_DISPLAY_CHANGE] =
-    g_signal_new ("confirm-display-change",
-		  G_TYPE_FROM_CLASS (object_class),
-		  G_SIGNAL_RUN_LAST,
-		  0,
-                  NULL, NULL, NULL,
-		  G_TYPE_NONE, 0);
 
   /**
    * MetaMonitorManager::monitor-privacy-screen-changed: (skip)
