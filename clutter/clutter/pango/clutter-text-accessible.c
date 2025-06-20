@@ -1688,8 +1688,10 @@ cally_text_notify_clutter (GObject    *obj,
   else if (g_strcmp0 (pspec->name, "text") == 0)
     {
       if (clutter_text_get_cursor_visible (clutter_text) && self->cursor_position == -1)
-        g_signal_emit_by_name (atk_obj, "text_caret_moved",
-          clutter_text_buffer_get_length (clutter_text_get_buffer (clutter_text)));
+        {
+          g_signal_emit_by_name (atk_obj, "text_caret_moved",
+            clutter_text_buffer_get_length (clutter_text_get_buffer (clutter_text)));
+        }
     }
 }
 
