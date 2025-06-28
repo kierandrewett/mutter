@@ -1609,9 +1609,32 @@ assign_next_frame (MetaOnscreenNative *onscreen_native,
 
   if (onscreen_native->next_frame != NULL)
     {
+      MetaFrameNative *superseded_frame_native;
+      MetaKmsUpdate *delayed_update;
+
       clear_superseded_frame (onscreen);
       onscreen_native->superseded_frame =
         g_steal_pointer (&onscreen_native->next_frame);
+      superseded_frame_native =
+        meta_frame_native_from_frame (onscreen_native->superseded_frame);
+      delayed_update =
+        meta_frame_native_steal_kms_update (superseded_frame_native);
+      if (delayed_update)
+        {
+          MetaKmsCrtc *kms_crtc =
+            meta_crtc_kms_get_kms_crtc (META_CRTC_KMS (onscreen_native->crtc));
+          MetaKmsDevice *kms_device =
+            meta_kms_crtc_get_device (kms_crtc);
+          MetaFrameNative *next_frame_native =
+            meta_frame_native_from_frame (frame);
+          MetaKmsUpdate *next_update;
+
+          next_update =
+            meta_frame_native_ensure_kms_update (next_frame_native,
+                                                 kms_device);
+          meta_kms_update_merge_from (next_update, delayed_update);
+          meta_kms_update_free (delayed_update);
+        }
     }
 
   onscreen_native->next_frame = clutter_frame_ref (frame);
