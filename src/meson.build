@@ -738,6 +738,8 @@ if have_wayland
     'wayland/meta-wayland-xdg-dialog.h',
     'wayland/meta-wayland-xdg-toplevel-tag.c',
     'wayland/meta-wayland-xdg-toplevel-tag.h',
+    'wayland/meta-wayland-xdg-wm-gestures.c',
+    'wayland/meta-wayland-xdg-wm-gestures.h',
     'wayland/meta-window-wayland.c',
     'wayland/meta-window-wayland.h',
   ]
@@ -1170,6 +1172,7 @@ if have_wayland
     ['xdg-system-bell', 'staging', 1, ],
     ['xdg-toplevel-drag', 'staging', 1, ],
     ['xdg-toplevel-tag', 'staging', 1, ],
+    ['xdg-wm-gestures', 'staging', 1, ],
     ['xwayland-keyboard-grab', 'unstable', 1, ],
   ]
   if have_xwayland

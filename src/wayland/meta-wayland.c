@@ -66,6 +66,7 @@
 #include "wayland/meta-wayland-xdg-foreign.h"
 #include "wayland/meta-wayland-xdg-session-manager.h"
 #include "wayland/meta-wayland-xdg-toplevel-tag.h"
+#include "wayland/meta-wayland-xdg-wm-gestures.h"
 
 #ifdef HAVE_XWAYLAND
 #include "wayland/meta-wayland-x11-interop.h"
@@ -1031,6 +1032,7 @@ meta_wayland_compositor_new (MetaContext *context)
   meta_wayland_fifo_init (compositor);
   meta_wayland_init_cursor_shape (compositor);
   meta_wayland_init_color_representation (compositor);
+  meta_wayland_init_xdg_wm_gestures (compositor);
 
 #ifdef HAVE_WAYLAND_EGLSTREAM
   {
