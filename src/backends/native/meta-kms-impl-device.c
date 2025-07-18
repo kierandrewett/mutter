@@ -84,6 +84,8 @@ typedef struct _CrtcDeadline
     MetaKmsUpdateFlag flags;
     MetaKmsCrtc *latch_crtc;
     GSource *source;
+    int64_t dispatch_time_us;
+    int64_t done_time_us;
   } submitted_update;
 } CrtcFrame;
 
@@ -1638,21 +1640,22 @@ do_process (MetaKmsImplDevice *impl_device,
 void
 meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
                                               MetaKmsCrtc       *crtc,
-                                              int64_t            dispatch_time_us,
-                                              int64_t            update_done_time_us)
+                                              int64_t            hw_done_time_us)
 {
   CrtcFrame *crtc_frame;
-  int64_t interval_us;
+  int64_t update_done_time_us, interval_us;
 
   crtc_frame = get_crtc_frame (impl_device, crtc);
+  update_done_time_us = crtc_frame->submitted_update.done_time_us;
 
   /* Calculate how long after the planned start of deadline dispatch it finished */
   interval_us = update_done_time_us - crtc_frame->deadline.expected_deadline_time_us;
 
   if (meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
     {
-      int64_t lateness_us, duration_us;
+      int64_t dispatch_time_us, lateness_us, duration_us;
 
+      dispatch_time_us = crtc_frame->submitted_update.dispatch_time_us;
       lateness_us = dispatch_time_us - crtc_frame->deadline.expected_deadline_time_us;
       duration_us = update_done_time_us - dispatch_time_us;
 
@@ -1686,6 +1689,21 @@ meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
         }
     }
 
+  if (hw_done_time_us)
+    {
+      int64_t hw_done_delta_us;
+
+      hw_done_delta_us = hw_done_time_us - update_done_time_us;
+      meta_topic (META_DEBUG_KMS_DEADLINE,
+                  "The kernel finished programming the update to HW %3"
+                  G_GINT64_FORMAT "µs %s dispatch completed.",
+                  ABS (hw_done_delta_us),
+                  hw_done_delta_us >= 0 ? "after" : "before");
+
+      if (hw_done_delta_us > 0)
+        interval_us += hw_done_delta_us;
+    }
+
   meta_kms_crtc_update_shortterm_max_dispatch_duration (crtc, interval_us);
 }
 
@@ -1699,12 +1717,12 @@ crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
   MetaKmsDevice *device = meta_kms_crtc_get_device (crtc);
   MetaKmsImplDevice *impl_device = meta_kms_device_get_impl_device (device);
   g_autoptr (MetaKmsFeedback) feedback = NULL;
+  MetaKmsUpdateFlag flags;
   uint64_t timer_value;
   ssize_t ret;
-  int64_t dispatch_time_us = 0, update_done_time_us;
 
   if (meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
-    dispatch_time_us = g_get_monotonic_time ();
+    crtc_frame->submitted_update.dispatch_time_us = g_get_monotonic_time ();
 
   ret = read (crtc_frame->deadline.timer_fd,
               &timer_value,
@@ -1722,15 +1740,21 @@ crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
       return GINT_TO_POINTER (FALSE);
     }
 
+  if (meta_kms_device_get_flags (device) &
+      META_KMS_DEVICE_FLAG_HAS_HW_DONE_EVENT)
+    flags = META_KMS_UPDATE_FLAG_HW_DONE_EVENT;
+  else
+    flags = META_KMS_UPDATE_FLAG_NONE;
+
   feedback = do_process (impl_device,
                          crtc_frame->crtc,
                          g_steal_pointer (&crtc_frame->pending_update),
-                         META_KMS_UPDATE_FLAG_NONE);
+                         flags);
 
-  update_done_time_us = g_get_monotonic_time ();
-  meta_kms_impl_device_analyze_dispatch_timing (impl_device, crtc,
-                                                dispatch_time_us,
-                                                update_done_time_us);
+  crtc_frame->submitted_update.done_time_us = g_get_monotonic_time ();
+
+  if (!(flags & META_KMS_UPDATE_FLAG_HW_DONE_EVENT))
+    meta_kms_impl_device_analyze_dispatch_timing (impl_device, crtc, 0);
 
   if (meta_kms_feedback_did_pass (feedback))
     crtc_frame->deadline.is_deadline_page_flip = TRUE;

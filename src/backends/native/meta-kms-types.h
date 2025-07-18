@@ -82,6 +82,7 @@ typedef enum _MetaKmsUpdateFlag
   META_KMS_UPDATE_FLAG_NONE = 0,
   META_KMS_UPDATE_FLAG_TEST_ONLY = 1 << 0,
   META_KMS_UPDATE_FLAG_MODE_SET = 1 << 1,
+  META_KMS_UPDATE_FLAG_HW_DONE_EVENT = 1 << 2,
 } MetaKmsUpdateFlag;
 
 typedef enum _MetaKmsPlaneType MetaKmsPlaneType;

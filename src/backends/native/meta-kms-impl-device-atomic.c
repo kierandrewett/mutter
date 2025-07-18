@@ -39,6 +39,7 @@ typedef gboolean (* MetaKmsAtomicProcessFunc) (MetaKmsImplDevice  *impl_device,
 struct MetaKmsAtomicCommit
 {
   MetaKmsImplDeviceAtomic *impl_device_atomic;
+  MetaKmsCrtc *latch_crtc;
 };
 
 struct _MetaKmsImplDeviceAtomic
@@ -976,11 +977,33 @@ atomic_page_flip_handler (int           fd,
 }
 
 static void
+atomic_hw_done_handler (int           fd,
+                        unsigned int  tv_sec,
+                        unsigned int  tv_usec,
+                        void         *user_data)
+{
+  struct MetaKmsAtomicCommit *commit = user_data;
+  MetaKmsImplDeviceAtomic *impl_device_atomic = commit->impl_device_atomic;
+  MetaKmsImplDevice *impl_device = META_KMS_IMPL_DEVICE (impl_device_atomic);
+
+  COGL_TRACE_MESSAGE ("atomic_hw_done_handler()",
+                      "[atomic] Commit HW done callback");
+
+  meta_topic (META_DEBUG_KMS,
+              "[atomic] Commit HW done callback, data: %p",
+              user_data);
+
+  meta_kms_impl_device_analyze_dispatch_timing (impl_device, commit->latch_crtc,
+                                                s2us (tv_sec) + tv_usec);
+}
+
+static void
 meta_kms_impl_device_atomic_setup_drm_event_context (MetaKmsImplDevice *impl_device,
                                                      drmEventContext   *drm_event_context)
 {
-  drm_event_context->version = 3;
+  drm_event_context->version = 5;
   drm_event_context->page_flip_handler2 = atomic_page_flip_handler;
+  drm_event_context->atomic_hw_done_handler = atomic_hw_done_handler;
 }
 
 static const char *
@@ -997,6 +1020,8 @@ commit_flags_string (uint32_t commit_flags)
     commit_flag_strings[i++] = "ATOMIC_ALLOW_MODESET";
   if (commit_flags & DRM_MODE_PAGE_FLIP_EVENT)
     commit_flag_strings[i++] = "PAGE_FLIP_EVENT";
+  if (commit_flags & DRM_MODE_ATOMIC_HW_DONE_EVENT)
+    commit_flag_strings[i++] = "ATOMIC_HW_DONE_EVENT";
   if (commit_flags & DRM_MODE_ATOMIC_TEST_ONLY)
     commit_flag_strings[i++] = "TEST_ONLY";
 
@@ -1114,6 +1139,7 @@ ensure_atomic_commit (MetaKmsImplDevice *impl_device,
     {
       commit = g_new (struct MetaKmsAtomicCommit, 1);
       commit->impl_device_atomic = impl_device_atomic;
+      commit->latch_crtc = latch_crtc;
       g_hash_table_insert (impl_device_atomic->commits, latch_crtc, commit);
     }
 
@@ -1128,7 +1154,7 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
 {
   GError *error = NULL;
   GList *failed_planes = NULL;
-  drmModeAtomicReq *req;
+  drmModeAtomicReq *req = NULL;
   g_autoptr (GArray) blob_ids = NULL;
   int fd;
   uint32_t commit_flags = 0;
@@ -1138,6 +1164,19 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
   blob_ids = g_array_new (FALSE, TRUE, sizeof (uint32_t));
 
   meta_topic (META_DEBUG_KMS, "[atomic] Processing update");
+
+  if (flags & META_KMS_UPDATE_FLAG_HW_DONE_EVENT)
+    {
+      MetaKmsDeviceCaps *caps;
+
+      caps = meta_kms_impl_device_get_caps (impl_device);
+      if (!caps->atomic_hw_done_event)
+        {
+          g_set_error (&error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                       "HW done event requested but not supported");
+          goto err;
+        }
+    }
 
   req = drmModeAtomicAlloc ();
   if (!req)
@@ -1209,6 +1248,9 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
   else
     commit_flags |= DRM_MODE_ATOMIC_NONBLOCK;
 
+  if (flags & META_KMS_UPDATE_FLAG_HW_DONE_EVENT)
+    commit_flags |= DRM_MODE_ATOMIC_HW_DONE_EVENT;
+
   if (meta_kms_update_get_page_flip_listeners (update))
     commit_flags |= DRM_MODE_PAGE_FLIP_EVENT;
 
@@ -1219,7 +1261,8 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
               "[atomic] Committing update flags: %s",
               commit_flags_string (commit_flags));
 
-  if (commit_flags & DRM_MODE_PAGE_FLIP_EVENT)
+  if (commit_flags &
+      (META_KMS_UPDATE_FLAG_HW_DONE_EVENT | DRM_MODE_PAGE_FLIP_EVENT))
     commit = ensure_atomic_commit (impl_device, latch_crtc);
 
   fd = meta_kms_impl_device_get_fd (impl_device);

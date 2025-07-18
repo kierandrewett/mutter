@@ -203,8 +203,7 @@ MetaKmsFeedback * meta_kms_impl_device_process_update (MetaKmsImplDevice *impl_d
 
 void meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
                                                    MetaKmsCrtc       *latch_crtc,
-                                                   int64_t            dispatch_time_us,
-                                                   int64_t            update_done_time_us);
+                                                   int64_t            hw_done_time_us);
 
 void meta_kms_impl_device_handle_update (MetaKmsImplDevice *impl_device,
                                          MetaKmsUpdate     *update,
