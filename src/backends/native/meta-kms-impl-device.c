@@ -1635,45 +1635,17 @@ do_process (MetaKmsImplDevice *impl_device,
   return feedback;
 }
 
-static gpointer
-crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
-                              gpointer         user_data,
-                              GError         **error)
+void
+meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
+                                              MetaKmsCrtc       *crtc,
+                                              int64_t            dispatch_time_us,
+                                              int64_t            update_done_time_us)
 {
-  CrtcFrame *crtc_frame = user_data;
-  MetaKmsCrtc *crtc = crtc_frame->crtc;
-  MetaKmsDevice *device = meta_kms_crtc_get_device (crtc);
-  MetaKmsImplDevice *impl_device = meta_kms_device_get_impl_device (device);
-  g_autoptr (MetaKmsFeedback) feedback = NULL;
-  uint64_t timer_value;
-  ssize_t ret;
-  int64_t dispatch_time_us = 0, update_done_time_us, interval_us;
+  CrtcFrame *crtc_frame;
+  int64_t interval_us;
 
-  if (meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
-    dispatch_time_us = g_get_monotonic_time ();
+  crtc_frame = get_crtc_frame (impl_device, crtc);
 
-  ret = read (crtc_frame->deadline.timer_fd,
-              &timer_value,
-              sizeof (timer_value));
-  if (ret == -1)
-    {
-      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
-                   "Failed to read from timerfd: %s", g_strerror (errno));
-      return GINT_TO_POINTER (FALSE);
-    }
-  else if (ret != sizeof (timer_value))
-    {
-      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                   "Failed to read from timerfd: unexpected size %zd", ret);
-      return GINT_TO_POINTER (FALSE);
-    }
-
-  feedback = do_process (impl_device,
-                         crtc_frame->crtc,
-                         g_steal_pointer (&crtc_frame->pending_update),
-                         META_KMS_UPDATE_FLAG_NONE);
-
-  update_done_time_us = g_get_monotonic_time ();
   /* Calculate how long after the planned start of deadline dispatch it finished */
   interval_us = update_done_time_us - crtc_frame->deadline.expected_deadline_time_us;
 
@@ -1715,6 +1687,50 @@ crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
     }
 
   meta_kms_crtc_update_shortterm_max_dispatch_duration (crtc, interval_us);
+}
+
+static gpointer
+crtc_frame_deadline_dispatch (MetaThreadImpl  *thread_impl,
+                              gpointer         user_data,
+                              GError         **error)
+{
+  CrtcFrame *crtc_frame = user_data;
+  MetaKmsCrtc *crtc = crtc_frame->crtc;
+  MetaKmsDevice *device = meta_kms_crtc_get_device (crtc);
+  MetaKmsImplDevice *impl_device = meta_kms_device_get_impl_device (device);
+  g_autoptr (MetaKmsFeedback) feedback = NULL;
+  uint64_t timer_value;
+  ssize_t ret;
+  int64_t dispatch_time_us = 0, update_done_time_us;
+
+  if (meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
+    dispatch_time_us = g_get_monotonic_time ();
+
+  ret = read (crtc_frame->deadline.timer_fd,
+              &timer_value,
+              sizeof (timer_value));
+  if (ret == -1)
+    {
+      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno),
+                   "Failed to read from timerfd: %s", g_strerror (errno));
+      return GINT_TO_POINTER (FALSE);
+    }
+  else if (ret != sizeof (timer_value))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   "Failed to read from timerfd: unexpected size %zd", ret);
+      return GINT_TO_POINTER (FALSE);
+    }
+
+  feedback = do_process (impl_device,
+                         crtc_frame->crtc,
+                         g_steal_pointer (&crtc_frame->pending_update),
+                         META_KMS_UPDATE_FLAG_NONE);
+
+  update_done_time_us = g_get_monotonic_time ();
+  meta_kms_impl_device_analyze_dispatch_timing (impl_device, crtc,
+                                                dispatch_time_us,
+                                                update_done_time_us);
 
   if (meta_kms_feedback_did_pass (feedback))
     crtc_frame->deadline.is_deadline_page_flip = TRUE;
