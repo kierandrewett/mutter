@@ -1612,7 +1612,7 @@ do_process (MetaKmsImplDevice *impl_device,
         }
     }
 
-  feedback = klass->process_update (impl_device, update, flags);
+  feedback = klass->process_update (impl_device, update, latch_crtc, flags);
 
   if (meta_kms_feedback_get_result (feedback) != META_KMS_FEEDBACK_PASSED &&
       crtc_frame)

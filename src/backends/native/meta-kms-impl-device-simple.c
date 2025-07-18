@@ -1693,6 +1693,7 @@ perform_update_test (MetaKmsImplDevice *impl_device,
 static MetaKmsFeedback *
 meta_kms_impl_device_simple_process_update (MetaKmsImplDevice *impl_device,
                                             MetaKmsUpdate     *update,
+                                            MetaKmsCrtc       *latch_crtc,
                                             MetaKmsUpdateFlag  flags)
 {
   GError *error = NULL;

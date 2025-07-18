@@ -90,6 +90,7 @@ struct _MetaKmsImplDeviceClass
                                     drmEventContext   *drm_event_context);
   MetaKmsFeedback * (* process_update) (MetaKmsImplDevice *impl_device,
                                         MetaKmsUpdate     *update,
+                                        MetaKmsCrtc       *latch_crtc,
                                         MetaKmsUpdateFlag  flags);
   void (* disable) (MetaKmsImplDevice *impl_device);
   void (* handle_page_flip_callback) (MetaKmsImplDevice   *impl_device,
