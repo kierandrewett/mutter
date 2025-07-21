@@ -36,10 +36,16 @@ typedef gboolean (* MetaKmsAtomicProcessFunc) (MetaKmsImplDevice  *impl_device,
                                                gpointer            user_data,
                                                GError            **error);
 
+struct MetaKmsAtomicCommit
+{
+  MetaKmsImplDeviceAtomic *impl_device_atomic;
+};
+
 struct _MetaKmsImplDeviceAtomic
 {
   MetaKmsImplDevice parent;
 
+  GHashTable *commits;
   GHashTable *page_flip_datas;
 };
 
@@ -940,7 +946,8 @@ atomic_page_flip_handler (int           fd,
                           unsigned int  crtc_id,
                           void         *user_data)
 {
-  MetaKmsImplDeviceAtomic *impl_device_atomic = user_data;
+  struct MetaKmsAtomicCommit *commit = user_data;
+  MetaKmsImplDeviceAtomic *impl_device_atomic = commit->impl_device_atomic;
   MetaKmsImplDevice *impl_device = META_KMS_IMPL_DEVICE (impl_device_atomic);
   MetaKmsPageFlipData *page_flip_data = NULL;
 
@@ -1093,6 +1100,26 @@ disable_planes_and_connectors (MetaKmsImplDevice  *impl_device,
   return TRUE;
 }
 
+static struct MetaKmsAtomicCommit *
+ensure_atomic_commit (MetaKmsImplDevice *impl_device,
+                      MetaKmsCrtc       *latch_crtc)
+{
+  MetaKmsImplDeviceAtomic *impl_device_atomic =
+    META_KMS_IMPL_DEVICE_ATOMIC (impl_device);
+  struct MetaKmsAtomicCommit *commit;
+
+  commit = g_hash_table_lookup (impl_device_atomic->commits, latch_crtc);
+
+  if (!commit)
+    {
+      commit = g_new (struct MetaKmsAtomicCommit, 1);
+      commit->impl_device_atomic = impl_device_atomic;
+      g_hash_table_insert (impl_device_atomic->commits, latch_crtc, commit);
+    }
+
+  return commit;
+}
+
 static MetaKmsFeedback *
 meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
                                             MetaKmsUpdate     *update,
@@ -1105,6 +1132,7 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
   g_autoptr (GArray) blob_ids = NULL;
   int fd;
   uint32_t commit_flags = 0;
+  struct MetaKmsAtomicCommit *commit = NULL;
   int ret;
 
   blob_ids = g_array_new (FALSE, TRUE, sizeof (uint32_t));
@@ -1191,8 +1219,11 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
               "[atomic] Committing update flags: %s",
               commit_flags_string (commit_flags));
 
+  if (commit_flags & DRM_MODE_PAGE_FLIP_EVENT)
+    commit = ensure_atomic_commit (impl_device, latch_crtc);
+
   fd = meta_kms_impl_device_get_fd (impl_device);
-  ret = drmModeAtomicCommit (fd, req, commit_flags, impl_device);
+  ret = drmModeAtomicCommit (fd, req, commit_flags, commit);
   if (ret < 0)
     {
       g_set_error (&error, G_IO_ERROR, g_io_error_from_errno (-ret),
@@ -1318,6 +1349,7 @@ meta_kms_impl_device_atomic_finalize (GObject *object)
 
   g_assert (g_hash_table_size (impl_device_atomic->page_flip_datas) == 0);
 
+  g_hash_table_unref (impl_device_atomic->commits);
   g_hash_table_unref (impl_device_atomic->page_flip_datas);
 
   G_OBJECT_CLASS (meta_kms_impl_device_atomic_parent_class)->finalize (object);
@@ -1474,6 +1506,7 @@ meta_kms_impl_device_atomic_initable_init (GInitable     *initable,
 static void
 meta_kms_impl_device_atomic_init (MetaKmsImplDeviceAtomic *impl_device_atomic)
 {
+  impl_device_atomic->commits = g_hash_table_new_full (NULL, NULL, NULL, g_free);
   impl_device_atomic->page_flip_datas = g_hash_table_new (NULL, NULL);
 }
 
