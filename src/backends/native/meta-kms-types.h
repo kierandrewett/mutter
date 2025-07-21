@@ -65,6 +65,7 @@ typedef enum _MetaKmsDeviceFlag
   META_KMS_DEVICE_FLAG_DISABLE_CLIENT_MODIFIERS = 1 << 7,
   META_KMS_DEVICE_FLAG_DISABLE_VRR = 1 << 8,
   META_KMS_DEVICE_FLAG_SUPPORTS_COLOR_MODES = 1 << 9,
+  META_KMS_DEVICE_FLAG_HAS_HW_DONE_EVENT = 1 << 10,
 } MetaKmsDeviceFlag;
 
 typedef enum _MetaKmsResourceChanges

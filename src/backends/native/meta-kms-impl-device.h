@@ -38,6 +38,7 @@ typedef struct _MetaKmsDeviceCaps
   gboolean prefers_shadow_buffer;
   gboolean uses_monotonic_clock;
   gboolean addfb2_modifiers;
+  gboolean atomic_hw_done_event;
   gboolean supports_color_modes;
 } MetaKmsDeviceCaps;
 

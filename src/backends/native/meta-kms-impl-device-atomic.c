@@ -1457,6 +1457,8 @@ meta_kms_impl_device_atomic_initable_init (GInitable     *initable,
 {
   MetaKmsImplDevice *impl_device = META_KMS_IMPL_DEVICE (initable);
   MetaKmsDeviceCaps *caps = meta_kms_impl_device_get_caps (impl_device);
+  uint64_t atomic_hw_done_event;
+  int fd;
 
   caps->supports_color_modes = TRUE;
 
@@ -1495,6 +1497,10 @@ meta_kms_impl_device_atomic_initable_init (GInitable     *initable,
           return FALSE;
         }
     }
+
+  fd = meta_kms_impl_device_get_fd (impl_device);
+  if (drmGetCap (fd, DRM_CAP_ATOMIC_HW_DONE_EVENT, &atomic_hw_done_event) == 0)
+    caps->atomic_hw_done_event = (atomic_hw_done_event != 0);
 
   g_message ("Added device '%s' (%s) using atomic mode setting.",
              meta_kms_impl_device_get_path (impl_device),
