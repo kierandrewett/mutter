@@ -1642,14 +1642,19 @@ meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
                                               MetaKmsCrtc       *crtc,
                                               int64_t            hw_done_time_us)
 {
+  const drmModeModeInfo *drm_mode;
   CrtcFrame *crtc_frame;
-  int64_t update_done_time_us, interval_us;
+  int64_t update_done_time_us, vblank_duration_us, interval_us;
 
   crtc_frame = get_crtc_frame (impl_device, crtc);
   update_done_time_us = crtc_frame->submitted_update.done_time_us;
 
+  drm_mode = &meta_kms_crtc_get_current_state (crtc)->drm_mode;
+  vblank_duration_us = meta_calculate_drm_mode_vblank_duration_us (drm_mode);
+
   /* Calculate how long after the planned start of deadline dispatch it finished */
-  interval_us = update_done_time_us - crtc_frame->deadline.expected_deadline_time_us;
+  interval_us = update_done_time_us + vblank_duration_us -
+    crtc_frame->deadline.expected_deadline_time_us;
 
   if (meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
     {
@@ -1673,7 +1678,8 @@ meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
           int64_t deadline_evasion_us, vblank_delta_us;
 
           deadline_evasion_us = meta_kms_crtc_get_deadline_evasion (crtc);
-          vblank_delta_us = deadline_evasion_us - lateness_us - duration_us;
+          vblank_delta_us = deadline_evasion_us - vblank_duration_us -
+            lateness_us - duration_us;
 
           meta_topic (META_DEBUG_KMS_DEADLINE,
                       "Deadline evasion %3"G_GINT64_FORMAT "µs, "
@@ -1699,12 +1705,9 @@ meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
                   G_GINT64_FORMAT "µs %s dispatch completed.",
                   ABS (hw_done_delta_us),
                   hw_done_delta_us >= 0 ? "after" : "before");
-
-      if (hw_done_delta_us > 0)
-        interval_us += hw_done_delta_us;
     }
 
-  meta_kms_crtc_update_shortterm_max_dispatch_duration (crtc, interval_us);
+  meta_kms_crtc_update_shortterm_max_duration (crtc, interval_us);
 }
 
 static gpointer
