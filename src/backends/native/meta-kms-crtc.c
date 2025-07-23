@@ -496,6 +496,11 @@ init_properties (MetaKmsCrtc       *crtc,
           .name = "VRR_ENABLED",
           .type = DRM_MODE_PROP_RANGE,
         },
+      [META_KMS_CRTC_PROP_HW_DONE_DEADLINE] =
+        {
+          .name = "HW_DONE_DEADLINE",
+          .type = DRM_MODE_PROP_RANGE,
+        },
     }
   };
 }
