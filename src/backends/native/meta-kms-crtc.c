@@ -98,6 +98,13 @@ meta_kms_crtc_get_prop_name (MetaKmsCrtc     *crtc,
 }
 
 uint64_t
+meta_kms_crtc_get_prop_value (MetaKmsCrtc     *crtc,
+                              MetaKmsCrtcProp  prop)
+{
+  return crtc->prop_table.props[prop].value;
+}
+
+uint64_t
 meta_kms_crtc_get_prop_drm_value (MetaKmsCrtc     *crtc,
                                   MetaKmsCrtcProp  property,
                                   uint64_t         value)
