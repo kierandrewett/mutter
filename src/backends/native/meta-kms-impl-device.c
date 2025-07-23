@@ -1644,7 +1644,10 @@ meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
 {
   const drmModeModeInfo *drm_mode;
   CrtcFrame *crtc_frame;
-  int64_t update_done_time_us, vblank_duration_us, interval_us;
+  int64_t deadline_evasion_us, interval_us;
+  int64_t dispatch_time_us, lateness_us, duration_us;
+  int64_t update_done_time_us, vblank_duration_us;
+  gboolean vrr_enabled;
 
   crtc_frame = get_crtc_frame (impl_device, crtc);
   update_done_time_us = crtc_frame->submitted_update.done_time_us;
@@ -1652,19 +1655,67 @@ meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
   drm_mode = &meta_kms_crtc_get_current_state (crtc)->drm_mode;
   vblank_duration_us = meta_calculate_drm_mode_vblank_duration_us (drm_mode);
 
+  deadline_evasion_us = meta_kms_crtc_get_deadline_evasion (crtc);
+
+  dispatch_time_us = crtc_frame->submitted_update.dispatch_time_us;
+  lateness_us = dispatch_time_us - crtc_frame->deadline.expected_deadline_time_us;
+
+  vrr_enabled = meta_kms_crtc_get_current_state (crtc)->vrr.enabled;
+
   /* Calculate how long after the planned start of deadline dispatch it finished */
-  interval_us = update_done_time_us + vblank_duration_us -
-    crtc_frame->deadline.expected_deadline_time_us;
-
-  if (meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
+  if (hw_done_time_us &&
+      meta_kms_crtc_get_prop_id (crtc, META_KMS_CRTC_PROP_HW_DONE_DEADLINE))
     {
-      int64_t dispatch_time_us, lateness_us, duration_us;
+      uint64_t hw_done_deadline_us;
 
-      dispatch_time_us = crtc_frame->submitted_update.dispatch_time_us;
-      lateness_us = dispatch_time_us - crtc_frame->deadline.expected_deadline_time_us;
+      hw_done_deadline_us =
+        meta_kms_crtc_get_prop_value (crtc, META_KMS_CRTC_PROP_HW_DONE_DEADLINE);
+      interval_us = hw_done_time_us + hw_done_deadline_us -
+        crtc_frame->deadline.expected_deadline_time_us;
+
+      if (meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
+        {
+          duration_us = hw_done_time_us - dispatch_time_us;
+
+          if (vrr_enabled)
+            {
+              meta_topic (META_DEBUG_KMS_DEADLINE,
+                          "Deadline evasion %3"G_GINT64_FORMAT "µs, "
+                          "dispatch started %3"G_GINT64_FORMAT "µs %s and "
+                          "the kernel finished %3"G_GINT64_FORMAT "µs after that.",
+                          deadline_evasion_us,
+                          ABS (lateness_us),
+                          lateness_us >= 0 ? "late" : "early",
+                          duration_us);
+            }
+          else
+            {
+              int64_t hw_done_delta_us;
+
+              hw_done_delta_us = deadline_evasion_us - hw_done_deadline_us -
+                lateness_us - duration_us;
+
+              meta_topic (META_DEBUG_KMS_DEADLINE,
+                          "Deadline evasion %3"G_GINT64_FORMAT "µs, "
+                          "dispatch started %3"G_GINT64_FORMAT "µs %s and "
+                          "the kernel finished %3"G_GINT64_FORMAT "µs after that, "
+                          "%3"G_GINT64_FORMAT "µs %s the deadline.",
+                          deadline_evasion_us,
+                          ABS (lateness_us),
+                          lateness_us >= 0 ? "late" : "early",
+                          duration_us,
+                          ABS (hw_done_delta_us),
+                          hw_done_delta_us >= 0 ? "before" : "after");
+            }
+        }
+    }
+  else
+    {
+      interval_us = update_done_time_us + vblank_duration_us -
+        crtc_frame->deadline.expected_deadline_time_us;
       duration_us = update_done_time_us - dispatch_time_us;
 
-      if (meta_kms_crtc_get_current_state (crtc)->vrr.enabled)
+      if (vrr_enabled)
         {
           meta_topic (META_DEBUG_KMS_DEADLINE,
                       "VRR deadline dispatch started %3"G_GINT64_FORMAT "µs %s and "
@@ -1673,11 +1724,10 @@ meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
                       lateness_us >= 0 ? "late" : "early",
                       duration_us);
         }
-      else
+      else if (meta_is_topic_enabled (META_DEBUG_KMS_DEADLINE))
         {
-          int64_t deadline_evasion_us, vblank_delta_us;
+          int64_t vblank_delta_us;
 
-          deadline_evasion_us = meta_kms_crtc_get_deadline_evasion (crtc);
           vblank_delta_us = deadline_evasion_us - vblank_duration_us -
             lateness_us - duration_us;
 
@@ -1693,18 +1743,6 @@ meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
                       ABS (vblank_delta_us),
                       vblank_delta_us >= 0 ? "before" : "after");
         }
-    }
-
-  if (hw_done_time_us)
-    {
-      int64_t hw_done_delta_us;
-
-      hw_done_delta_us = hw_done_time_us - update_done_time_us;
-      meta_topic (META_DEBUG_KMS_DEADLINE,
-                  "The kernel finished programming the update to HW %3"
-                  G_GINT64_FORMAT "µs %s dispatch completed.",
-                  ABS (hw_done_delta_us),
-                  hw_done_delta_us >= 0 ? "after" : "before");
     }
 
   meta_kms_crtc_update_shortterm_max_duration (crtc, interval_us);
