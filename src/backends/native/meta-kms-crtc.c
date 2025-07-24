@@ -28,8 +28,6 @@
 #include "backends/native/meta-kms-update-private.h"
 #include "backends/native/meta-kms-utils.h"
 
-#define DEADLINE_EVASION_CONSTANT_US 800
-
 #define MINIMUM_REFRESH_RATE 30.f
 
 typedef struct _MetaKmsCrtcPropTable
@@ -757,5 +755,15 @@ meta_kms_crtc_get_deadline_evasion (MetaKmsCrtc *crtc)
         meta_calculate_drm_mode_vblank_duration_us (&crtc->current_state.drm_mode);
     }
 
-  return deadline_evasion_us + DEADLINE_EVASION_CONSTANT_US;
+  if (meta_kms_crtc_get_prop_id (crtc, META_KMS_CRTC_PROP_HW_DONE_DEADLINE))
+    {
+      MetaKmsDevice *kms_device = meta_kms_crtc_get_device (crtc);
+
+      /* Accurate timing info from the kernel allows being more aggressive */
+      if (meta_kms_device_get_flags (kms_device) &
+          META_KMS_DEVICE_FLAG_HAS_HW_DONE_EVENT)
+        return deadline_evasion_us + 300;
+    }
+
+  return deadline_evasion_us + 800;
 }
