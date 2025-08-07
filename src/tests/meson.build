@@ -932,6 +932,17 @@ wayland_test_cases = [
     ],
   },
   {
+    'name': 'meta-window-config',
+    'suite': 'wayland',
+    'sources': [
+      'meta-window-config-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('meta-window-config'),
+    ],
+  },
+  {
     'name': 'wayland-unit',
     'suite': 'wayland',
     'sources': [
