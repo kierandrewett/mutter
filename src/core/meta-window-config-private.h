@@ -29,7 +29,6 @@ typedef enum
   META_TILE_MAXIMIZED
 } MetaTileMode;
 
-MetaWindowConfig * meta_window_config_initial_new (void);
 
 void meta_window_config_set_is_initial (MetaWindowConfig *window_config,
                                         gboolean          is_initial);

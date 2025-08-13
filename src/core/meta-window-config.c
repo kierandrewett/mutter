@@ -315,14 +315,3 @@ meta_window_config_new (void)
   return g_object_new (META_TYPE_WINDOW_CONFIG,
                        NULL);
 }
-
-MetaWindowConfig *
-meta_window_config_initial_new (void)
-{
-  MetaWindowConfig *window_config;
-
-  window_config = meta_window_config_new ();
-  window_config->is_initial = TRUE;
-
-  return window_config;
-}
