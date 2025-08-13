@@ -138,6 +138,13 @@ meta_window_config_init (MetaWindowConfig *window_config)
   window_config->tile_hfraction = -1.0;
 }
 
+void
+meta_window_config_set_is_initial (MetaWindowConfig *window_config,
+                                   gboolean          is_initial)
+{
+  window_config->is_initial = is_initial;
+}
+
 gboolean
 meta_window_config_get_is_initial (MetaWindowConfig *window_config)
 {
