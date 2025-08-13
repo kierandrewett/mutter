@@ -8538,19 +8538,6 @@ meta_window_get_client_content_rect (MetaWindow   *window,
 #endif
 }
 
-MetaWindowConfig *
-meta_window_new_window_config (MetaWindow *window)
-{
-  MetaWindowConfig *window_config;
-
-  window_config = meta_window_config_new ();
-
-  meta_window_config_set_is_initial (window_config,
-                                     window->showing_for_first_time);
-
-  return window_config;
-}
-
 MetaGravity
 meta_window_get_gravity (MetaWindow *window)
 {

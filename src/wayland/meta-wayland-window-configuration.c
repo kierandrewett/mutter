@@ -181,7 +181,9 @@ meta_window_config_new_from_wayland_window_configuration (MetaWindow            
   MetaWindowConfig *window_config;
   MtkRectangle rect;
 
-  window_config = meta_window_new_window_config (window);
+  window_config = meta_window_config_new ();
+  meta_window_config_set_is_initial (window_config,
+                                     window->showing_for_first_time);
   rect = meta_window_config_get_rect (window->config);
   meta_window_config_set_rect (window_config, rect);
   meta_window_config_set_is_fullscreen (window_config,
