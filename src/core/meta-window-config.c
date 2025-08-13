@@ -55,6 +55,7 @@ enum
 
   PROP_RECT,
   PROP_IS_FULLSCREEN,
+  PROP_IS_INITIAL,
 
   PROP_LAST,
 };
@@ -76,6 +77,9 @@ meta_window_config_get_property (GObject    *object,
       break;
     case PROP_IS_FULLSCREEN:
       g_value_set_boolean (value, window_config->is_fullscreen);
+      break;
+    case PROP_IS_INITIAL:
+      g_value_set_boolean (value, window_config->is_initial);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -101,6 +105,9 @@ meta_window_config_set_property (GObject      *object,
     case PROP_IS_FULLSCREEN:
       window_config->is_fullscreen = g_value_get_boolean (value);
       break;
+    case PROP_IS_INITIAL:
+      window_config->is_initial = g_value_get_boolean (value);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -123,6 +130,12 @@ meta_window_config_class_init (MetaWindowConfigClass *klass)
 
   obj_props[PROP_IS_FULLSCREEN] =
     g_param_spec_boolean ("is-fullscreen", NULL, NULL,
+                          FALSE,
+                          G_PARAM_READWRITE |
+                          G_PARAM_STATIC_STRINGS);
+
+  obj_props[PROP_IS_INITIAL] =
+    g_param_spec_boolean ("is-initial", NULL, NULL,
                           FALSE,
                           G_PARAM_READWRITE |
                           G_PARAM_STATIC_STRINGS);
