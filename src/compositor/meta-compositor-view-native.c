@@ -255,7 +255,18 @@ find_scanout_candidate (MetaCompositorView  *compositor_view,
       float scale;
       int hotspot_x;
       int hotspot_y;
+      gboolean is_tearing;
 
+      framebuffer = clutter_stage_view_get_onscreen (stage_view);
+      if (!COGL_IS_ONSCREEN (framebuffer))
+        {
+          meta_topic (META_DEBUG_RENDER,
+                      "No direct scanout candidate: no onscreen framebuffer");
+          return FALSE;
+        }
+
+      is_tearing =
+        meta_onscreen_native_is_tearing_enabled (META_ONSCREEN_NATIVE (framebuffer));
       meta_cursor_tracker_get_pointer (cursor_tracker, &position, NULL);
       meta_cursor_tracker_get_hot (cursor_tracker, &hotspot_x, &hotspot_y);
 
@@ -275,7 +286,7 @@ find_scanout_candidate (MetaCompositorView  *compositor_view,
       graphene_view_rect = mtk_rectangle_to_graphene_rect (&view_rect);
       if (graphene_rect_intersection (&graphene_view_rect,
                                       &cursor_rect,
-                                      NULL))
+                                      NULL) && !is_tearing)
         {
           meta_topic (META_DEBUG_RENDER,
                       "No direct scanout candidate: using software cursor");
@@ -288,14 +299,6 @@ find_scanout_candidate (MetaCompositorView  *compositor_view,
     {
       meta_topic (META_DEBUG_RENDER,
                   "No direct scanout candidate: no KMS CRTC");
-      return FALSE;
-    }
-
-  framebuffer = clutter_stage_view_get_onscreen (stage_view);
-  if (!COGL_IS_ONSCREEN (framebuffer))
-    {
-      meta_topic (META_DEBUG_RENDER,
-                  "No direct scanout candidate: no onscreen framebuffer");
       return FALSE;
     }
 

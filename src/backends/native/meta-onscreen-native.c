@@ -2302,10 +2302,20 @@ meta_onscreen_native_request_tearing (MetaOnscreenNative *onscreen_native,
   MetaCrtcKms *crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
   MetaKmsCrtc *kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
   MetaKmsDevice *kms_device = meta_kms_crtc_get_device (kms_crtc);
+  MetaRenderer *renderer =
+    META_RENDERER (onscreen_native->renderer_native);
+  MetaBackend *backend = meta_renderer_get_backend (renderer);
 
   if (onscreen_native->is_tearing_allowed &&
       meta_kms_device_supports_async_page_flip (kms_device))
-    onscreen_native->tearing_enabled = tearing_requested;
+    {
+      onscreen_native->tearing_enabled = tearing_requested;
+
+      if (tearing_requested)
+        meta_backend_inhibit_hw_cursor (backend);
+      else
+        meta_backend_uninhibit_hw_cursor (backend);
+    }
 }
 
 gboolean
