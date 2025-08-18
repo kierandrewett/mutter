@@ -134,9 +134,6 @@ struct _ClutterFrameClock
   gboolean has_next_frame_deadline;
   int64_t next_frame_deadline_us;
 
-  /* Buffer must be submitted to KMS and GPU rendering must be finished
-   * this amount of time before the next presentation time.
-   */
   int64_t vblank_duration_us;
 
   /* Last time we promoted short-term maximum to long-term one */
@@ -767,16 +764,17 @@ clutter_frame_clock_estimate_max_update_time_us (ClutterFrameClock *frame_clock,
    * - Dispatch start lateness.
    * - The duration from dispatch start to buffer swap.
    * - The maximum of duration from buffer swap to GPU rendering finish and
-   *   duration from buffer swap to buffer submission to KMS. This is because
-   *   both of these things need to happen before the vblank, and they are done
-   *   in parallel.
-   * - The duration of vertical blank.
+   *   duration from buffer swap to buffer submission to the KMS thread. This is
+   *   because both of these things need to happen before a deadline, and they
+   *   are done in parallel.
    * - A constant to account for variations in the above estimates.
    */
   *max_update_time_estimate_us =
     get_max_update_duration_us (frame_clock) +
-    frame_clock->vblank_duration_us +
     clutter_max_render_time_constant_us;
+
+  if (frame_clock->deadline_evasion_us == 0)
+    *max_update_time_estimate_us += frame_clock->vblank_duration_us;
 
   *max_update_time_estimate_us = CLAMP (*max_update_time_estimate_us, 0,
                                         maximum_us);

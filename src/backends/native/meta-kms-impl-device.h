@@ -38,6 +38,7 @@ typedef struct _MetaKmsDeviceCaps
   gboolean prefers_shadow_buffer;
   gboolean uses_monotonic_clock;
   gboolean addfb2_modifiers;
+  gboolean atomic_hw_done_event;
   gboolean supports_color_modes;
 } MetaKmsDeviceCaps;
 
@@ -90,6 +91,7 @@ struct _MetaKmsImplDeviceClass
                                     drmEventContext   *drm_event_context);
   MetaKmsFeedback * (* process_update) (MetaKmsImplDevice *impl_device,
                                         MetaKmsUpdate     *update,
+                                        MetaKmsCrtc       *latch_crtc,
                                         MetaKmsUpdateFlag  flags);
   void (* disable) (MetaKmsImplDevice *impl_device);
   void (* handle_page_flip_callback) (MetaKmsImplDevice   *impl_device,
@@ -198,6 +200,10 @@ MetaKmsFeedback * meta_kms_impl_device_process_update (MetaKmsImplDevice *impl_d
                                                        MetaKmsUpdate     *update,
                                                        MetaKmsUpdateFlag  flags)
   G_GNUC_WARN_UNUSED_RESULT;
+
+void meta_kms_impl_device_analyze_dispatch_timing (MetaKmsImplDevice *impl_device,
+                                                   MetaKmsCrtc       *latch_crtc,
+                                                   int64_t            hw_done_time_us);
 
 void meta_kms_impl_device_handle_update (MetaKmsImplDevice *impl_device,
                                          MetaKmsUpdate     *update,

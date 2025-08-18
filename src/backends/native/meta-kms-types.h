@@ -65,6 +65,7 @@ typedef enum _MetaKmsDeviceFlag
   META_KMS_DEVICE_FLAG_DISABLE_CLIENT_MODIFIERS = 1 << 7,
   META_KMS_DEVICE_FLAG_DISABLE_VRR = 1 << 8,
   META_KMS_DEVICE_FLAG_SUPPORTS_COLOR_MODES = 1 << 9,
+  META_KMS_DEVICE_FLAG_HAS_HW_DONE_EVENT = 1 << 10,
 } MetaKmsDeviceFlag;
 
 typedef enum _MetaKmsResourceChanges
@@ -81,6 +82,7 @@ typedef enum _MetaKmsUpdateFlag
   META_KMS_UPDATE_FLAG_NONE = 0,
   META_KMS_UPDATE_FLAG_TEST_ONLY = 1 << 0,
   META_KMS_UPDATE_FLAG_MODE_SET = 1 << 1,
+  META_KMS_UPDATE_FLAG_HW_DONE_EVENT = 1 << 2,
 } MetaKmsUpdateFlag;
 
 typedef enum _MetaKmsPlaneType MetaKmsPlaneType;

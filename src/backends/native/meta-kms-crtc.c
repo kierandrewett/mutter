@@ -28,8 +28,6 @@
 #include "backends/native/meta-kms-update-private.h"
 #include "backends/native/meta-kms-utils.h"
 
-#define DEADLINE_EVASION_CONSTANT_US 800
-
 #define MINIMUM_REFRESH_RATE 30.f
 
 typedef struct _MetaKmsCrtcPropTable
@@ -52,7 +50,7 @@ struct _MetaKmsCrtc
 
   gboolean is_leased;
 
-  int64_t shortterm_max_dispatch_duration_us;
+  int64_t shortterm_max_duration_us;
   int64_t deadline_evasion_us;
   int64_t deadline_evasion_update_time_us;
 };
@@ -95,6 +93,13 @@ meta_kms_crtc_get_prop_name (MetaKmsCrtc     *crtc,
                              MetaKmsCrtcProp  prop)
 {
   return crtc->prop_table.props[prop].name;
+}
+
+uint64_t
+meta_kms_crtc_get_prop_value (MetaKmsCrtc     *crtc,
+                              MetaKmsCrtcProp  prop)
+{
+  return crtc->prop_table.props[prop].value;
 }
 
 uint64_t
@@ -496,6 +501,11 @@ init_properties (MetaKmsCrtc       *crtc,
           .name = "VRR_ENABLED",
           .type = DRM_MODE_PROP_RANGE,
         },
+      [META_KMS_CRTC_PROP_HW_DONE_DEADLINE] =
+        {
+          .name = "HW_DONE_DEADLINE",
+          .type = DRM_MODE_PROP_RANGE,
+        },
     }
   };
 }
@@ -587,25 +597,25 @@ maybe_update_deadline_evasion (MetaKmsCrtc *crtc,
                                int64_t      next_presentation_time_us)
 {
   /* Do not update long-term max if there has been no measurement */
-  if (!crtc->shortterm_max_dispatch_duration_us)
+  if (!crtc->shortterm_max_duration_us)
     return;
 
   if (next_presentation_time_us - crtc->deadline_evasion_update_time_us <
       G_USEC_PER_SEC)
     return;
 
-  if (crtc->deadline_evasion_us > crtc->shortterm_max_dispatch_duration_us)
+  if (crtc->deadline_evasion_us > crtc->shortterm_max_duration_us)
     {
       /* Exponential drop-off toward the clamped short-term max */
       crtc->deadline_evasion_us -=
-        (crtc->deadline_evasion_us - crtc->shortterm_max_dispatch_duration_us) / 2;
+        (crtc->deadline_evasion_us - crtc->shortterm_max_duration_us) / 2;
     }
   else
     {
-      crtc->deadline_evasion_us = crtc->shortterm_max_dispatch_duration_us;
+      crtc->deadline_evasion_us = crtc->shortterm_max_duration_us;
     }
 
-  crtc->shortterm_max_dispatch_duration_us = 0;
+  crtc->shortterm_max_duration_us = 0;
   crtc->deadline_evasion_update_time_us = next_presentation_time_us;
 }
 
@@ -655,13 +665,8 @@ meta_kms_crtc_determine_deadline (MetaKmsCrtc  *crtc,
     }
   else
     {
-      drmModeModeInfo *drm_mode;
       int64_t refresh_interval_us;
-      int64_t vblank_duration_us;
-      int64_t deadline_evasion_us;
       int64_t now_us;
-
-      drm_mode = &crtc->current_state.drm_mode;
 
       refresh_interval_us =
         (int64_t) (0.5 + G_USEC_PER_SEC /
@@ -680,12 +685,9 @@ meta_kms_crtc_determine_deadline (MetaKmsCrtc  *crtc,
        *
        */
 
-      deadline_evasion_us = meta_kms_crtc_get_deadline_evasion (crtc);
+      next_deadline_us = next_presentation_us -
+        meta_kms_crtc_get_deadline_evasion (crtc);
       maybe_update_deadline_evasion (crtc, next_presentation_us);
-
-      vblank_duration_us = meta_calculate_drm_mode_vblank_duration_us (drm_mode);
-      next_deadline_us = next_presentation_us - (vblank_duration_us +
-                                                 deadline_evasion_us);
 
       now_us = g_get_monotonic_time ();
       if (now_us > next_deadline_us)
@@ -718,8 +720,8 @@ meta_kms_crtc_determine_deadline (MetaKmsCrtc  *crtc,
 }
 
 void
-meta_kms_crtc_update_shortterm_max_dispatch_duration (MetaKmsCrtc *crtc,
-                                                      int64_t      duration_us)
+meta_kms_crtc_update_shortterm_max_duration (MetaKmsCrtc *crtc,
+                                             int64_t      duration_us)
 {
   int64_t refresh_interval_us;
 
@@ -729,14 +731,14 @@ meta_kms_crtc_update_shortterm_max_dispatch_duration (MetaKmsCrtc *crtc,
   if (crtc->current_state.vrr.enabled)
     return;
 
-  if (duration_us <= crtc->shortterm_max_dispatch_duration_us)
+  if (duration_us <= crtc->shortterm_max_duration_us)
     return;
 
   refresh_interval_us =
     (int64_t) (0.5 + G_USEC_PER_SEC /
                meta_calculate_drm_mode_refresh_rate (&crtc->current_state.drm_mode));
 
-  crtc->shortterm_max_dispatch_duration_us = MIN (duration_us, refresh_interval_us);
+  crtc->shortterm_max_duration_us = MIN (duration_us, refresh_interval_us);
 }
 
 int64_t
@@ -745,10 +747,23 @@ meta_kms_crtc_get_deadline_evasion (MetaKmsCrtc *crtc)
   int64_t deadline_evasion_us;
 
   deadline_evasion_us =
-    MAX (crtc->shortterm_max_dispatch_duration_us, crtc->deadline_evasion_us);
+    MAX (crtc->shortterm_max_duration_us, crtc->deadline_evasion_us);
 
   if (!deadline_evasion_us)
-    return 0;
+    {
+      deadline_evasion_us =
+        meta_calculate_drm_mode_vblank_duration_us (&crtc->current_state.drm_mode);
+    }
 
-  return deadline_evasion_us + DEADLINE_EVASION_CONSTANT_US;
+  if (meta_kms_crtc_get_prop_id (crtc, META_KMS_CRTC_PROP_HW_DONE_DEADLINE))
+    {
+      MetaKmsDevice *kms_device = meta_kms_crtc_get_device (crtc);
+
+      /* Accurate timing info from the kernel allows being more aggressive */
+      if (meta_kms_device_get_flags (kms_device) &
+          META_KMS_DEVICE_FLAG_HAS_HW_DONE_EVENT)
+        return deadline_evasion_us + 300;
+    }
+
+  return deadline_evasion_us + 800;
 }
