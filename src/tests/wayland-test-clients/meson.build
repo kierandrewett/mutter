@@ -136,6 +136,9 @@ wayland_test_clients = [
   {
     'name': 'xdg-activation-before-mapped',
   },
+  {
+    'name': 'meta-window-config',
+  },
 ]
 
 test_client_executables = {}
