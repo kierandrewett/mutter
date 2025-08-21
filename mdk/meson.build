@@ -1,4 +1,6 @@
 mdk_sources = [
+  'mdk-app-list-popup.c',
+  'mdk-app-list-popup.h',
   'mdk-context.c',
   'mdk-context.h',
   'mdk-device.c',

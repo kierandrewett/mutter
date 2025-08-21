@@ -21,6 +21,7 @@
 
 #include <glib/gi18n-lib.h>
 
+#include "mdk-app-list-popup.h"
 #include "mdk-context.h"
 #include "mdk-launcher.h"
 
@@ -43,23 +44,16 @@ struct _MdkLauncherAdder
 
   GtkWidget *type_combo_row;
 
-  GtkSingleSelection *selection;
-
   GtkWidget *entry;
   GtkWidget *icon;
   GtkWidget *popup;
-  GtkWidget *app_list;
   GtkWidget *add_button;
 
-
-  GtkFilter *filter;
   gulong changed_id;
 
   MdkLauncherType launcher_type;
 
   GAppInfo *selected_app_info;
-
-  char *search;
 };
 
 G_DEFINE_TYPE (MdkLauncherAdder, mdk_launcher_adder, ADW_TYPE_DIALOG)
@@ -70,8 +64,6 @@ mdk_launcher_adder_dispose (GObject *object)
   MdkLauncherAdder *launcher_adder = MDK_LAUNCHER_ADDER (object);
 
   g_clear_pointer (&launcher_adder->popup, gtk_widget_unparent);
-  g_clear_object (&launcher_adder->selection);
-  g_clear_pointer (&launcher_adder->search, g_free);
   g_clear_object (&launcher_adder->selected_app_info);
 
   gtk_widget_dispose_template (GTK_WIDGET (object), MDK_TYPE_LAUNCHER_ADDER);
@@ -218,12 +210,10 @@ update_add_button (MdkLauncherAdder *launcher_adder)
 }
 
 static void
-suggestion_entry_row_activated (GtkListView      *list_view,
-                                unsigned int      position,
-                                MdkLauncherAdder *launcher_adder)
+on_app_list_activated (GtkListView      *list_view,
+                       GAppInfo         *app_info,
+                       MdkLauncherAdder *launcher_adder)
 {
-  GListModel *list_model = G_LIST_MODEL (gtk_list_view_get_model (list_view));
-  GAppInfo *app_info = g_list_model_get_item (list_model, position);
   AdwEntryRow *entry_row = ADW_ENTRY_ROW (launcher_adder->entry);
   GIcon *gicon = g_app_info_get_icon (app_info);
 
@@ -250,8 +240,8 @@ text_changed_idle (gpointer user_data)
 
   text = gtk_editable_get_text (GTK_EDITABLE (launcher_adder->entry));
 
-  g_free (launcher_adder->search);
-  launcher_adder->search = g_strdup (text);
+  mdk_app_list_popup_search (MDK_APP_LIST_POPUP (launcher_adder->popup),
+                             text);
 
   gtk_image_set_from_icon_name (GTK_IMAGE (launcher_adder->icon),
                                 "application-x-executable-symbolic");
@@ -263,8 +253,6 @@ text_changed_idle (gpointer user_data)
     gtk_popover_popup (GTK_POPOVER (launcher_adder->popup));
 
   update_add_button (launcher_adder);
-
-  gtk_filter_changed (launcher_adder->filter, GTK_FILTER_CHANGE_DIFFERENT);
 }
 
 static void
@@ -273,52 +261,6 @@ on_text_changed (GtkEditable      *editable,
                  MdkLauncherAdder *launcher_adder)
 {
   g_idle_add_once (text_changed_idle, launcher_adder);
-}
-
-static void
-setup_item (GtkSignalListItemFactory *factory,
-            GtkListItem              *list_item,
-            gpointer                  data)
-{
-  GtkWidget *box;
-  GtkWidget *icon;
-  GtkWidget *label;
-
-  box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-  icon = gtk_image_new ();
-  label = gtk_label_new (NULL);
-  gtk_label_set_xalign (GTK_LABEL (label), 0.0);
-
-  gtk_box_append (GTK_BOX (box), icon);
-  gtk_box_append (GTK_BOX (box), label);
-
-  gtk_list_item_set_child (list_item, box);
-}
-
-static void
-bind_item (GtkSignalListItemFactory *factory,
-           GtkListItem              *list_item,
-           gpointer                  data)
-{
-  gpointer item;
-  GtkWidget *box;
-  GtkWidget *icon;
-  GtkWidget *label;
-  GValue value = G_VALUE_INIT;
-  GAppInfo *app_info;
-
-  item = gtk_list_item_get_item (list_item);
-
-  box = gtk_list_item_get_child (list_item);
-  icon = gtk_widget_get_first_child (box);
-  label = gtk_widget_get_next_sibling (icon);
-
-  app_info = G_APP_INFO (item);
-
-  gtk_label_set_label (GTK_LABEL (label),
-                       g_app_info_get_display_name (app_info));
-  gtk_image_set_from_gicon (GTK_IMAGE (icon), g_app_info_get_icon (app_info));
-  g_value_unset (&value);
 }
 
 static gboolean
@@ -343,96 +285,25 @@ on_key_pressed (GtkEventControllerKey *controller,
   return FALSE;
 }
 
-static gboolean
-filter_func (gpointer item,
-             gpointer user_data)
-{
-  MdkLauncherAdder *launcher_adder = MDK_LAUNCHER_ADDER (user_data);
-  GAppInfo *app_info = G_APP_INFO (item);
-  const char *string = g_app_info_get_display_name (app_info);
-
-  if (!launcher_adder->search)
-    return TRUE;
-
-  return !!strcasestr (string, launcher_adder->search);
-}
-
 static void
 init_app_auto_complete (MdkLauncherAdder *launcher_adder)
 {
-  GtkScrolledWindow *scrolled_window;
-  GListStore *app_entries;
-  g_autolist (GAppInfo) app_infos = NULL;
-  GtkFilter *filter;
-  GtkFilterListModel *filter_model;
-  GtkSingleSelection *selection;
-  g_autoptr (GtkListItemFactory) factory = NULL;
   GtkEventController *controller;
-  GList *l;
 
-  launcher_adder->popup = gtk_popover_new ();
-  gtk_popover_set_position (GTK_POPOVER (launcher_adder->popup),
-                            GTK_POS_BOTTOM);
-  gtk_popover_set_autohide (GTK_POPOVER (launcher_adder->popup), FALSE);
-  gtk_popover_set_has_arrow (GTK_POPOVER (launcher_adder->popup), FALSE);
-  gtk_widget_set_halign (launcher_adder->popup, GTK_ALIGN_START);
-  gtk_widget_add_css_class (launcher_adder->popup, "menu");
+  launcher_adder->popup = g_object_new (MDK_TYPE_APP_LIST_POPUP,
+                                        NULL);
   gtk_widget_set_parent (launcher_adder->popup,
                          GTK_WIDGET (launcher_adder->entry));
 
-  scrolled_window = GTK_SCROLLED_WINDOW (gtk_scrolled_window_new ());
-  gtk_scrolled_window_set_policy (scrolled_window,
-                                  GTK_POLICY_NEVER,
-                                  GTK_POLICY_AUTOMATIC);
-  gtk_scrolled_window_set_max_content_height (scrolled_window, 400);
-  gtk_scrolled_window_set_propagate_natural_height (scrolled_window,
-                                                    TRUE);
-
-  gtk_popover_set_child (GTK_POPOVER (launcher_adder->popup),
-                         GTK_WIDGET (scrolled_window));
-  launcher_adder->app_list = gtk_list_view_new (NULL, NULL);
-  gtk_list_view_set_single_click_activate (GTK_LIST_VIEW (launcher_adder->app_list),
-                                           TRUE);
-
-  g_signal_connect (launcher_adder->app_list, "activate",
-                    G_CALLBACK (suggestion_entry_row_activated),
+  g_signal_connect (launcher_adder->popup,
+                    "activated",
+                    G_CALLBACK (on_app_list_activated),
                     launcher_adder);
-  gtk_scrolled_window_set_child (scrolled_window,
-                                 launcher_adder->app_list);
 
-  app_entries = g_list_store_new (G_TYPE_APP_INFO);
-  app_infos = g_app_info_get_all ();
-  for (l = app_infos; l; l = l->next)
-    {
-      GAppInfo *app_info = G_APP_INFO (l->data);
-
-      g_list_store_append (app_entries, app_info);
-    }
-
-  filter = GTK_FILTER (gtk_custom_filter_new (filter_func,
-                                              launcher_adder,
-                                              NULL));
-  filter_model =
-    gtk_filter_list_model_new (G_LIST_MODEL (app_entries),
-                               filter);
-  g_set_object (&launcher_adder->filter, filter);
-
-  selection = gtk_single_selection_new (G_LIST_MODEL (filter_model));
-  gtk_single_selection_set_autoselect (selection, FALSE);
-  gtk_single_selection_set_can_unselect (selection, TRUE);
-  gtk_single_selection_set_selected (selection, GTK_INVALID_LIST_POSITION);
-  g_set_object (&launcher_adder->selection, selection);
-  gtk_list_view_set_model (GTK_LIST_VIEW (launcher_adder->app_list),
-                           GTK_SELECTION_MODEL (selection));
   launcher_adder->changed_id = g_signal_connect (launcher_adder->entry,
                                                  "notify::text",
                                                  G_CALLBACK (on_text_changed),
                                                  launcher_adder);
-
-  factory = gtk_signal_list_item_factory_new ();
-  g_signal_connect (factory, "setup", G_CALLBACK (setup_item), launcher_adder);
-  g_signal_connect (factory, "bind", G_CALLBACK (bind_item), launcher_adder);
-  gtk_list_view_set_factory (GTK_LIST_VIEW (launcher_adder->app_list), factory);
 
   controller = gtk_event_controller_key_new ();
   g_signal_connect (controller, "key-pressed",
