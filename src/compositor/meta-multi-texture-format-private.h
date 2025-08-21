@@ -40,6 +40,7 @@ const char * meta_multi_texture_format_to_string (MetaMultiTextureFormat format)
 const MetaMultiTextureFormatInfo * meta_multi_texture_format_get_info (MetaMultiTextureFormat format);
 
 CoglSnippet * meta_multi_texture_format_get_snippet (MetaMultiTextureFormat       format,
+                                                     gboolean                     clamp,
                                                      MetaMultiTextureCoefficients coeffs,
                                                      MetaMultiTextureAlphaMode    premult);
 

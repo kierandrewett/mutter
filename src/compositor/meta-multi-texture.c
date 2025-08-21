@@ -292,6 +292,7 @@ meta_multi_texture_to_string (MetaMultiTexture *multi_texture)
 
 void
 meta_multi_texture_add_pipeline_sampling (MetaMultiTexture             *multi_texture,
+                                          gboolean                      clamp,
                                           MetaMultiTextureCoefficients  coeffs,
                                           MetaMultiTextureAlphaMode     premult,
                                           CoglPipeline                 *pipeline)
@@ -302,6 +303,7 @@ meta_multi_texture_add_pipeline_sampling (MetaMultiTexture             *multi_te
 
   snippet =
     meta_multi_texture_format_get_snippet (multi_texture->format,
+                                           clamp,
                                            coeffs,
                                            premult);
 

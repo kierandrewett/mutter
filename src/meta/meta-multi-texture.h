@@ -67,6 +67,7 @@ char * meta_multi_texture_to_string (MetaMultiTexture *multi_texture);
 
 META_EXPORT
 void meta_multi_texture_add_pipeline_sampling (MetaMultiTexture             *multi_texture,
+                                               gboolean                      clamp,
                                                MetaMultiTextureCoefficients  coeffs,
                                                MetaMultiTextureAlphaMode     premult,
                                                CoglPipeline                 *pipeline);

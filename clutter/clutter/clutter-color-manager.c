@@ -27,6 +27,7 @@
 #include "clutter/clutter-color-state-params.h"
 #include "clutter/clutter-color-state-private.h"
 #include "clutter/clutter-context.h"
+#include "clutter/clutter-main.h"
 
 enum
 {
@@ -163,6 +164,9 @@ clutter_color_manager_get_clamp_snippet (ClutterColorManager *color_manager)
         cogl_snippet_new (COGL_SNIPPET_HOOK_FRAGMENT,
                           NULL,
                           snippet_source->str);
+      cogl_snippet_set_capability (color_manager->clamp_snippet,
+                                   CLUTTER_PIPELINE_CAPABILITY,
+                                   CLUTTER_PIPELINE_CAPABILITY_CLAMP);
     }
 
   return g_object_ref (color_manager->clamp_snippet);

@@ -55,6 +55,8 @@ typedef struct _ClutterColorStateParams
 {
   ClutterColorState parent;
 
+  unsigned int clamp : 1;
+
   ClutterColorimetry colorimetry;
   ClutterEOTF eotf;
   ClutterLuminance luminance;
@@ -128,6 +130,15 @@ clutter_eotf_to_string (ClutterEOTF eotf)
     }
 
   g_assert_not_reached ();
+}
+
+gboolean
+clutter_color_state_params_get_clamp (ClutterColorStateParams *color_state_params)
+{
+  g_return_val_if_fail (CLUTTER_IS_COLOR_STATE_PARAMS (color_state_params),
+                        FALSE);
+
+  return color_state_params->clamp;
 }
 
 const ClutterColorimetry *
@@ -307,8 +318,12 @@ clutter_eotf_apply_gamma (float input,
 
 static float
 clutter_eotf_apply (ClutterEOTF eotf,
-                    float       input)
+                    float       input,
+                    gboolean    clamp)
 {
+  if (clamp)
+    input = CLAMP (input, 0.0f, 1.0f);
+
   switch (eotf.type)
     {
     case CLUTTER_EOTF_TYPE_NAMED:
@@ -1181,6 +1196,15 @@ clutter_color_state_params_append_transform_snippet (ClutterColorState *color_st
                           snippet_color_var);
 }
 
+static gboolean
+clutter_color_state_params_needs_clamp (ClutterColorState *color_state)
+{
+  ClutterColorStateParams *color_state_params =
+    CLUTTER_COLOR_STATE_PARAMS (color_state);
+
+  return color_state_params->clamp != 0;
+}
+
 static float
 get_lum_mapping (const ClutterLuminance *lum,
                        const ClutterLuminance *target_lum)
@@ -1960,9 +1984,9 @@ clutter_color_state_params_do_transform_to_XYZ (ClutterColorState *color_state,
   for (i = 0; i < n_samples; i++)
     {
       /* EOTF */
-      result[0] = clutter_eotf_apply (eotf, data[0]);
-      result[1] = clutter_eotf_apply (eotf, data[1]);
-      result[2] = clutter_eotf_apply (eotf, data[2]);
+      result[0] = clutter_eotf_apply (eotf, data[0], color_state_params->clamp);
+      result[1] = clutter_eotf_apply (eotf, data[1], color_state_params->clamp);
+      result[2] = clutter_eotf_apply (eotf, data[2], color_state_params->clamp);
       result[3] = 1.0f;
 
       /* Color space mapping */
@@ -2083,6 +2107,8 @@ clutter_color_state_params_equals (ClutterColorState *color_state,
   ClutterColorStateParams *other_color_state_params =
     CLUTTER_COLOR_STATE_PARAMS (other_color_state);
   const ClutterLuminance *lum, *target_lum;
+
+  /* Ignore clamp bit */
 
   if (!colorimetry_equal (&color_state_params->colorimetry,
                           &other_color_state_params->colorimetry) ||
@@ -2233,6 +2259,7 @@ clutter_color_state_params_get_blending (ClutterColorState *color_state,
   g_object_get (G_OBJECT (color_state), "context", &context, NULL);
 
   return clutter_color_state_params_new_from_primitives (context,
+                                                         FALSE,
                                                          blending_colorimetry,
                                                          blending_eotf,
                                                          blending_luminance);
@@ -2248,6 +2275,7 @@ clutter_color_state_params_class_init (ClutterColorStateParamsClass *klass)
 
   color_state_class->init_color_transform_key = clutter_color_state_params_init_color_transform_key;
   color_state_class->append_transform_snippet = clutter_color_state_params_append_transform_snippet;
+  color_state_class->needs_clamp = clutter_color_state_params_needs_clamp;
   color_state_class->update_uniforms = clutter_color_state_params_update_uniforms;
   color_state_class->do_transform_to_XYZ = clutter_color_state_params_do_transform_to_XYZ;
   color_state_class->do_transform_from_XYZ = clutter_color_state_params_do_transform_from_XYZ;
@@ -2276,9 +2304,10 @@ clutter_color_state_params_new (ClutterContext          *context,
                                 ClutterTransferFunction  transfer_function)
 {
   return clutter_color_state_params_new_full (context,
+                                              FALSE,
                                               colorspace, transfer_function,
-                                              NULL, -1.0f, -1.0f, -1.0f, -1.0f,
-                                              -1.0f);
+                                              NULL,
+                                              -1.0f, -1.0f, -1.0f, -1.0f, -1.0f);
 }
 
 /**
@@ -2291,6 +2320,7 @@ clutter_color_state_params_new (ClutterContext          *context,
  **/
 ClutterColorState *
 clutter_color_state_params_new_full (ClutterContext          *context,
+                                     gboolean                 clamp,
                                      ClutterColorspace        colorspace,
                                      ClutterTransferFunction  transfer_function,
                                      ClutterPrimaries        *primaries,
@@ -2305,6 +2335,8 @@ clutter_color_state_params_new_full (ClutterContext          *context,
   color_state_params = g_object_new (CLUTTER_TYPE_COLOR_STATE_PARAMS,
                                      "context", context,
                                      NULL);
+
+  color_state_params->clamp = clamp;
 
   if (primaries)
     {
@@ -2362,6 +2394,7 @@ clutter_color_state_params_new_full (ClutterContext          *context,
  **/
 ClutterColorState *
 clutter_color_state_params_new_from_primitives (ClutterContext     *context,
+                                                gboolean            clamp,
                                                 ClutterColorimetry  colorimetry,
                                                 ClutterEOTF         eotf,
                                                 ClutterLuminance    luminance)
@@ -2397,6 +2430,7 @@ clutter_color_state_params_new_from_primitives (ClutterContext     *context,
     }
 
   return clutter_color_state_params_new_full (context,
+                                              clamp,
                                               colorspace,
                                               tf_name,
                                               primaries,
@@ -2533,6 +2567,7 @@ clutter_color_state_params_new_from_cicp (ClutterContext     *context,
   lum = *clutter_eotf_get_default_luminance (eotf);
 
   return clutter_color_state_params_new_from_primitives (context,
+                                                         FALSE,
                                                          colorimetry,
                                                          eotf,
                                                          lum);

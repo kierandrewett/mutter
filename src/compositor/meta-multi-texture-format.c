@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "clutter/clutter.h"
 #include "cogl/cogl.h"
 
 typedef struct _OpSnippet
@@ -796,6 +797,7 @@ perfect_hash (MetaMultiTextureFormat       format,
 
 CoglSnippet *
 meta_multi_texture_format_get_snippet (MetaMultiTextureFormat       format,
+                                       gboolean                     clamp,
                                        MetaMultiTextureCoefficients coeffs,
                                        MetaMultiTextureAlphaMode    premult)
 {
@@ -847,6 +849,13 @@ meta_multi_texture_format_get_snippet (MetaMultiTextureFormat       format,
   if (snippet_globals->len == 0 && snippet_source->len == 0)
     return NULL;
 
+  if (clamp)
+    {
+      g_string_append_printf (snippet_source,
+                              "  cogl_color_out = clamp (%s, 0.0, 1.0);\n",
+                              snippet_color_var);
+    }
+
   g_string_append_printf (snippet_source,
                           "  cogl_color_out = %s * cogl_color_in.a;\n",
                           snippet_color_var);
@@ -854,6 +863,13 @@ meta_multi_texture_format_get_snippet (MetaMultiTextureFormat       format,
   snippet = cogl_snippet_new (COGL_SNIPPET_HOOK_FRAGMENT,
                               snippet_globals->str,
                               snippet_source->str);
+
+  if (clamp)
+    {
+      cogl_snippet_set_capability (snippet,
+                                   CLUTTER_PIPELINE_CAPABILITY,
+                                   CLUTTER_PIPELINE_CAPABILITY_CLAMP);
+    }
 
   g_hash_table_insert (hash_table, key, snippet);
 

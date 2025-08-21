@@ -717,6 +717,7 @@ update_color_state (MetaColorDevice *color_device)
   luminance.ref = luminance.ref * color_device->reference_luminance_factor;
 
   color_state = clutter_color_state_params_new_from_primitives (clutter_context,
+                                                                FALSE,
                                                                 colorimetry,
                                                                 eotf,
                                                                 luminance);

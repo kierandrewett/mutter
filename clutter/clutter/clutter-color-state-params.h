@@ -1,3 +1,4 @@
+
 /*
  * Clutter.
  *
@@ -145,6 +146,7 @@ ClutterColorState * clutter_color_state_params_new (ClutterContext          *con
 
 CLUTTER_EXPORT
 ClutterColorState * clutter_color_state_params_new_full (ClutterContext          *context,
+                                                         gboolean                 clamp,
                                                          ClutterColorspace        colorspace,
                                                          ClutterTransferFunction  transfer_function,
                                                          ClutterPrimaries        *primaries,
@@ -156,6 +158,7 @@ ClutterColorState * clutter_color_state_params_new_full (ClutterContext         
 
 CLUTTER_EXPORT
 ClutterColorState * clutter_color_state_params_new_from_primitives (ClutterContext     *context,
+                                                                    gboolean            clamp,
                                                                     ClutterColorimetry  colorimetry,
                                                                     ClutterEOTF         eotf,
                                                                     ClutterLuminance    luminance);
@@ -164,6 +167,9 @@ CLUTTER_EXPORT
 ClutterColorState * clutter_color_state_params_new_from_cicp (ClutterContext     *context,
                                                               const ClutterCicp  *cicp,
                                                               GError            **error);
+
+CLUTTER_EXPORT
+gboolean clutter_color_state_params_get_clamp (ClutterColorStateParams *color_state_params);
 
 CLUTTER_EXPORT
 const ClutterColorimetry * clutter_color_state_params_get_colorimetry (ClutterColorStateParams *color_state_params);
