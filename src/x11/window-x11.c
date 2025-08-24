@@ -4818,7 +4818,9 @@ meta_window_x11_configure (MetaWindow *window)
   gboolean is_fullscreen;
   g_autoptr (MetaWindowConfig) window_config = NULL;
 
-  window_config = meta_window_new_window_config (window);
+  window_config = meta_window_config_new ();
+  meta_window_config_set_is_initial (window_config,
+                                     window->showing_for_first_time);
   prev_rect = meta_window_config_get_rect (window->config);
   meta_window_config_set_rect (window_config, prev_rect);
   is_fullscreen = meta_window_is_fullscreen (window);

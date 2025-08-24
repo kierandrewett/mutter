@@ -55,6 +55,7 @@ enum
 
   PROP_RECT,
   PROP_IS_FULLSCREEN,
+  PROP_IS_INITIAL,
 
   PROP_LAST,
 };
@@ -76,6 +77,9 @@ meta_window_config_get_property (GObject    *object,
       break;
     case PROP_IS_FULLSCREEN:
       g_value_set_boolean (value, window_config->is_fullscreen);
+      break;
+    case PROP_IS_INITIAL:
+      g_value_set_boolean (value, window_config->is_initial);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -100,6 +104,9 @@ meta_window_config_set_property (GObject      *object,
       break;
     case PROP_IS_FULLSCREEN:
       window_config->is_fullscreen = g_value_get_boolean (value);
+      break;
+    case PROP_IS_INITIAL:
+      window_config->is_initial = g_value_get_boolean (value);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -127,6 +134,12 @@ meta_window_config_class_init (MetaWindowConfigClass *klass)
                           G_PARAM_READWRITE |
                           G_PARAM_STATIC_STRINGS);
 
+  obj_props[PROP_IS_INITIAL] =
+    g_param_spec_boolean ("is-initial", NULL, NULL,
+                          FALSE,
+                          G_PARAM_READWRITE |
+                          G_PARAM_STATIC_STRINGS);
+
   g_object_class_install_properties (object_class, PROP_LAST, obj_props);
 }
 
@@ -136,6 +149,13 @@ meta_window_config_init (MetaWindowConfig *window_config)
   window_config->rect = MTK_RECTANGLE_INIT (0, 0, 0, 0);
   window_config->tile_monitor_number = -1;
   window_config->tile_hfraction = -1.0;
+}
+
+void
+meta_window_config_set_is_initial (MetaWindowConfig *window_config,
+                                   gboolean          is_initial)
+{
+  window_config->is_initial = is_initial;
 }
 
 gboolean
@@ -307,15 +327,4 @@ meta_window_config_new (void)
 {
   return g_object_new (META_TYPE_WINDOW_CONFIG,
                        NULL);
-}
-
-MetaWindowConfig *
-meta_window_config_initial_new (void)
-{
-  MetaWindowConfig *window_config;
-
-  window_config = meta_window_config_new ();
-  window_config->is_initial = TRUE;
-
-  return window_config;
 }
