@@ -1311,7 +1311,7 @@ creator_params_create (struct wl_client   *client,
 
   color_state =
     clutter_color_state_params_new_from_primitives (clutter_context,
-                                                    FALSE,
+                                                    TRUE,
                                                     creator_params->colorimetry,
                                                     creator_params->eotf,
                                                     creator_params->lum);
