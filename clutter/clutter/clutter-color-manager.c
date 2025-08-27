@@ -48,6 +48,7 @@ struct _ClutterColorManager
   GHashTable *snippet_cache;
   uint64_t id_counter;
   ClutterColorState *default_color_state;
+  CoglSnippet *clamp_snippet;
 };
 
 G_DEFINE_FINAL_TYPE (ClutterColorManager, clutter_color_manager, G_TYPE_OBJECT)
@@ -58,6 +59,7 @@ clutter_color_manager_finalize (GObject *object)
   ClutterColorManager *color_manager = CLUTTER_COLOR_MANAGER (object);
 
   g_clear_object (&color_manager->default_color_state);
+  g_clear_object (&color_manager->clamp_snippet);
 
   g_clear_pointer (&color_manager->snippet_cache, g_hash_table_unref);
 
@@ -142,6 +144,28 @@ uint64_t
 clutter_color_manager_get_next_id (ClutterColorManager *color_manager)
 {
   return ++color_manager->id_counter;
+}
+
+CoglSnippet *
+clutter_color_manager_get_clamp_snippet (ClutterColorManager *color_manager)
+{
+  if (!color_manager->clamp_snippet)
+    {
+      g_autoptr (GString) snippet_source = g_string_new (NULL);
+      const char *snippet_color_var = "cogl_color_out";
+
+      g_string_append_printf (snippet_source,
+                              "  %s = clamp (%s, 0.0, 1.0);\n",
+                              snippet_color_var,
+                              snippet_color_var);
+
+      color_manager->clamp_snippet =
+        cogl_snippet_new (COGL_SNIPPET_HOOK_FRAGMENT,
+                          NULL,
+                          snippet_source->str);
+    }
+
+  return g_object_ref (color_manager->clamp_snippet);
 }
 
 ClutterColorState *

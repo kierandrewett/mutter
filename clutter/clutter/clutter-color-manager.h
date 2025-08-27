@@ -34,6 +34,13 @@ G_DECLARE_FINAL_TYPE (ClutterColorManager, clutter_color_manager,
                       CLUTTER, COLOR_MANAGER, GObject)
 
 /**
+ * clutter_color_manager_get_clamp_snippet:
+ *
+ * Returns: (transfer full): Snippet which clamps cogl_color_out to [0.0, 1.0]
+ */
+CoglSnippet * clutter_color_manager_get_clamp_snippet (ClutterColorManager *color_manager);
+
+/**
  * clutter_color_manager_get_default_color_state: (skip)
  */
 CLUTTER_EXPORT
