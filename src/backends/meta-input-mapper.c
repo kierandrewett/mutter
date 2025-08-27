@@ -105,7 +105,7 @@ struct _DeviceCandidates
 
   GArray *matches; /* Array of DeviceMatch */
 
-  int best;
+  uint32_t best_score;
 };
 
 enum
@@ -539,7 +539,7 @@ guess_candidates (MetaInputMapper     *mapper,
             g_array_append_val (info->matches, match);
         }
 
-      info->best = 0;
+      info->best_score = 0;
     }
   else
     {
@@ -547,7 +547,7 @@ guess_candidates (MetaInputMapper     *mapper,
 
       g_array_sort (info->matches, (GCompareFunc) sort_by_score);
       best = &g_array_index (info->matches, DeviceMatch, 0);
-      info->best = best->score;
+      info->best_score = best->score;
     }
 }
 
@@ -570,7 +570,7 @@ mapping_helper_add (MappingHelper       *helper,
 
       elem = &g_array_index (helper->device_maps, DeviceCandidates, i);
 
-      if (elem->best > info.best)
+      if (elem->best_score > info.best_score)
         pos = i;
     }
 
