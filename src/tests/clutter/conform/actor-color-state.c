@@ -53,6 +53,7 @@ actor_color_state_passed (void)
   g_autoptr (ClutterActor) actor = NULL;
   g_autoptr (ClutterColorState) color_state = NULL;
   ClutterColorStateParams *color_state_params;
+  gboolean clamp;
   const ClutterColorimetry *colorimetry;
   const ClutterEOTF *eotf;
 
@@ -75,9 +76,11 @@ actor_color_state_passed (void)
 
   color_state = clutter_actor_get_color_state (actor);
   color_state_params = CLUTTER_COLOR_STATE_PARAMS (color_state);
+  clamp = clutter_color_state_params_get_clamp (color_state_params);
   colorimetry = clutter_color_state_params_get_colorimetry (color_state_params);
   eotf = clutter_color_state_params_get_eotf (color_state_params);
 
+  g_assert_cmpuint (clamp, ==, FALSE);
   g_assert_cmpuint (colorimetry->type, ==, CLUTTER_COLORIMETRY_TYPE_COLORSPACE);
   g_assert_cmpuint (colorimetry->colorspace, ==, CLUTTER_COLORSPACE_BT2020);
   g_assert_cmpuint (eotf->type, ==, CLUTTER_EOTF_TYPE_NAMED);
@@ -94,6 +97,7 @@ actor_change_color_state (void)
   g_autoptr (ClutterActor) actor = NULL;
   g_autoptr (ClutterColorState) color_state = NULL;
   ClutterColorStateParams *color_state_params;
+  gboolean clamp;
   const ClutterColorimetry *colorimetry;
   const ClutterEOTF *eotf;
 
@@ -110,9 +114,11 @@ actor_change_color_state (void)
 
   color_state = clutter_actor_get_color_state (actor);
   color_state_params = CLUTTER_COLOR_STATE_PARAMS (color_state);
+  clamp = clutter_color_state_params_get_clamp (color_state_params);
   colorimetry = clutter_color_state_params_get_colorimetry (color_state_params);
   eotf = clutter_color_state_params_get_eotf (color_state_params);
 
+  g_assert_cmpuint (clamp, ==, FALSE);
   g_assert_cmpuint (colorimetry->type, ==, CLUTTER_COLORIMETRY_TYPE_COLORSPACE);
   g_assert_cmpuint (colorimetry->colorspace, ==, CLUTTER_COLORSPACE_BT2020);
   g_assert_cmpuint (eotf->type, ==, CLUTTER_EOTF_TYPE_NAMED);
@@ -127,6 +133,7 @@ actor_unset_color_state (void)
   g_autoptr (ClutterActor) actor = NULL;
   ClutterColorState *color_state;
   ClutterColorStateParams *color_state_params;
+  gboolean clamp;
   const ClutterColorimetry *colorimetry;
   const ClutterEOTF *eotf;
 
@@ -136,9 +143,11 @@ actor_unset_color_state (void)
 
   color_state = clutter_actor_get_color_state (actor);
   color_state_params = CLUTTER_COLOR_STATE_PARAMS (color_state);
+  clamp = clutter_color_state_params_get_clamp (color_state_params);
   colorimetry = clutter_color_state_params_get_colorimetry (color_state_params);
   eotf = clutter_color_state_params_get_eotf (color_state_params);
 
+  g_assert_cmpuint (clamp, ==, TRUE);
   g_assert_cmpuint (colorimetry->type, ==, CLUTTER_COLORIMETRY_TYPE_COLORSPACE);
   g_assert_cmpuint (colorimetry->colorspace, ==, CLUTTER_COLORSPACE_SRGB);
   g_assert_cmpuint (eotf->type, ==, CLUTTER_EOTF_TYPE_NAMED);

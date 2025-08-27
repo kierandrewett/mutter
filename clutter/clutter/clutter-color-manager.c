@@ -178,9 +178,13 @@ clutter_color_manager_get_default_color_state (ClutterColorManager *color_manage
   if (!color_manager->default_color_state)
     {
       color_manager->default_color_state =
-        clutter_color_state_params_new (color_manager->context,
-                                        CLUTTER_COLORSPACE_SRGB,
-                                        CLUTTER_TRANSFER_FUNCTION_GAMMA22);
+        clutter_color_state_params_new_full (color_manager->context,
+                                             TRUE,
+                                             CLUTTER_COLORSPACE_SRGB,
+                                             CLUTTER_TRANSFER_FUNCTION_GAMMA22,
+                                             NULL,
+                                             -1.0f, -1.0f, -1.0f, -1.0f,
+                                             FALSE);
     }
 
   return color_manager->default_color_state;
