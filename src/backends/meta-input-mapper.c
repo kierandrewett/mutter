@@ -553,8 +553,8 @@ guess_candidates (MetaInputMapper     *mapper,
 
 static void
 mapping_helper_add (MappingHelper       *helper,
-		    MetaMapperInputInfo *input,
-                    MetaInputMapper     *mapper)
+                    MetaInputMapper     *mapper,
+                    MetaMapperInputInfo *input)
 {
   DeviceCandidates candidates = { 0, };
   guint i, pos = 0;
@@ -639,7 +639,7 @@ mapper_recalculate_candidates (MetaInputMapper *mapper)
   g_hash_table_iter_init (&iter, mapper->input_devices);
 
   while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &input))
-    mapping_helper_add (&helper, input, mapper);
+    mapping_helper_add (&helper, mapper, input);
 
   mapping_helper_apply (&helper, mapper);
   mapping_helper_release (&helper);
@@ -652,7 +652,7 @@ mapper_recalculate_input (MetaInputMapper     *mapper,
   MappingHelper helper;
 
   mapping_helper_init (&helper);
-  mapping_helper_add (&helper, input, mapper);
+  mapping_helper_add (&helper, mapper, input);
   mapping_helper_apply (&helper, mapper);
   mapping_helper_release (&helper);
 }
