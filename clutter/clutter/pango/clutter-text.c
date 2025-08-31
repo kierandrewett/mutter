@@ -251,6 +251,7 @@ enum
   PROP_SELECTED_TEXT_COLOR_SET,
   PROP_INPUT_HINTS,
   PROP_INPUT_PURPOSE,
+  PROP_PREEDIT_SET,
 
   PROP_LAST
 };
@@ -1762,6 +1763,10 @@ clutter_text_get_property (GObject    *gobject,
 
     case PROP_INPUT_HINTS:
       g_value_set_enum (value, priv->input_hints);
+      break;
+
+    case PROP_PREEDIT_SET:
+      g_value_set_boolean (value, priv->preedit_set);
       break;
 
     default:
@@ -4078,6 +4083,13 @@ clutter_text_class_init (ClutterTextClass *klass)
                              G_PARAM_STATIC_STRINGS);
   obj_props[PROP_INPUT_PURPOSE] = pspec;
   g_object_class_install_property (gobject_class, PROP_INPUT_PURPOSE, pspec);
+
+  pspec = g_param_spec_boolean ("preedit-set", NULL, NULL,
+                                FALSE,
+                                G_PARAM_READABLE |
+                                G_PARAM_STATIC_STRINGS);
+  obj_props[PROP_PREEDIT_SET] = pspec;
+  g_object_class_install_property (gobject_class, PROP_PREEDIT_SET, pspec);
 
   /**
    * ClutterText::text-changed:
@@ -6447,6 +6459,7 @@ clutter_text_set_preedit_string (ClutterText   *self,
                                  guint          cursor_pos)
 {
   ClutterTextPrivate *priv;
+  guint original_preedit_set;
 
   g_return_if_fail (CLUTTER_IS_TEXT (self));
 
@@ -6463,6 +6476,8 @@ clutter_text_set_preedit_string (ClutterText   *self,
 
   priv->preedit_n_chars = 0;
   priv->preedit_cursor_pos = 0;
+
+  original_preedit_set = priv->preedit_set;
 
   if (preedit_str == NULL || *preedit_str == '\0')
     priv->preedit_set = FALSE;
@@ -6483,6 +6498,9 @@ clutter_text_set_preedit_string (ClutterText   *self,
 
       priv->preedit_set = TRUE;
     }
+
+  if (original_preedit_set != priv->preedit_set)
+    g_object_notify_by_pspec (G_OBJECT (self), obj_props[PROP_PREEDIT_SET]);
 
   clutter_text_queue_redraw_or_relayout (self);
 }
