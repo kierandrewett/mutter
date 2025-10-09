@@ -252,6 +252,7 @@ meta_clutter_backend_native_destroy_sprite (ClutterBackend *clutter_backend,
   MetaClutterBackendNative *clutter_backend_native =
     META_CLUTTER_BACKEND_NATIVE (clutter_backend);
 
+  g_object_ref (sprite);
   g_hash_table_remove (clutter_backend_native->touch_sprites,
                        clutter_sprite_get_sequence (sprite));
   g_hash_table_remove (clutter_backend_native->stylus_sprites,
@@ -259,6 +260,7 @@ meta_clutter_backend_native_destroy_sprite (ClutterBackend *clutter_backend,
 
   if (clutter_backend_native->pointer_sprite == sprite)
     g_clear_object (&clutter_backend_native->pointer_sprite);
+  g_object_unref (sprite);
 }
 
 static gboolean
