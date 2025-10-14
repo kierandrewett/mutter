@@ -2,12 +2,14 @@
 
 import argparse
 import sys
+import json
 
-from dataclasses import dataclass, field
-from typing import NamedTuple, Any, Optional
+from dataclasses import dataclass, field, fields
+from typing import NamedTuple, Any, Optional, Callable
 from types import ModuleType
 from gi.repository import GLib, Gio  # type: ignore
 from enum import Enum, Flag
+from abc import ABC
 
 argcomplete: Optional[ModuleType] = None
 BaseCompleter: Any
@@ -126,10 +128,409 @@ class RgbRange(NamedEnum):
         ]
 
 
+class SerializationFormat:
+    """Encapsulates a serialization format with its renderer and properties.
+
+    This replaces the need for a global renderer registry by having each format
+    know how to render itself.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        renderer: Callable[[dict], None],
+        uses_human_friendly_keys: bool = False,
+        is_structured: bool = False,
+    ):
+        self.name = name
+        self._renderer = renderer
+        self._uses_human_friendly_keys = uses_human_friendly_keys
+        self._is_structured = is_structured
+
+    def render(self, data: dict) -> None:
+        self._renderer(data)
+
+    @property
+    def uses_human_friendly_keys(self) -> bool:
+        return self._uses_human_friendly_keys
+
+    @property
+    def is_structured(self) -> bool:
+        return self._is_structured
+
+    def __str__(self):
+        return self.name
+
+    def __eq__(self, other):
+        if isinstance(other, SerializationFormat):
+            return self.name == other.name
+        return False
+
+    def __hash__(self):
+        return hash(self.name)
+
+
 class ConfigMethod(Enum):
     VERIFY = 0
     TEMPORARY = 1
     PERSISTENT = 2
+
+
+@dataclass
+class RenderContext:
+    """Context object for controlling rendering behavior across all nodes."""
+
+    format: SerializationFormat
+    verbose: bool = False
+    show_modes: bool = False
+    show_properties: bool = False
+    depth: int = 0
+    exclude_key_field: bool = (
+        False  # When True, nodes should exclude their _key_field
+    )
+    human_friendly_keys: bool = (
+        False  # When True, use human-friendly field names
+    )
+
+    @property
+    def is_tree(self) -> bool:
+        return self.format.name == "tree"
+
+    @property
+    def is_structured(self) -> bool:
+        return self.format.is_structured
+
+    def with_depth(self, depth: int) -> "RenderContext":
+        """Return new context with updated depth."""
+        return RenderContext(
+            format=self.format,
+            verbose=self.verbose,
+            show_modes=self.show_modes,
+            show_properties=self.show_properties,
+            depth=depth,
+            exclude_key_field=self.exclude_key_field,
+            human_friendly_keys=self.human_friendly_keys,
+        )
+
+    def with_key_field_excluded(self) -> "RenderContext":
+        """Return new context with exclude_key_field=True."""
+        return RenderContext(
+            format=self.format,
+            verbose=self.verbose,
+            show_modes=self.show_modes,
+            show_properties=self.show_properties,
+            depth=self.depth,
+            exclude_key_field=True,
+            human_friendly_keys=self.human_friendly_keys,
+        )
+
+    def format_value(self, value: Any) -> Any:
+        """Format a value for this context's output format.
+
+        Handles type conversions for different output formats.
+        Useful for formatting raw values that aren't part of a RenderableNode.
+        """
+        # For tree format, keep types with __str__ methods
+        if self.is_tree:
+            return value
+
+        # For structured formats, convert to JSON-serializable types
+        if isinstance(value, NamedEnum):
+            return str(value)
+        elif isinstance(value, tuple) and hasattr(value, "_asdict"):
+            return value._asdict()
+        elif isinstance(value, dict):
+            return {k: self.format_value(v) for k, v in value.items()}
+        elif isinstance(value, list):
+            return [self.format_value(item) for item in value]
+
+        return value
+
+
+class RenderableNode(ABC):
+    """Base class for all renderable data structures.
+
+    This class provides common rendering behavior for dataclasses representing
+    display configuration data. Each node controls:
+    1. Its compact string representation (for stubbed/collapsed display)
+    2. Which fields to include/exclude based on flags
+    3. How to format field values for different output formats
+    """
+
+    # Class-level configuration (subclasses should override)
+    _default_excludes: list[str] = []
+    _internal_fields: list[str] = ["display_config"]
+    _empty_excludes: list[str] = []
+    _key_field: str | None = (
+        None  # Field used as dict key when rendered in collections
+    )
+    _field_renames: dict[
+        str, str
+    ] = {}  # Map field names to output names (e.g., {"is_primary": "primary"})
+    _human_friendly_names: dict[
+        str, str
+    ] = {}  # Map field names to human-friendly names (e.g., {"connector": "Connector"})
+
+    def __str__(self) -> str:
+        """String representation based on key field.
+
+        Default implementation uses the key field value if available,
+        otherwise falls back to standard dataclass repr.
+        Subclasses can override for custom formatting.
+        """
+        if self._key_field:
+            value = getattr(self, self._key_field, None)
+            if value is not None:
+                return str(value)
+        # Fallback to class name + key info
+        return f"{self.__class__.__name__}(...)"
+
+    def get_compact_repr(self) -> str:
+        """Return compact string representation for collapsed nodes.
+
+        Default implementation uses __str__, which leverages _key_field.
+        Subclasses can override for more elaborate compact representations.
+        """
+        return str(self)
+
+    def get_field_excludes(self, ctx: RenderContext) -> list[str]:
+        """Determine which fields to exclude based on render context.
+
+        Override this to customize field visibility based on flags.
+        Default: exclude _default_excludes unless verbose is True.
+        """
+        excludes = self._default_excludes.copy()
+
+        # In verbose mode, show everything
+        if ctx.verbose:
+            return []
+
+        # Otherwise respect show_modes and show_properties flags
+        if ctx.show_modes and "modes" in excludes:
+            excludes.remove("modes")
+        if ctx.show_properties and "properties" in excludes:
+            excludes.remove("properties")
+
+        return excludes
+
+    def should_expand_field(self, field_name: str, ctx: RenderContext) -> bool:
+        """Determine if a field should be fully expanded vs. stubbed.
+
+        For tree mode:
+        - In verbose mode: expand everything
+        - In normal mode: stub complex fields (show compact repr)
+
+        For structured formats (JSON/YAML):
+        - Always expand (no stubbing)
+        """
+        if ctx.is_structured:
+            return True
+
+        # Tree mode logic
+        return ctx.verbose
+
+    def format_field_key(self, key: str, ctx: RenderContext) -> str:
+        """Format a field key for display based on context.
+
+        If ctx.human_friendly_keys is True, uses _human_friendly_names mapping.
+        Otherwise returns the key as-is (machine-friendly).
+        """
+        if ctx.human_friendly_keys and key in self._human_friendly_names:
+            return self._human_friendly_names[key]
+        return key
+
+    def format_field_value(self, value: Any, ctx: RenderContext) -> Any:
+        """Format a field value for the given context.
+
+        Delegates to the context's format_value method.
+        """
+        return ctx.format_value(value)
+
+    def to_dict(self, ctx: RenderContext) -> dict:
+        """Convert node to dictionary representation.
+
+        This is the main method called by rendering code.
+        Subclasses can override _build_dict() to customize behavior.
+        """
+        return self._build_dict(ctx)
+
+    def _should_include_field(
+        self,
+        field_name: str,
+        value: Any,
+        excludes: list[str],
+        ctx: RenderContext,
+    ) -> bool:
+        """Determine if a field should be included in the output dict."""
+        # Skip conventionally-named private fields
+        if field_name.startswith("_"):
+            return False
+
+        # Skip anything registered in internal fields
+        if field_name in self._internal_fields:
+            return False
+
+        # Skip anything registered in excluded fields
+        if field_name in excludes:
+            return False
+
+        # Skip key field if context says to exclude it (unless verbose)
+        if (
+            field_name == self._key_field
+            and ctx.exclude_key_field
+            and not ctx.verbose
+        ):
+            return False
+
+        # Skip any empty optional fields
+        if field_name in self._empty_excludes and not value:
+            return False
+
+        return True
+
+    def _process_field_value(
+        self, field_name: str, value: Any, ctx: RenderContext
+    ) -> tuple[str, Any] | None:
+        """Process a field value and return (output_key, output_value) or None to skip.
+
+        Handles:
+        - Field renaming
+        - Key formatting (human-friendly)
+        - Flattening (merge nested dict into parent)
+        - Compact lists (show names vs full dicts)
+        - RenderableNode conversion
+        - Value formatting
+        """
+        # Apply field renames first
+        field_renames = getattr(self, "_field_renames", {})
+        field_name = field_renames.get(field_name, field_name)
+
+        # Format the output key
+        output_key = self.format_field_key(field_name, ctx)
+
+        # Handle flatten field (return None to signal merging into parent)
+        flatten_field = getattr(self, "_flatten_field", None)
+        if field_name == flatten_field and isinstance(value, RenderableNode):
+            # Caller will handle merging
+            return ("__flatten__", value.to_dict(ctx))
+
+        # Handle compact list fields
+        compact_list_fields = getattr(self, "_compact_list_fields", [])
+        if (
+            field_name in compact_list_fields
+            and isinstance(value, list)
+            and value
+        ):
+            should_expand = ctx.verbose or ctx.show_modes
+            if isinstance(value[0], RenderableNode):
+                if should_expand:
+                    # Create a fresh context without exclude_key_field for nested items
+                    # This prevents parent's exclude_key_field from affecting children
+                    nested_ctx = RenderContext(
+                        format=ctx.format,
+                        verbose=ctx.verbose,
+                        show_modes=ctx.show_modes,
+                        show_properties=ctx.show_properties,
+                        depth=ctx.depth,
+                        exclude_key_field=False,  # Reset for nested items
+                        human_friendly_keys=ctx.human_friendly_keys,
+                    )
+
+                    # For tree format, convert list to dict keyed by item's string representation
+                    # For structured formats, keep as list
+                    if ctx.is_tree:
+                        result_dict = {}
+                        for item in value:
+                            key = str(
+                                item
+                            )  # Uses __str__ which uses _key_field
+                            result_dict[key] = item.to_dict(nested_ctx)
+                        return (output_key, result_dict)
+                    else:
+                        return (
+                            output_key,
+                            [item.to_dict(nested_ctx) for item in value],
+                        )
+                else:
+                    return (output_key, [str(item) for item in value])
+
+        # Handle lists of RenderableNode (non-compact)
+        if (
+            isinstance(value, list)
+            and value
+            and isinstance(value[0], RenderableNode)
+        ):
+            return (output_key, [str(item) for item in value])
+
+        # Handle single RenderableNode
+        if isinstance(value, RenderableNode):
+            return (output_key, value.to_dict(ctx))
+
+        # Handle primitives
+        return (output_key, self.format_field_value(value, ctx))
+
+    def _build_dict(self, ctx: RenderContext) -> dict:
+        """Build the dictionary representation.
+
+        Default implementation that works for most dataclasses.
+        Subclasses can override for truly custom behavior.
+        """
+        result = {}
+
+        # Get field excludes based on context
+        excludes = self.get_field_excludes(ctx)
+
+        # Process dataclass fields in order
+        for f in fields(self.__class__):
+            value = getattr(self, f.name)
+
+            # Check if we should include this field
+            if not self._should_include_field(f.name, value, excludes, ctx):
+                continue
+
+            # Process the field value
+            processed = self._process_field_value(f.name, value, ctx)
+            if processed is None:
+                continue
+
+            output_key, output_value = processed
+
+            # Handle flatten (merge into parent dict)
+            if output_key == "__flatten__":
+                result.update(output_value)
+            else:
+                result[output_key] = output_value
+
+        # Add derived fields (computed properties)
+        for derived_field in getattr(self, "_derived_fields", []):
+            derived_value = getattr(self, derived_field, None)
+
+            if derived_value is None:
+                continue
+
+            output_key = self.format_field_key(derived_field, ctx)
+
+            # Handle RenderableNode objects
+            if isinstance(derived_value, RenderableNode):
+                compact_list_fields = getattr(self, "_compact_list_fields", [])
+                # Expand if verbose, unless it's in compact_list_fields
+                # Compact list fields stay compact even in verbose mode
+                if derived_field in compact_list_fields or not ctx.verbose:
+                    result[output_key] = str(derived_value)
+                else:
+                    result[output_key] = derived_value.to_dict(ctx)
+            elif isinstance(derived_value, dict):
+                # Dict - format nested keys
+                formatted_dict = {}
+                for key, val in derived_value.items():
+                    formatted_key = self.format_field_key(key, ctx)
+                    formatted_dict[formatted_key] = val
+                result[output_key] = formatted_dict
+            else:
+                # Primitive value
+                result[output_key] = self.format_field_value(derived_value, ctx)
+
+        return result
 
 
 def translate_property(name, value):
@@ -155,102 +556,315 @@ def translate_properties(variant):
     }
 
 
-def print_data(*, level: int, is_last: bool, lines: list[int], data: str):
-    if is_last:
-        link = "└"
-    else:
-        link = "├"
-    padding = " "
+@dataclass
+class Properties(RenderableNode):
+    """Generic properties container with support for known and unknown fields.
 
-    if level >= 0:
-        indent = level
-        buffer = list(f"{link:{padding}>{indent * 4}}──{data}")
-        for line in lines:
-            if line == level:
+    This handles the various 'properties' dicts from D-Bus that have both
+    common fields and variant-specific fields.
+    """
+
+    _extra: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        pass
+
+    @classmethod
+    def _separate_fields(cls, data: dict) -> tuple[dict, dict]:
+        """Separate a dict into known fields and extra fields.
+
+        Returns (known_dict, extra_dict) where known_dict has normalized keys.
+        """
+        known_fields = {f.name for f in fields(cls) if f.name != "_extra"}
+        known = {}
+        extra = {}
+
+        for key, value in data.items():
+            key_normalized = key.replace("-", "_")
+            if key_normalized in known_fields:
+                known[key_normalized] = value
+            else:
+                extra[key] = value
+
+        return known, extra
+
+    def get_compact_repr(self) -> str:
+        """Properties don't have a compact representation."""
+        return "..."
+
+    def _build_dict(self, ctx: RenderContext) -> dict:
+        """Build dict from known fields plus _extra."""
+        result = {}
+
+        # Add known fields
+        for f in fields(self.__class__):
+            if f.name == "_extra":
                 continue
-            index = line * 4
-            if line > 0:
-                index -= 1
-            buffer[index] = "│"
-    else:
-        buffer = list(data)
+            value = getattr(self, f.name, None)
+            if value is not None:
+                # Convert field name to kebab-case, then apply human-friendly formatting if requested
+                kebab_key = f.name.replace("_", "-")
+                output_key = self.format_field_key(kebab_key, ctx)
+                result[output_key] = self.format_field_value(value, ctx)
 
-    print("".join(buffer))
+        # Add extra fields (from D-Bus, already in kebab-case)
+        for key, value in self._extra.items():
+            output_key = self.format_field_key(key, ctx)
+            result[output_key] = self.format_field_value(value, ctx)
 
-    if is_last and level in lines:
-        lines.remove(level)
-    elif not is_last and level not in lines:
-        lines.append(level)
+        return result
+
+    def __str__(self) -> str:
+        return f"Properties({len(self._extra)} fields)"
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Properties":
+        """Create Properties from a dict (from D-Bus).
+
+        Separates known fields (with normalized keys) from extra fields.
+        """
+        known, extra = cls._separate_fields(data)
+        instance = cls(**known)
+        instance._extra = extra
+        return instance
 
 
-def print_properties(*, level, lines, properties):
-    property_keys = list(properties.keys())
+@dataclass
+class MonitorModeProperties(Properties):
+    is_current: bool = False
+    is_preferred: bool = False
 
-    print_data(
-        level=level,
-        is_last=True,
-        lines=lines,
-        data=f"Properties: ({len(property_keys)})",
+    _default_excludes = []  # Always show mode properties when expanded
+    _human_friendly_names = {
+        "is-current": "Is current",
+        "is-preferred": "Is preferred",
+    }
+
+
+@dataclass
+class MonitorProperties(Properties):
+    is_builtin: bool | None = None
+    display_name: str | None = None
+    is_for_lease: bool | None = None
+    color_mode: ColorMode | None = None
+    supported_color_modes: list[ColorMode] | None = None
+    rgb_range: RgbRange | None = None
+
+    _default_excludes = []
+    _human_friendly_names = {
+        "is-builtin": "Is builtin",
+        "display-name": "Display name",
+        "is-for-lease": "Is for lease",
+        "color-mode": "Color mode",
+        "supported-color-modes": "Supported color modes",
+        "rgb-range": "RGB range",
+    }
+
+
+class TreeRenderer:
+    def __init__(self):
+        self.lines_state = []
+
+    def _format_value(self, value) -> str:
+        if isinstance(value, bool):
+            return "yes" if value else "no"
+        return str(value)
+
+    def _print_line(self, level: int, is_last: bool, text: str):
+        if level < 0:
+            # Top-level, no decoration
+            print(text)
+            return
+
+        # Choose the branch character
+        link = "└" if is_last else "├"
+
+        # Build the line with proper indentation
+        buffer = [" "] * (level * 4)
+        buffer.extend([link, "─", "─", text])
+
+        # Add vertical lines for parent levels
+        for active_level in self.lines_state:
+            if active_level < level:
+                # Each level is 4 characters wide, vertical line goes at position 0 of that level
+                index = active_level * 4
+                buffer[index] = "│"
+
+        print("".join(buffer))
+
+        # Update lines state
+        if is_last and level in self.lines_state:
+            self.lines_state.remove(level)
+        elif not is_last and level not in self.lines_state:
+            self.lines_state.append(level)
+
+    def _make_display_key(
+        self, key: str, list_idx: int = None, parent_key: str = None
+    ) -> str:
+        """Create a display-friendly key for special cases.
+
+        Most keys come pre-formatted from dataclasses. This handles special cases:
+        - List items that need numbering
+        - Context-aware properties labels
+        """
+        # Special case: logical_monitors list items need numbering
+        if key == "Logical monitors" and list_idx is not None:
+            return f"Logical monitor #{list_idx + 1}"
+
+        # Special case: "properties" can appear at different levels
+        if key == "properties":
+            if parent_key is None:
+                return "Global Properties"  # Root level properties
+            # Otherwise use the key as-is (already formatted by dataclass)
+
+        # Default: use key as-is (dataclasses handle formatting)
+        return key
+
+    def _render_dict(
+        self,
+        data: dict,
+        level: int = 0,
+        parent_last: bool = True,
+        parent_key: str = None,
+    ):
+        items = list(data.items())
+
+        for idx, (key, value) in enumerate(items):
+            is_last = idx == len(items) - 1
+            # Use _make_display_key for special cases (mostly just pass through)
+            display_key = self._make_display_key(key, parent_key=parent_key)
+
+            if isinstance(value, dict) and value:
+                # Nested dict - print key and recurse
+                self._print_line(level, is_last, f"{display_key}:")
+                # Track parent key for special cases (mainly for Monitors dict structure)
+                next_parent = key if key == "Monitors" else key
+                self._render_dict(
+                    value, level + 1, is_last, parent_key=next_parent
+                )
+            elif isinstance(value, list) and value:
+                # List - handle based on content type
+                if isinstance(value[0], dict):
+                    # List of dicts
+                    # Check if it's a modes list (has 'name'/'Name' key in first dict)
+                    # Try both machine-friendly and human-friendly versions
+                    name_key = None
+                    if "name" in value[0]:
+                        name_key = "name"
+                    elif "Name" in value[0]:
+                        name_key = "Name"
+
+                    if name_key:
+                        # Modes list - use name as label
+                        self._print_line(level, is_last, f"{display_key}:")
+                        for list_idx, item in enumerate(value):
+                            list_is_last = list_idx == len(value) - 1
+                            mode_name = item.get(
+                                name_key, f"Item {list_idx + 1}"
+                            )
+                            self._print_line(
+                                level + 1, list_is_last, f"{mode_name}:"
+                            )
+                            self._render_dict(
+                                item, level + 2, list_is_last, parent_key=key
+                            )
+                    elif key == "Logical monitors":
+                        # Logical monitors - numbered items
+                        self._print_line(level, is_last, f"{display_key}:")
+                        for list_idx, item in enumerate(value):
+                            list_is_last = list_idx == len(value) - 1
+                            label = self._make_display_key(
+                                key, list_idx=list_idx, parent_key=parent_key
+                            )
+                            self._print_line(
+                                level + 1, list_is_last, f"{label}:"
+                            )
+                            self._render_dict(
+                                item, level + 2, list_is_last, parent_key=key
+                            )
+                    else:
+                        # Generic list of dicts - show count
+                        self._print_line(
+                            level, is_last, f"{display_key}: ({len(value)})"
+                        )
+                        for list_idx, item in enumerate(value):
+                            list_is_last = list_idx == len(value) - 1
+                            self._print_line(
+                                level + 1, list_is_last, f"Item {list_idx + 1}:"
+                            )
+                            self._render_dict(
+                                item, level + 2, list_is_last, parent_key=key
+                            )
+                else:
+                    # List of primitives - show count and items
+                    self._print_line(
+                        level, is_last, f"{display_key}: ({len(value)})"
+                    )
+                    for list_idx, item in enumerate(value):
+                        list_is_last = list_idx == len(value) - 1
+                        formatted_item = self._format_value(item)
+                        self._print_line(
+                            level + 1, list_is_last, formatted_item
+                        )
+            else:
+                # Simple primitive value
+                formatted_value = self._format_value(value)
+                self._print_line(
+                    level, is_last, f"{display_key}: {formatted_value}"
+                )
+
+    def render(self, data: dict):
+        self.lines_state = []
+        self._render_dict(data, level=-1)
+
+
+def _render_as_tree(data: dict) -> None:
+    renderer = TreeRenderer()
+    renderer.render(data)
+
+
+def _render_as_json(data: dict) -> None:
+    print(json.dumps(data, indent=2))
+
+
+class SerializationFormats:
+    """Container for all available serialization formats.
+
+    This provides a single place to define and access all formats, eliminating
+    the need for a global mutable registry.
+    """
+
+    TREE = SerializationFormat(
+        "tree",
+        _render_as_tree,
+        uses_human_friendly_keys=True,
+        is_structured=False,
     )
-    for key in property_keys:
-        is_last = key == property_keys[-1]
-
-        value = properties[key]
-        if isinstance(value, list):
-            elements_string = ", ".join([str(element) for element in value])
-            value_string = f"[{elements_string}]"
-        elif isinstance(value, bool):
-            value_string = "yes" if value else "no"
-        else:
-            value_string = str(value)
-
-        print_data(
-            level=level + 1,
-            is_last=is_last,
-            lines=lines,
-            data=f"{key} ⇒  {value_string}",
-        )
-
-
-def print_monitor_prefs(
-    display_config, monitor, level: int, lines: list[int], is_last: bool
-):
-    print_data(
-        level=level,
-        is_last=is_last,
-        lines=lines,
-        data="Preferences",
+    JSON = SerializationFormat(
+        "json",
+        _render_as_json,
+        uses_human_friendly_keys=False,
+        is_structured=True,
     )
 
-    (_, backlight_entry) = display_config.get_backlight(monitor)
-    if backlight_entry:
-        print_data(
-            level=level + 1,
-            is_last=True,
-            lines=lines,
-            data="Backlight:",
-        )
+    @classmethod
+    def from_string(cls, name: str) -> SerializationFormat:
+        """Get a format by its string name."""
+        formats = {
+            "tree": cls.TREE,
+            "json": cls.JSON,
+        }
+        if name not in formats:
+            raise ValueError(f"Unknown serialization format: {name}")
+        return formats[name]
 
-        props = [
-            (k, v) for (k, v) in backlight_entry.items() if k != "connector"
-        ]
-        for prop in props:
-            is_last = prop == props[-1]
-            (k, v) = prop
+    @classmethod
+    def all_formats(cls) -> list[SerializationFormat]:
+        return [cls.TREE, cls.JSON]
 
-            print_data(
-                level=level + 2,
-                is_last=is_last,
-                lines=lines,
-                data=f"{k} ⇒  {v}",
-            )
-    else:
-        print_data(
-            level=level + 1,
-            is_last=True,
-            lines=lines,
-            data="Backlight: None",
-        )
+    @classmethod
+    def format_names(cls) -> list[str]:
+        return [fmt.name for fmt in cls.all_formats()]
 
 
 def strip_dbus_error_prefix(message):
@@ -382,43 +996,123 @@ class DisplayConfig:
 
 
 @dataclass
-class MonitorMode:
+class MonitorMode(RenderableNode):
+    """Monitor mode (resolution, refresh rate, etc.).
+
+    See RenderableNode for information about rendering configuration via class attributes.
+    """
+
     name: str
     resolution: Dimension
     refresh_rate: float
     preferred_scale: float
     supported_scales: list[float]
-    properties: dict
+    properties: MonitorModeProperties = field(
+        default_factory=lambda: MonitorModeProperties()
+    )
+
+    _default_excludes = ["properties"]
+    _key_field = "name"
+    _human_friendly_names = {
+        "name": "Name",
+        "resolution": "Resolution",
+        "refresh_rate": "Refresh rate",
+        "preferred_scale": "Preferred scale",
+        "supported_scales": "Supported scales",
+        "properties": "Properties",
+    }
 
     @classmethod
     def from_variant(cls, variant):
+        props_dict = translate_properties(variant[6])
+        properties = MonitorModeProperties.from_dict(props_dict)
+
         return cls(
             name=variant[0],
             resolution=Dimension(variant[1], variant[2]),
             refresh_rate=variant[3],
             preferred_scale=variant[4],
             supported_scales=variant[5],
-            properties=translate_properties(variant[6]),
+            properties=properties,
         )
 
 
 @dataclass
-class Monitor:
+class Monitor(RenderableNode):
+    """Physical monitor/display device.
+
+    See RenderableNode for information about rendering configuration via class attributes.
+    """
+
     connector: str
-    vendor: str
-    product: str
-    display_name: str
-    serial: str
+    vendor: str | None
+    product: str | None
+    serial: str | None
     modes: list[MonitorMode]
-    properties: dict
-    current_mode: MonitorMode | None
-    preferred_mode: MonitorMode | None
-    color_mode: ColorMode | None
-    supported_color_modes: list[ColorMode]
-    rgb_range: RgbRange | None
+    properties: MonitorProperties = field(
+        default_factory=lambda: MonitorProperties()
+    )
+    display_config: Any = field(
+        default=None, repr=False, compare=False
+    )  # Reference to DisplayConfig for backlight
+
+    _default_excludes = ["modes", "properties"]
+    _empty_excludes = ["vendor", "product", "serial"]
+    _key_field = "connector"
+    _flatten_field = "properties"
+    _derived_fields = ["current_mode", "preferences"]
+    _compact_list_fields = ["modes"]
+    _human_friendly_names = {
+        "connector": "Connector",
+        "vendor": "Vendor",
+        "product": "Product",
+        "serial": "Serial",
+        "modes": "Modes",
+        "current_mode": "Current mode",
+        "preferences": "Preferences",
+        "backlight": "Backlight",  # Used in preferences dict
+    }
+
+    @property
+    def current_mode(self) -> MonitorMode | None:
+        """Derived from modes list - the mode marked as 'is-current'."""
+        return next(
+            (mode for mode in self.modes if mode.properties.is_current),
+            None,
+        )
+
+    @property
+    def preferred_mode(self) -> MonitorMode | None:
+        """Derived from modes list - the mode marked as 'is-preferred'."""
+        return next(
+            (mode for mode in self.modes if mode.properties.is_preferred),
+            None,
+        )
+
+    @property
+    def backlight(self) -> int | None:
+        """Derived from display_config backlight preferences."""
+        if not self.display_config:
+            return None
+        _, backlight_entry = self.display_config.get_backlight(self)
+        if backlight_entry:
+            return backlight_entry.get("value")
+        return None
+
+    @property
+    def preferences(self) -> dict[str, Any]:
+        """Derived preferences dict containing backlight."""
+        return {"backlight": self.backlight}
+
+    def __str__(self) -> str:
+        """String representation showing connector and display name."""
+        if self.properties.display_name:
+            return f"{self.connector} ({self.properties.display_name})"
+        else:
+            return self.connector
 
     @classmethod
-    def from_variant(cls, variant):
+    def from_variant(cls, variant, display_config=None):
         spec = variant[0]
         connector = spec[0]
         vendor = spec[1] if spec[1] != "" else None
@@ -428,21 +1122,8 @@ class Monitor:
             MonitorMode.from_variant(mode_variant)
             for mode_variant in variant[1]
         ]
-        properties = translate_properties(variant[2])
-
-        current_mode = next(
-            (mode for mode in modes if "is-current" in mode.properties),
-            None,
-        )
-        preferred_mode = next(
-            (mode for mode in modes if "is-preferred" in mode.properties),
-            None,
-        )
-
-        display_name = properties.get("display-name", None)
-        color_mode = properties.get("color-mode", None)
-        supported_color_modes = properties.get("supported-color-modes")
-        rgb_range = properties.get("rgb-range", None)
+        props_dict = translate_properties(variant[2])
+        properties = MonitorProperties.from_dict(props_dict)
 
         return cls(
             connector=connector,
@@ -451,17 +1132,17 @@ class Monitor:
             serial=serial,
             modes=modes,
             properties=properties,
-            current_mode=current_mode,
-            preferred_mode=preferred_mode,
-            display_name=display_name,
-            color_mode=color_mode,
-            supported_color_modes=supported_color_modes,
-            rgb_range=rgb_range,
+            display_config=display_config,
         )
 
 
 @dataclass
-class LogicalMonitor:
+class LogicalMonitor(RenderableNode):
+    """Logical monitor (one or more physical monitors arranged as a single unit).
+
+    See RenderableNode for information about rendering configuration via class attributes.
+    """
+
     monitors: list[Monitor]
     scale: float
     position: Position = Position(0, 0)
@@ -470,9 +1151,20 @@ class LogicalMonitor:
     properties: dict[str, Any] = field(default_factory=dict)
     args: dict[str, Any] = field(default_factory=dict)
 
+    _default_excludes = ["properties", "args"]
+    _empty_excludes = ["properties", "args"]
+    _field_renames = {"is_primary": "primary"}
+    _human_friendly_names = {
+        "monitors": "Monitors",
+        "scale": "Scale",
+        "position": "Position",
+        "transform": "Transform",
+        "primary": "Primary",
+    }
+
     @classmethod
     def from_variant(cls, monitors_state, variant):
-        position = (variant[0], variant[1])
+        position = Position(variant[0], variant[1])
         scale = variant[2]
         transform = Transform(variant[3])
         is_primary = variant[4]
@@ -846,12 +1538,15 @@ def create_logical_monitor(monitors_state, layout_mode, logical_monitor_args):
                 )
 
         monitor.mode = mode
-        monitor.color_mode = ColorMode.maybe_from_string(
-            monitor_args.get("color_mode", None)
-        )
-        monitor.rgb_range = RgbRange.maybe_from_string(
-            monitor_args.get("rgb_range", None)
-        )
+        # Set color_mode and rgb_range as properties attributes
+        if "color_mode" in monitor_args:
+            color_mode = ColorMode.maybe_from_string(monitor_args["color_mode"])
+            if color_mode is not None:
+                monitor.properties.color_mode = color_mode
+        if "rgb_range" in monitor_args:
+            rgb_range = RgbRange.maybe_from_string(monitor_args["rgb_range"])
+            if rgb_range is not None:
+                monitor.properties.rgb_range = rgb_range
 
         monitors.append(monitor)
 
@@ -911,110 +1606,30 @@ def derive_config_method(args):
 
 
 def print_config(config):
+    """Print configuration that will be applied (for verbose mode)."""
     print("Configuration:")
-    lines = []
 
-    print_data(
-        level=0,
-        is_last=False,
-        lines=lines,
-        data=f"Layout mode: {config.layout_mode}",
+    # Create render context for tree format with all details visible
+    ctx = RenderContext(
+        format=SerializationFormats.TREE,
+        verbose=True,
+        show_modes=True,
+        show_properties=True,
+        depth=0,
+        human_friendly_keys=True,
     )
 
-    print_data(
-        level=0,
-        is_last=False,
-        lines=lines,
-        data=f"Logical monitors ({len(config.logical_monitors)})",
-    )
+    data = {
+        "layout_mode": config.layout_mode,  # Keep as enum to use __str__
+        "logical_monitors": [lm.to_dict(ctx) for lm in config.logical_monitors],
+    }
 
-    index = 1
-    for logical_monitor in config.logical_monitors:
-        is_last = logical_monitor == config.logical_monitors[-1]
-        print_data(
-            level=1,
-            is_last=is_last,
-            lines=lines,
-            data=f"Logical monitor #{index}",
-        )
+    if config.monitors_for_lease:
+        data["monitors_for_lease"] = [
+            m.connector for m in config.monitors_for_lease
+        ]
 
-        print_data(
-            level=2,
-            is_last=False,
-            lines=lines,
-            data=f"Position: {logical_monitor.position}",
-        )
-        print_data(
-            level=2,
-            is_last=False,
-            lines=lines,
-            data=f"Scale: {logical_monitor.scale}",
-        )
-        print_data(
-            level=2,
-            is_last=False,
-            lines=lines,
-            data=f"Transform: {logical_monitor.transform}",
-        )
-        print_data(
-            level=2,
-            is_last=False,
-            lines=lines,
-            data=f"Primary: {'yes' if logical_monitor.is_primary else 'no'}",
-        )
-
-        print_data(
-            level=2,
-            is_last=True,
-            lines=lines,
-            data=f"Monitors: ({len(logical_monitor.monitors)})",
-        )
-        for monitor in logical_monitor.monitors:
-            is_last = monitor == logical_monitor.monitors[-1]
-            print_data(
-                level=3,
-                is_last=is_last,
-                lines=lines,
-                data=f"Monitor {monitor.connector} ({monitor.display_name})",
-            )
-            print_data(
-                level=4,
-                is_last=not monitor.color_mode and not monitor.rgb_range,
-                lines=lines,
-                data=f"Mode: {monitor.mode.name}",
-            )
-            if monitor.color_mode:
-                print_data(
-                    level=4,
-                    is_last=not monitor.rgb_range,
-                    lines=lines,
-                    data=f"Color mode: {monitor.color_mode}",
-                )
-            if monitor.rgb_range:
-                print_data(
-                    level=4,
-                    is_last=True,
-                    lines=lines,
-                    data=f"RGB mode: {monitor.rgb_range}",
-                )
-
-        index += 1
-
-    print_data(
-        level=0,
-        is_last=True,
-        lines=lines,
-        data=f"Monitors for lease ({len(config.monitors_for_lease)})",
-    )
-
-    for monitor in config.monitors_for_lease:
-        is_last = monitor == config.monitors_for_lease[-1]
-        print_data(
-            level=1,
-            is_last=is_last,
-            lines=lines,
-            data=f"Monitor {monitor.connector} ({monitor.display_name})",
-        )
+    SerializationFormats.TREE.render(data)
 
 
 class MonitorsState:
@@ -1037,7 +1652,9 @@ class MonitorsState:
     def init_monitors(self, current_state):
         self.monitors = {}
         for monitor_variant in current_state[1]:
-            monitor = Monitor.from_variant(monitor_variant)
+            monitor = Monitor.from_variant(
+                monitor_variant, display_config=self.display_config
+            )
             self.monitors[monitor.connector] = monitor
 
     def init_logical_monitors(self, current_state):
@@ -1046,208 +1663,67 @@ class MonitorsState:
             logical_monitor = LogicalMonitor.from_variant(self, variant)
             self.logical_monitors.append(logical_monitor)
 
-    def create_current_config(self):
-        return Config.create_current(self)
-
-    def print_mode(self, mode, is_last, show_properties, lines):
-        print_data(level=2, is_last=is_last, lines=lines, data=f"{mode.name}")
-
-        if not show_properties:
-            return
-
-        print_data(
-            level=3,
-            is_last=False,
-            lines=lines,
-            data=f"Dimension: {mode.resolution}",
-        )
-        print_data(
-            level=3,
-            is_last=False,
-            lines=lines,
-            data=f"Refresh rate: {mode.refresh_rate:.3f}",
-        )
-        print_data(
-            level=3,
-            is_last=False,
-            lines=lines,
-            data=f"Preferred scale: {mode.preferred_scale}",
-        )
-        print_data(
-            level=3,
-            is_last=False,
-            lines=lines,
-            data=f"Supported scales: {mode.supported_scales}",
+    def to_dict(
+        self,
+        show_modes: bool = False,
+        show_properties: bool = False,
+        format: SerializationFormat = SerializationFormats.JSON,
+        verbose: bool = False,
+    ) -> dict:
+        """Return dict with consistent structure. Creates RenderContext and delegates to nodes."""
+        # Create render context
+        # Tree format uses human-friendly keys by default
+        ctx = RenderContext(
+            format=format,
+            verbose=verbose,
+            show_modes=show_modes,
+            show_properties=show_properties,
+            depth=0,
+            human_friendly_keys=format.uses_human_friendly_keys,
         )
 
-        if show_properties:
-            mode_properties = mode.properties
-            print_properties(level=3, lines=lines, properties=mode_properties)
+        # Build monitor dicts - each wrapped with display name as key for tree readability
+        # For tree format, exclude the key field (connector) since it's in the dict key
+        # For structured formats, keep the key field in the dict
+        if ctx.is_tree:
+            ctx_for_monitors = ctx.with_key_field_excluded()
+        else:
+            ctx_for_monitors = ctx
 
-    def print_current_state(self, show_modes=False, show_properties=False):
-        print("Monitors:")
-        lines = []
-        monitors = list(self.monitors.values())
-        for monitor in monitors:
-            is_last = monitor == monitors[-1]
-            modes = monitor.modes
-            properties = monitor.properties
+        monitor_dicts = {}
+        for monitor in self.monitors.values():
+            # Use the monitor's own string representation as the key
+            key = str(monitor)
+            monitor_dicts[key] = monitor.to_dict(ctx_for_monitors)
 
-            if monitor.display_name:
-                monitor_title = (
-                    f"Monitor {monitor.connector} ({monitor.display_name})"
-                )
-            else:
-                monitor_title = f"Monitor {monitor.connector}"
+        # Build result with consistent structure
+        # Use human-friendly keys if requested
+        monitors_key = "Monitors" if ctx.human_friendly_keys else "monitors"
+        logical_monitors_key = (
+            "Logical monitors"
+            if ctx.human_friendly_keys
+            else "logical_monitors"
+        )
+        properties_key = (
+            "Global Properties" if ctx.human_friendly_keys else "properties"
+        )
 
-            print_data(
-                level=0,
-                is_last=is_last,
-                lines=lines,
-                data=monitor_title,
-            )
+        result = {
+            monitors_key: monitor_dicts,
+            logical_monitors_key: [
+                lm.to_dict(ctx) for lm in self.logical_monitors
+            ],
+        }
 
-            if monitor.vendor:
-                print_data(
-                    level=1,
-                    is_last=False,
-                    lines=lines,
-                    data=f"Vendor: {monitor.vendor}",
-                )
-            if monitor.product:
-                print_data(
-                    level=1,
-                    is_last=False,
-                    lines=lines,
-                    data=f"Product: {monitor.product}",
-                )
-            if monitor.serial:
-                print_data(
-                    level=1,
-                    is_last=False,
-                    lines=lines,
-                    data=f"Serial: {monitor.serial}",
-                )
+        # Add properties if requested
+        if show_properties and self.properties:
+            # Format properties values using the context
+            formatted_props = {
+                k: ctx.format_value(v) for k, v in self.properties.items()
+            }
+            result[properties_key] = formatted_props
 
-            if show_modes:
-                print_data(
-                    level=1,
-                    is_last=not show_properties,
-                    lines=lines,
-                    data=f"Modes ({len(modes)})",
-                )
-                for mode in modes:
-                    is_last = mode == modes[-1]
-                    self.print_mode(mode, is_last, show_properties, lines)
-            else:
-                mode = next(
-                    (mode for mode in modes if "is-current" in mode.properties),
-                    None,
-                )
-                if mode:
-                    mode_type = "Current"
-                else:
-                    mode = next(
-                        (
-                            mode
-                            for mode in modes
-                            if "is-preferred" in mode.properties
-                        ),
-                        None,
-                    )
-                    if mode:
-                        mode_type = "Preferred"
-
-                if mode:
-                    print_data(
-                        level=1,
-                        is_last=False,
-                        lines=lines,
-                        data=f"{mode_type} mode",
-                    )
-                    self.print_mode(mode, True, show_properties, lines)
-
-            print_monitor_prefs(
-                self.display_config,
-                monitor,
-                level=1,
-                lines=lines,
-                is_last=not show_properties,
-            )
-
-            if show_properties:
-                print_properties(level=1, lines=lines, properties=properties)
-
-        print()
-        print("Logical monitors:")
-        index = 1
-        for logical_monitor in self.logical_monitors:
-            is_last = logical_monitor == self.logical_monitors[-1]
-            print_data(
-                level=0,
-                is_last=is_last,
-                lines=lines,
-                data=f"Logical monitor #{index}",
-            )
-            (x, y) = logical_monitor.position
-            print_data(
-                level=1,
-                is_last=False,
-                lines=lines,
-                data=f"Position: ({x}, {y})",
-            )
-            print_data(
-                level=1,
-                is_last=False,
-                lines=lines,
-                data=f"Scale: {logical_monitor.scale}",
-            )
-            print_data(
-                level=1,
-                is_last=False,
-                lines=lines,
-                data=f"Transform: {logical_monitor.transform}",
-            )
-            print_data(
-                level=1,
-                is_last=False,
-                lines=lines,
-                data=f"Primary: {'yes' if logical_monitor.is_primary else 'no'}",
-            )
-            monitors = logical_monitor.monitors
-            print_data(
-                level=1,
-                is_last=not show_properties,
-                lines=lines,
-                data=f"Monitors: ({len(monitors)})",
-            )
-            for monitor in monitors:
-                is_last = monitor == monitors[-1]
-
-                if monitor.display_name:
-                    monitor_title = (
-                        f"{monitor.connector} ({monitor.display_name})"
-                    )
-                else:
-                    monitor_title = f"{monitor.connector}"
-
-                print_data(
-                    level=2,
-                    is_last=is_last,
-                    lines=lines,
-                    data=monitor_title,
-                )
-
-            if show_properties:
-                properties = logical_monitor.properties
-                print_properties(level=1, lines=lines, properties=properties)
-
-            index += 1
-
-        if show_properties:
-            properties = self.properties
-            print()
-            print_properties(level=-1, lines=lines, properties=properties)
+        return result
 
 
 @dataclass
@@ -1261,13 +1737,13 @@ class Config:
         tuples = []
         for monitor in monitors:
             options = {}
-            if monitor.color_mode:
+            if monitor.properties.color_mode:
                 options["color-mode"] = GLib.Variant(
-                    "u", monitor.color_mode.value
+                    "u", monitor.properties.color_mode.value
                 )
-            if monitor.rgb_range:
+            if monitor.properties.rgb_range:
                 options["rgb-range"] = GLib.Variant(
-                    "u", monitor.rgb_range.value
+                    "u", monitor.properties.rgb_range.value
                 )
 
             # Variant type: (ssa{sv})
@@ -1487,6 +1963,13 @@ if __name__ == "__main__":
         "--verbose",
         action="store_true",
         help="Display all available information",
+    )
+    show_parser.add_argument(
+        "-f",
+        "--format",
+        choices=SerializationFormats.format_names(),
+        default=SerializationFormats.TREE.name,
+        help="Output format: tree (human-readable) or json (machine-readable)",
     )
     set_parser = subparser.add_parser(
         "set",
@@ -1712,10 +2195,19 @@ if __name__ == "__main__":
                 show_modes = args.modes
                 show_properties = args.properties
 
-            monitors_state.print_current_state(
+            # Parse format string to format object
+            serialization_format = SerializationFormats.from_string(args.format)
+
+            # Get data with appropriate format
+            filtered_data = monitors_state.to_dict(
                 show_modes=show_modes,
                 show_properties=show_properties,
+                format=serialization_format,
+                verbose=args.verbose,
             )
+
+            # Render using the format's renderer
+            serialization_format.render(filtered_data)
         case "set":
             try:
                 display_config = DisplayConfig()

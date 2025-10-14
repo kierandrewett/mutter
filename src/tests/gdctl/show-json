@@ -1,0 +1,50 @@
+{
+  "monitors": {
+    "DP-1 (MetaProduct's Inc. 14\")": {
+      "connector": "DP-1",
+      "vendor": "MetaProduct's Inc.",
+      "product": "MetaMonitor",
+      "serial": "0x1012000",
+      "current_mode": "3840x2160@60.000",
+      "preferences": {
+        "backlight": null
+      }
+    },
+    "DP-2 (MetaProduct's Inc. 13\")": {
+      "connector": "DP-2",
+      "vendor": "MetaProduct's Inc.",
+      "product": "MetaMonitor",
+      "serial": "0x1012001",
+      "current_mode": "2560x1440@60.000",
+      "preferences": {
+        "backlight": null
+      }
+    }
+  },
+  "logical_monitors": [
+    {
+      "monitors": [
+        "DP-1 (MetaProduct's Inc. 14\")"
+      ],
+      "scale": 2.5,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "transform": "normal",
+      "primary": true
+    },
+    {
+      "monitors": [
+        "DP-2 (MetaProduct's Inc. 13\")"
+      ],
+      "scale": 1.6666666269302368,
+      "position": {
+        "x": 1536,
+        "y": 0
+      },
+      "transform": "normal",
+      "primary": false
+    }
+  ]
+}
