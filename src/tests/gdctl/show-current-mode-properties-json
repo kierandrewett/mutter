@@ -1,0 +1,117 @@
+{
+  "monitors": {
+    "DP-1 (MetaProduct's Inc. 14\")": {
+      "connector": "DP-1",
+      "vendor": "MetaProduct's Inc.",
+      "product": "MetaMonitor",
+      "serial": "0x1012000",
+      "is-builtin": false,
+      "display-name": "MetaProduct's Inc. 14\"",
+      "is-for-lease": false,
+      "color-mode": "default",
+      "supported-color-modes": [
+        "default"
+      ],
+      "rgb-range": "auto",
+      "current_mode": {
+        "name": "3840x2160@60.000",
+        "resolution": {
+          "width": 3840,
+          "height": 2160
+        },
+        "refresh_rate": 60.0,
+        "preferred_scale": 2.5,
+        "supported_scales": [
+          1.0,
+          1.25,
+          1.3333333730697632,
+          1.5,
+          1.6666666269302368,
+          2.0,
+          2.5,
+          2.6666667461395264,
+          3.0,
+          3.3333332538604736,
+          3.75,
+          4.0
+        ],
+        "properties": {
+          "is-current": true,
+          "is-preferred": true
+        }
+      },
+      "preferences": {
+        "backlight": null
+      }
+    },
+    "DP-2 (MetaProduct's Inc. 13\")": {
+      "connector": "DP-2",
+      "vendor": "MetaProduct's Inc.",
+      "product": "MetaMonitor",
+      "serial": "0x1012001",
+      "is-builtin": false,
+      "display-name": "MetaProduct's Inc. 13\"",
+      "is-for-lease": false,
+      "color-mode": "default",
+      "supported-color-modes": [
+        "default"
+      ],
+      "rgb-range": "auto",
+      "current_mode": {
+        "name": "2560x1440@60.000",
+        "resolution": {
+          "width": 2560,
+          "height": 1440
+        },
+        "refresh_rate": 60.0,
+        "preferred_scale": 1.6666666269302368,
+        "supported_scales": [
+          1.0,
+          1.25,
+          1.3333333730697632,
+          1.6666666269302368,
+          2.0,
+          2.5,
+          2.6666667461395264
+        ],
+        "properties": {
+          "is-current": true,
+          "is-preferred": true
+        }
+      },
+      "preferences": {
+        "backlight": null
+      }
+    }
+  },
+  "logical_monitors": [
+    {
+      "monitors": [
+        "DP-1 (MetaProduct's Inc. 14\")"
+      ],
+      "scale": 2.5,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "transform": "normal",
+      "primary": true
+    },
+    {
+      "monitors": [
+        "DP-2 (MetaProduct's Inc. 13\")"
+      ],
+      "scale": 1.6666666269302368,
+      "position": {
+        "x": 1536,
+        "y": 0
+      },
+      "transform": "normal",
+      "primary": false
+    }
+  ],
+  "properties": {
+    "layout-mode": "logical",
+    "supports-changing-layout-mode": true
+  }
+}

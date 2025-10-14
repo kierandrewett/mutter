@@ -191,6 +191,9 @@ class RenderContext:
     human_friendly_keys: bool = (
         False  # When True, use human-friendly field names
     )
+    current_mode_only: bool = (
+        False  # When True, only show the current mode in mode lists
+    )
 
     @property
     def is_tree(self) -> bool:
@@ -210,6 +213,7 @@ class RenderContext:
             depth=depth,
             exclude_key_field=self.exclude_key_field,
             human_friendly_keys=self.human_friendly_keys,
+            current_mode_only=self.current_mode_only,
         )
 
     def with_key_field_excluded(self) -> "RenderContext":
@@ -222,6 +226,7 @@ class RenderContext:
             depth=self.depth,
             exclude_key_field=True,
             human_friendly_keys=self.human_friendly_keys,
+            current_mode_only=self.current_mode_only,
         )
 
     def format_value(self, value: Any) -> Any:
@@ -270,6 +275,9 @@ class RenderableNode(ABC):
     _human_friendly_names: dict[
         str, str
     ] = {}  # Map field names to human-friendly names (e.g., {"connector": "Connector"})
+    _expandable_derived_fields: dict[
+        str, str
+    ] = {}  # Map derived field names to context flag names that trigger expansion
 
     def __str__(self) -> str:
         """String representation based on key field.
@@ -513,12 +521,34 @@ class RenderableNode(ABC):
             # Handle RenderableNode objects
             if isinstance(derived_value, RenderableNode):
                 compact_list_fields = getattr(self, "_compact_list_fields", [])
-                # Expand if verbose, unless it's in compact_list_fields
+                expandable_derived_fields = getattr(
+                    self, "_expandable_derived_fields", {}
+                )
+
+                # Check if this field should be expanded based on context flags
+                should_expand = ctx.verbose
+                if derived_field in expandable_derived_fields:
+                    flag_name = expandable_derived_fields[derived_field]
+                    if getattr(ctx, flag_name, False):
+                        should_expand = True
+
                 # Compact list fields stay compact even in verbose mode
-                if derived_field in compact_list_fields or not ctx.verbose:
+                if derived_field in compact_list_fields or not should_expand:
                     result[output_key] = str(derived_value)
                 else:
-                    result[output_key] = derived_value.to_dict(ctx)
+                    # When expanding a derived field, don't exclude its key field
+                    # since it's not being used as a dict key
+                    derived_ctx = RenderContext(
+                        format=ctx.format,
+                        verbose=ctx.verbose,
+                        show_modes=ctx.show_modes,
+                        show_properties=ctx.show_properties,
+                        depth=ctx.depth,
+                        exclude_key_field=False,
+                        human_friendly_keys=ctx.human_friendly_keys,
+                        current_mode_only=ctx.current_mode_only,
+                    )
+                    result[output_key] = derived_value.to_dict(derived_ctx)
             elif isinstance(derived_value, dict):
                 # Dict - format nested keys
                 formatted_dict = {}
@@ -542,10 +572,20 @@ def translate_property(name, value):
     }
 
     if name in enum_properties:
+        enum_class = enum_properties[name]
         if isinstance(value, list):
-            return [enum_properties[name](element) for element in value]
+            return [
+                enum_class.from_string(element)
+                if isinstance(element, str)
+                else enum_class(element)
+                for element in value
+            ]
         else:
-            return enum_properties[name](value)
+            return (
+                enum_class.from_string(value)
+                if isinstance(value, str)
+                else enum_class(value)
+            )
     else:
         return value
 
@@ -1062,6 +1102,7 @@ class Monitor(RenderableNode):
     _flatten_field = "properties"
     _derived_fields = ["current_mode", "preferences"]
     _compact_list_fields = ["modes"]
+    _expandable_derived_fields = {"current_mode": "current_mode_only"}
     _human_friendly_names = {
         "connector": "Connector",
         "vendor": "Vendor",
@@ -1669,6 +1710,7 @@ class MonitorsState:
         show_properties: bool = False,
         format: SerializationFormat = SerializationFormats.JSON,
         verbose: bool = False,
+        current_mode_only: bool = False,
     ) -> dict:
         """Return dict with consistent structure. Creates RenderContext and delegates to nodes."""
         # Create render context
@@ -1680,6 +1722,7 @@ class MonitorsState:
             show_properties=show_properties,
             depth=0,
             human_friendly_keys=format.uses_human_friendly_keys,
+            current_mode_only=current_mode_only,
         )
 
         # Build monitor dicts - each wrapped with display name as key for tree readability
@@ -1953,6 +1996,12 @@ if __name__ == "__main__":
         help="List available monitor modes",
     )
     show_parser.add_argument(
+        "-c",
+        "--current-mode",
+        action="store_true",
+        help="Show details of the current mode only",
+    )
+    show_parser.add_argument(
         "-p",
         "--properties",
         action="store_true",
@@ -2191,9 +2240,11 @@ if __name__ == "__main__":
             if args.verbose:
                 show_modes = True
                 show_properties = True
+                current_mode_only = False
             else:
                 show_modes = args.modes
                 show_properties = args.properties
+                current_mode_only = args.current_mode
 
             # Parse format string to format object
             serialization_format = SerializationFormats.from_string(args.format)
@@ -2204,6 +2255,7 @@ if __name__ == "__main__":
                 show_properties=show_properties,
                 format=serialization_format,
                 verbose=args.verbose,
+                current_mode_only=current_mode_only,
             )
 
             # Render using the format's renderer
