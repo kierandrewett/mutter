@@ -29,6 +29,14 @@
 #include "backends/meta-output.h"
 #include "core/boxes-private.h"
 #include "meta/meta-monitor-manager.h"
+#include "backends/native/meta-output-kms.h"
+#include "backends/native/meta-kms-impl-device.h"
+#include "backends/native/meta-render-device.h"
+#include "backends/native/meta-renderer-native-private.h"
+
+#include <sys/ioctl.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
 
 #define CONFIG_HISTORY_MAX_SIZE 3
 
@@ -122,8 +130,36 @@ find_unassigned_crtc (MetaOutput *output,
   MetaCrtc *crtc;
   const MetaOutputInfo *output_info;
   unsigned int i;
+  unsigned int free_crtc_id;
 
-  crtc = meta_output_get_assigned_crtc (output);
+  MetaOutputKms *output_kms = META_OUTPUT_KMS (output);
+  uint32_t connector_id = meta_output_kms_get_connector_id (output_kms);
+
+  MetaMonitor *monitor = meta_output_get_monitor (output);
+  MetaBackend *backend = meta_monitor_get_backend (monitor);
+  ClutterBackend *clutter_backend = meta_backend_get_clutter_backend (backend);
+  CoglContext *cogl_context =
+    clutter_backend_get_cogl_context (clutter_backend);
+  CoglRenderer *cogl_renderer = cogl_context_get_renderer (cogl_context);
+  CoglRendererEGL *cogl_renderer_egl = cogl_renderer_get_winsys (cogl_renderer);
+  MetaRendererNativeGpuData *renderer_gpu_data = cogl_renderer_egl->platform;
+  MetaRenderDevice *render_device = renderer_gpu_data->render_device;
+  MetaDeviceFile *device_file =
+    meta_render_device_get_device_file (render_device);
+
+  int fd = meta_device_file_get_fd (device_file);
+
+  free_crtc_id = ioctl (fd, DRM_IOCTL_I915_GET_AVAILABLE_CRTC_FOR_CONNECTOR, &connector_id);
+  output_info = meta_output_get_info (output);
+  for (i = 0; i < output_info->n_possible_crtcs; i++)
+    {
+      crtc = output_info->possible_crtcs[i];
+      if (meta_crtc_get_id (crtc) == free_crtc_id)
+         break;
+    }
+
+/*  This shall be deleted later*/
+/*  crtc = meta_output_get_assigned_crtc (output);*/
   if (crtc && !is_crtc_assigned (crtc, crtc_assignments))
     return crtc;
 
