@@ -81,6 +81,9 @@ CoglTexture* clutter_offscreen_effect_create_texture         (ClutterOffscreenEf
                                                               CoglContext            *context,
                                                               gfloat                  width,
                                                               gfloat                  height);
+CLUTTER_EXPORT
+CoglPipeline* clutter_offscreen_effect_create_pipeline        (ClutterOffscreenEffect *effect,
+                                                              CoglTexture            *texture);
 
 CLUTTER_EXPORT
 gboolean        clutter_offscreen_effect_get_target_size        (ClutterOffscreenEffect *effect,
