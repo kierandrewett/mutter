@@ -78,8 +78,6 @@ gboolean _meta_plugin_xevent_filter (MetaPlugin *plugin,
                                      XEvent     *xev);
 #endif
 
-void     meta_plugin_manager_confirm_display_change (MetaPluginManager *mgr);
-
 gboolean meta_plugin_manager_show_tile_preview (MetaPluginManager *mgr,
                                                 MetaWindow        *window,
                                                 MtkRectangle      *tile_rect,

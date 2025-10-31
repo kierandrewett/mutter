@@ -312,9 +312,6 @@ void                meta_monitor_manager_power_save_mode_changed (MetaMonitorMan
                                                                   MetaPowerSave              mode,
                                                                   MetaPowerSaveChangeReason  reason);
 
-void                meta_monitor_manager_confirm_configuration (MetaMonitorManager *manager,
-                                                                gboolean            ok);
-
 META_EXPORT_TEST
 void               meta_monitor_manager_read_current_state (MetaMonitorManager *manager);
 

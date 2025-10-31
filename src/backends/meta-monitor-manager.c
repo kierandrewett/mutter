@@ -68,8 +68,6 @@
 #include "backends/x11/meta-monitor-manager-xrandr.h"
 #endif
 
-#define DEFAULT_DISPLAY_CONFIGURATION_TIMEOUT 20
-
 enum
 {
   PROP_0,
@@ -90,7 +88,6 @@ enum
   MONITORS_CHANGED_INTERNAL,
   MONITORS_CHANGING,
   POWER_SAVE_MODE_CHANGED,
-  CONFIRM_DISPLAY_CHANGE,
   MONITOR_PRIVACY_SCREEN_CHANGED,
   SIGNALS_LAST
 };
@@ -1626,8 +1623,6 @@ meta_monitor_manager_dispose (GObject *object)
   g_clear_object (&manager->display_config);
   g_clear_object (&manager->config_manager);
 
-  g_clear_handle_id (&manager->persistent_timeout_id, g_source_remove);
-  g_clear_handle_id (&manager->restore_config_id, g_source_remove);
   g_clear_handle_id (&priv->switch_config_handle_id, g_source_remove);
   g_clear_handle_id (&priv->reload_monitor_manager_id, g_source_remove);
 
@@ -1737,14 +1732,6 @@ meta_monitor_manager_class_init (MetaMonitorManagerClass *klass)
                   NULL, NULL, NULL,
                   G_TYPE_NONE, 1,
                   META_TYPE_POWER_SAVE_CHANGE_REASON);
-
-  signals[CONFIRM_DISPLAY_CHANGE] =
-    g_signal_new ("confirm-display-change",
-		  G_TYPE_FROM_CLASS (object_class),
-		  G_SIGNAL_RUN_LAST,
-		  0,
-                  NULL, NULL, NULL,
-		  G_TYPE_NONE, 0);
 
   /**
    * MetaMonitorManager::monitor-privacy-screen-changed: (skip)
@@ -2176,85 +2163,6 @@ meta_monitor_manager_handle_get_resources (MetaDBusDisplayConfig *skeleton,
   g_list_free (combined_crtcs);
 
   return G_DBUS_METHOD_INVOCATION_HANDLED;
-}
-
-static void
-restore_previous_config (MetaMonitorManager *manager)
-{
-  MetaMonitorsConfig *previous_config;
-  GError *error = NULL;
-
-  previous_config =
-    meta_monitor_config_manager_pop_previous (manager->config_manager);
-
-  if (previous_config)
-    {
-      MetaMonitorsConfigMethod method;
-
-      if (manager->panel_orientation_managed)
-        {
-          g_autoptr (MetaMonitorsConfig) oriented_config = NULL;
-
-          oriented_config =
-            meta_monitor_config_manager_create_for_builtin_orientation (
-              manager->config_manager, previous_config);
-
-          if (oriented_config)
-            g_set_object (&previous_config, oriented_config);
-        }
-
-      method = META_MONITORS_CONFIG_METHOD_TEMPORARY;
-      if (meta_monitor_manager_apply_monitors_config (manager,
-                                                      previous_config,
-                                                      method,
-                                                      &error))
-        {
-          g_object_unref (previous_config);
-          return;
-        }
-      else
-        {
-          g_object_unref (previous_config);
-          g_warning ("Failed to restore previous configuration: %s",
-                     error->message);
-          g_error_free (error);
-        }
-    }
-
-  meta_monitor_manager_ensure_configured (manager);
-}
-
-int
-meta_monitor_manager_get_display_configuration_timeout (MetaMonitorManager *manager)
-{
-  g_return_val_if_fail (META_IS_MONITOR_MANAGER (manager),
-                        DEFAULT_DISPLAY_CONFIGURATION_TIMEOUT);
-
-  return DEFAULT_DISPLAY_CONFIGURATION_TIMEOUT;
-}
-
-static void
-save_config_timeout (gpointer user_data)
-{
-  MetaMonitorManager *manager = user_data;
-
-  restore_previous_config (manager);
-  manager->persistent_timeout_id = 0;
-}
-
-static void
-request_persistent_confirmation (MetaMonitorManager *manager)
-{
-  int timeout_s;
-
-  timeout_s = meta_monitor_manager_get_display_configuration_timeout (manager);
-  manager->persistent_timeout_id = g_timeout_add_seconds_once (timeout_s,
-                                                               save_config_timeout,
-                                                               manager);
-  g_source_set_name_by_id (manager->persistent_timeout_id,
-                           "[mutter] save_config_timeout");
-
-  g_signal_emit (manager, signals[CONFIRM_DISPLAY_CHANGE], 0);
 }
 
 #define META_DISPLAY_CONFIG_MODE_FLAGS_PREFERRED (1 << 0)
@@ -3237,12 +3145,6 @@ meta_monitor_manager_handle_apply_monitors_config (MetaDBusDisplayConfig *skelet
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  if (method != META_MONITORS_CONFIG_METHOD_VERIFY)
-    {
-      g_clear_handle_id (&manager->restore_config_id, g_source_remove);
-      g_clear_handle_id (&manager->persistent_timeout_id, g_source_remove);
-    }
-
   if (!meta_monitor_manager_apply_monitors_config (manager,
                                                    config,
                                                    method,
@@ -3257,7 +3159,7 @@ meta_monitor_manager_handle_apply_monitors_config (MetaDBusDisplayConfig *skelet
     }
 
   if (method == META_MONITORS_CONFIG_METHOD_PERSISTENT)
-    request_persistent_confirmation (manager);
+    meta_monitor_config_manager_save_current (manager->config_manager);
 
   meta_dbus_display_config_complete_apply_monitors_config (skeleton, invocation);
 
@@ -3268,27 +3170,6 @@ meta_monitor_manager_handle_apply_monitors_config (MetaDBusDisplayConfig *skelet
 #undef MONITOR_CONFIG_FORMAT
 #undef MONITOR_CONFIGS_FORMAT
 #undef LOGICAL_MONITOR_CONFIG_FORMAT
-
-void
-meta_monitor_manager_confirm_configuration (MetaMonitorManager *manager,
-                                            gboolean            ok)
-{
-  if (!manager->persistent_timeout_id)
-    return;
-
-  g_clear_handle_id (&manager->restore_config_id, g_source_remove);
-  g_clear_handle_id (&manager->persistent_timeout_id, g_source_remove);
-
-  if (ok)
-    {
-      meta_monitor_config_manager_save_current (manager->config_manager);
-    }
-  else
-    {
-      manager->restore_config_id =
-        g_idle_add_once ((GSourceOnceFunc) restore_previous_config, manager);
-    }
-}
 
 static gboolean
 meta_monitor_manager_handle_change_backlight  (MetaDBusDisplayConfig *skeleton,

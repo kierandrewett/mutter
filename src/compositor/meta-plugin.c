@@ -153,15 +153,3 @@ _meta_plugin_set_compositor (MetaPlugin *plugin, MetaCompositor *compositor)
 
   priv->compositor = compositor;
 }
-
-void
-meta_plugin_complete_display_change (MetaPlugin *plugin,
-                                     gboolean    ok)
-{
-  MetaPluginPrivate *priv = meta_plugin_get_instance_private (plugin);
-  MetaBackend *backend = meta_compositor_get_backend (priv->compositor);
-  MetaMonitorManager *monitor_manager =
-    meta_backend_get_monitor_manager (backend);
-
-  meta_monitor_manager_confirm_configuration (monitor_manager, ok);
-}
