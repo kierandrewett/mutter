@@ -1540,6 +1540,7 @@ on_started (MetaContext        *context,
                          G_CONNECT_SWAPPED | G_CONNECT_AFTER);
 }
 
+
 static void
 meta_monitor_manager_constructed (GObject *object)
 {
@@ -1594,6 +1595,17 @@ meta_monitor_manager_constructed (GObject *object)
   g_signal_connect (backend, "prepare-shutdown",
                     G_CALLBACK (prepare_shutdown),
                     manager);
+
+#ifdef HAVE_LIBGUDEV
+  g_signal_connect_object (meta_backend_get_udev (backend),
+                           "backlight-added",
+                           G_CALLBACK (meta_monitor_manager_notify_monitors_changed),
+                           manager, G_CONNECT_SWAPPED);
+  g_signal_connect_object (meta_backend_get_udev (backend),
+                           "backlight-removed",
+                           G_CALLBACK (meta_monitor_manager_notify_monitors_changed),
+                           manager, G_CONNECT_SWAPPED);
+#endif
 
   manager->current_switch_config = META_MONITOR_SWITCH_CONFIG_UNKNOWN;
 
