@@ -1278,6 +1278,15 @@ notify_bell (MetaX11Display *x11_display,
 }
 
 static void
+meta_window_frame_changed (MetaWindow *window)
+{
+  /* Apply any delayed visibility now that frame is up to date */
+  meta_window_update_visibility (window);
+
+  meta_window_queue (window, META_QUEUE_MOVE_RESIZE);
+}
+
+static void
 handle_other_xevent (MetaX11Display *x11_display,
                      XEvent         *event)
 {
@@ -1402,6 +1411,8 @@ handle_other_xevent (MetaX11Display *x11_display,
               mtk_x11_error_trap_push (x11_display->xdisplay);
               meta_window_destroy_frame (frame->window);
               mtk_x11_error_trap_pop (x11_display->xdisplay);
+              if (window->reparents_pending == 0)
+                meta_window_frame_changed (window);
             }
           else
             {
@@ -1502,7 +1513,17 @@ handle_other_xevent (MetaX11Display *x11_display,
                   meta_window_x11_set_frame_xwindow (window,
                                                      event->xmaprequest.window);
                   meta_window_x11_initialize_state (window);
-                  meta_window_update_visibility (window);
+                  if (window->reparents_pending == 0)
+                    meta_window_frame_changed (window);
+                }
+              else if (window != NULL)
+                {
+                  meta_topic (META_DEBUG_X11,
+                              "Received old frame %#lx for %s, destroying",
+                              event->xmaprequest.window, window->desc);
+                  XDeleteProperty (x11_display->xdisplay,
+                                   meta_window_x11_get_xwindow (window),
+                                   x11_display->atom__MUTTER_NEEDS_FRAME);
                 }
 
               break;
@@ -1540,7 +1561,7 @@ handle_other_xevent (MetaX11Display *x11_display,
           {
             window->reparents_pending -= 1;
             if (window->reparents_pending == 0)
-              meta_window_queue (window, META_QUEUE_MOVE_RESIZE);
+              meta_window_frame_changed (window);
           }
         if (event->xreparent.event == x11_display->xroot)
           meta_stack_tracker_reparent_event (display->stack_tracker,
