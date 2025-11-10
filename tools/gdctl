@@ -4,7 +4,7 @@ import argparse
 import sys
 
 from dataclasses import dataclass, field
-from typing import NamedTuple, Any, Optional
+from typing import NamedTuple, Any, Optional, Self
 from types import ModuleType
 from gi.repository import GLib, Gio  # type: ignore
 from enum import Enum, Flag
@@ -67,7 +67,7 @@ class NamedEnum(Enum):
             return None
 
     @classmethod
-    def enum_names(cls) -> list[tuple[NamedEnum, str]]: ...
+    def enum_names(cls) -> list[tuple[Self, str]]: ...
 
 
 class Transform(NamedEnum):
@@ -81,7 +81,7 @@ class Transform(NamedEnum):
     ROTATE_180_FLIPPED = 7
 
     @classmethod
-    def enum_names(cls) -> list[tuple[Transform, str]]:
+    def enum_names(cls) -> list[tuple["Transform", str]]:
         return [
             (Transform.NORMAL, "normal"),
             (Transform.ROTATE_90, "90"),
@@ -99,7 +99,7 @@ class LayoutMode(NamedEnum):
     PHYSICAL = 2
 
     @classmethod
-    def enum_names(cls) -> list[tuple[LayoutMode, str]]:
+    def enum_names(cls) -> list[tuple["LayoutMode", str]]:
         return [
             (LayoutMode.LOGICAL, "logical"),
             (LayoutMode.PHYSICAL, "physical"),
@@ -111,7 +111,7 @@ class ColorMode(NamedEnum):
     BT2100 = 1
 
     @classmethod
-    def enum_names(cls) -> list[tuple[ColorMode, str]]:
+    def enum_names(cls) -> list[tuple["ColorMode", str]]:
         return [
             (ColorMode.DEFAULT, "default"),
             (ColorMode.BT2100, "bt2100"),
@@ -124,7 +124,7 @@ class RgbRange(NamedEnum):
     LIMITED = 3
 
     @classmethod
-    def enum_names(cls) -> list[tuple[RgbRange, str]]:
+    def enum_names(cls) -> list[tuple["RgbRange", str]]:
         return [
             (RgbRange.AUTO, "auto"),
             (RgbRange.FULL, "full"),
@@ -221,8 +221,8 @@ def print_properties(
 
 
 def print_monitor_prefs(
-    display_config: DisplayConfig,
-    monitor: Monitor,
+    display_config: "DisplayConfig",
+    monitor: "Monitor",
     level: int,
     lines: list[int],
     is_last: bool,
@@ -326,7 +326,7 @@ class DisplayConfig:
         return variant
 
     def apply_monitors_config(
-        self, config: Config, config_method: ConfigMethod
+        self, config: "Config", config_method: ConfigMethod
     ):
         serial = config.monitors_state.server_serial
         logical_monitors = config.generate_logical_monitor_tuples()
@@ -360,7 +360,7 @@ class DisplayConfig:
             cancellable=None,
         )
 
-    def get_backlight(self, monitor: Monitor) -> tuple[int, Any]:
+    def get_backlight(self, monitor: "Monitor") -> tuple[int, Any]:
         variant = self._proxy.get_cached_property("Backlight")
         [serial, backlights] = variant
 
@@ -375,7 +375,7 @@ class DisplayConfig:
 
         return (serial, backlight_entry)
 
-    def set_backlight(self, monitor: Monitor, value: float):
+    def set_backlight(self, monitor: "Monitor", value: float):
         [serial, _] = self.get_backlight(monitor)
 
         parameters = GLib.Variant(
@@ -501,7 +501,9 @@ class LogicalMonitor:
     args: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_variant(cls, monitors_state: MonitorsState, variant: GLib.Variant):
+    def from_variant(
+        cls, monitors_state: "MonitorsState", variant: GLib.Variant
+    ):
         position = Position(variant[0], variant[1])
         scale: float = variant[2]
         transform = Transform(variant[3])
@@ -837,7 +839,7 @@ def calculate_positions(
 
 
 def create_logical_monitor(
-    monitors_state: MonitorsState, logical_monitor_args: dict[str, Any]
+    monitors_state: "MonitorsState", logical_monitor_args: dict[str, Any]
 ):
     if "monitors" not in logical_monitor_args:
         raise ValueError("Logical monitor empty")
@@ -938,7 +940,7 @@ def args_to_dict(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def generate_configuration(
-    monitors_state: MonitorsState, config_dict: dict[str, Any]
+    monitors_state: "MonitorsState", config_dict: dict[str, Any]
 ):
     layout_mode_str = config_dict["layout_mode"]
     if not layout_mode_str:
@@ -984,7 +986,7 @@ def derive_config_method(args: argparse.Namespace) -> ConfigMethod:
         return ConfigMethod.TEMPORARY
 
 
-def print_config(config: Config):
+def print_config(config: "Config"):
     print("Configuration:")
     lines: list[int] = []
 
@@ -1987,7 +1989,7 @@ if __name__ == "__main__":
                 profile_path = PROFILE_DIR_PATH / f"{args.profile}.json"
                 with profile_path.open("r") as file:
                     config_json = json.load(file)
-            except Exception as e:
+            except OSError:
                 print(f"Failed to load profile {args.profile}", file=sys.stderr)
                 sys.exit(1)
 
