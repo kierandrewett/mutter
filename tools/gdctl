@@ -65,7 +65,7 @@ class NamedEnum(Enum):
             )
         else:
             return None
-        
+
     @classmethod
     def enum_names(cls) -> list[tuple[NamedEnum, str]]: ...
 
@@ -189,7 +189,9 @@ def print_data(*, level: int, is_last: bool, lines: list[int], data: str):
         lines.append(level)
 
 
-def print_properties(*, level: int, lines: list[int], properties: dict[str, Any]):
+def print_properties(
+    *, level: int, lines: list[int], properties: dict[str, Any]
+):
     property_keys = list(properties.keys())
 
     print_data(
@@ -219,7 +221,11 @@ def print_properties(*, level: int, lines: list[int], properties: dict[str, Any]
 
 
 def print_monitor_prefs(
-    display_config: DisplayConfig, monitor: Monitor, level: int, lines: list[int], is_last: bool
+    display_config: DisplayConfig,
+    monitor: Monitor,
+    level: int,
+    lines: list[int],
+    is_last: bool,
 ):
     print_data(
         level=level,
@@ -319,7 +325,9 @@ class DisplayConfig:
         assert variant.get_type().equal(self.STATE_VARIANT_TYPE)
         return variant
 
-    def apply_monitors_config(self, config: Config, config_method: ConfigMethod):
+    def apply_monitors_config(
+        self, config: Config, config_method: ConfigMethod
+    ):
         serial = config.monitors_state.server_serial
         logical_monitors = config.generate_logical_monitor_tuples()
         monitors_for_lease = config.generate_monitors_for_lease_tuples()
@@ -447,7 +455,9 @@ class Monitor:
 
         display_name: str | None = properties.get("display-name", None)
         color_mode: ColorMode | None = properties.get("color-mode", None)
-        supported_color_modes: list[ColorMode] | None = properties.get("supported-color-modes")
+        supported_color_modes: list[ColorMode] | None = properties.get(
+            "supported-color-modes"
+        )
         rgb_range: RgbRange | None = properties.get("rgb-range", None)
 
         return cls(
@@ -464,13 +474,19 @@ class Monitor:
             supported_color_modes=supported_color_modes,
             rgb_range=rgb_range,
         )
-    
+
     def to_profile_dict(self) -> dict[str, Any]:
         return {
             "connector": self.connector,
             "current_mode": self.current_mode.name,
-            "color_mode": str(self.color_mode) if self.color_mode else str(ColorMode.DEFAULT),
-            "rgb_range": str(self.rgb_range) if self.rgb_range else str(RgbRange.AUTO)
+            "color_mode": (
+                str(self.color_mode)
+                if self.color_mode
+                else str(ColorMode.DEFAULT)
+            ),
+            "rgb_range": (
+                str(self.rgb_range) if self.rgb_range else str(RgbRange.AUTO)
+            ),
         }
 
 
@@ -523,7 +539,7 @@ class LogicalMonitor:
         _, y = self.position
         _, height = self.calculate_size(layout_mode)
         return y + height
-    
+
     def to_profile_dict(self) -> dict[str, Any]:
         return {
             "x": self.position.x,
@@ -531,7 +547,9 @@ class LogicalMonitor:
             "scale": self.scale,
             "transform": str(self.transform),
             "primary": self.is_primary,
-            "monitors": [monitor.to_profile_dict() for monitor in self.monitors]
+            "monitors": [
+                monitor.to_profile_dict() for monitor in self.monitors
+            ],
         }
 
 
@@ -818,7 +836,9 @@ def calculate_positions(
         align_vertically(logical_monitors)
 
 
-def create_logical_monitor(monitors_state: MonitorsState, logical_monitor_args: dict[str, Any]):
+def create_logical_monitor(
+    monitors_state: MonitorsState, logical_monitor_args: dict[str, Any]
+):
     if "monitors" not in logical_monitor_args:
         raise ValueError("Logical monitor empty")
     monitors_arg = logical_monitor_args["monitors"]
@@ -848,9 +868,7 @@ def create_logical_monitor(monitors_state: MonitorsState, logical_monitor_args: 
             mode = monitor.preferred_mode
 
         if not mode:
-            raise ValueError(
-                f"No mode {mode_name} available for {connector}"
-            )
+            raise ValueError(f"No mode {mode_name} available for {connector}")
 
         if not common_mode_resolution:
             common_mode_resolution = mode.resolution
@@ -919,7 +937,9 @@ def args_to_dict(args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
-def generate_configuration(monitors_state: MonitorsState, config_dict: dict[str, Any]):
+def generate_configuration(
+    monitors_state: MonitorsState, config_dict: dict[str, Any]
+):
     layout_mode_str = config_dict["layout_mode"]
     if not layout_mode_str:
         layout_mode = monitors_state.layout_mode
@@ -1100,7 +1120,13 @@ class MonitorsState:
             logical_monitor = LogicalMonitor.from_variant(self, variant)
             self.logical_monitors.append(logical_monitor)
 
-    def print_mode(self, mode: MonitorMode, is_last: bool, show_properties: bool, lines: list[int]):
+    def print_mode(
+        self,
+        mode: MonitorMode,
+        is_last: bool,
+        show_properties: bool,
+        lines: list[int],
+    ):
         print_data(level=2, is_last=is_last, lines=lines, data=f"{mode.name}")
 
         if not show_properties:
@@ -1302,12 +1328,19 @@ class MonitorsState:
 
     def to_profile_dict(self) -> dict[str, Any]:
         all_monitors = set(self.monitors.keys())
-        used_monitors = set(monitor.connector for logical_monitor in self.logical_monitors for monitor in logical_monitor.monitors)
+        used_monitors = set(
+            monitor.connector
+            for logical_monitor in self.logical_monitors
+            for monitor in logical_monitor.monitors
+        )
         monitors_for_lease = all_monitors.difference(used_monitors)
 
         return {
             "layout_mode": str(self.layout_mode),
-            "logical_monitors": [logical_monitor.to_profile_dict() for logical_monitor in self.logical_monitors],
+            "logical_monitors": [
+                logical_monitor.to_profile_dict()
+                for logical_monitor in self.logical_monitors
+            ],
             "monitors_for_lease": list(monitors_for_lease),
         }
 
@@ -1738,18 +1771,17 @@ if __name__ == "__main__":
     )
 
     save_parser = subparser.add_parser(
-        "save",
-        help="Save current config as a profile"
+        "save", help="Save current config as a profile"
     )
     save_parser.add_argument(
-        "profile",
-        type=str,
-        help="Name of profile to save")
+        "profile", type=str, help="Name of profile to save"
+    )
     save_parser.add_argument(
         "-f",
         "--force",
         action="store_true",
-        help="Overwrite profile if it already exists")
+        help="Overwrite profile if it already exists",
+    )
     save_parser.add_argument(
         "-v",
         "--verbose",
@@ -1757,14 +1789,10 @@ if __name__ == "__main__":
         help="Display all available information",
     )
 
-    load_parser = subparser.add_parser(
-        "load",
-        help="Load profile and apply it"
-    )
+    load_parser = subparser.add_parser("load", help="Load profile and apply it")
     load_parser.add_argument(
-        "profile",
-        type=str,
-        help="Name of profile to load")
+        "profile", type=str, help="Name of profile to load"
+    )
     load_parser.add_argument(
         "-P",
         "--persistent",
@@ -1847,7 +1875,9 @@ if __name__ == "__main__":
             try:
                 config_dict = args_to_dict(args)
                 print(json.dumps(config_dict, indent=4))
-                config = generate_configuration(monitors_state, args_to_dict(args))
+                config = generate_configuration(
+                    monitors_state, args_to_dict(args)
+                )
                 config_method = derive_config_method(args)
                 if args.verbose:
                     print_config(config)
@@ -1914,7 +1944,7 @@ if __name__ == "__main__":
             if not PROFILE_DIR_PATH.is_dir():
                 print(
                     f"{PROFILE_DIR_PATH} should be a directory, but it's not",
-                    file=sys.stderr
+                    file=sys.stderr,
                 )
                 sys.exit(1)
 
@@ -1922,7 +1952,7 @@ if __name__ == "__main__":
             if profile_path.exists() and not args.force:
                 print(
                     f"Profile {args.profile} already exists; use '--force' to overwrite",
-                    file=sys.stderr
+                    file=sys.stderr,
                 )
                 sys.exit(1)
 
@@ -1935,8 +1965,7 @@ if __name__ == "__main__":
                     json.dump(config_json, file, indent=4)
             except Exception as e:
                 print(
-                    f"Failed to save file {profile_path}: {e}",
-                    file=sys.stderr
+                    f"Failed to save file {profile_path}: {e}", file=sys.stderr
                 )
 
             print(f"Successfully saved profile {args.profile}")
@@ -1959,10 +1988,7 @@ if __name__ == "__main__":
                 with profile_path.open("r") as file:
                     config_json = json.load(file)
             except Exception as e:
-                print(
-                    f"Failed to load profile {args.profile}",
-                    file=sys.stderr
-                )
+                print(f"Failed to load profile {args.profile}", file=sys.stderr)
                 sys.exit(1)
 
             try:
