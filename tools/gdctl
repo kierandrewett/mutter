@@ -808,7 +808,8 @@ def align_horizontally(logical_monitors: list[LogicalMonitor]):
     min_x = min(
         logical_monitor.position.x
         for logical_monitor in logical_monitors
-        if logical_monitor.position is not None and logical_monitor.position.x is not None
+        if logical_monitor.position is not None
+        and logical_monitor.position.x is not None
     )
 
     dx = min_x
@@ -827,7 +828,8 @@ def align_vertically(logical_monitors: list[LogicalMonitor]):
     min_y = min(
         logical_monitor.position.y
         for logical_monitor in logical_monitors
-        if logical_monitor.position is not None and logical_monitor.position.y is not None
+        if logical_monitor.position is not None
+        and logical_monitor.position.y is not None
     )
 
     dy = min_y
