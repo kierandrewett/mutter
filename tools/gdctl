@@ -476,6 +476,9 @@ class Monitor:
         )
 
     def to_profile_dict(self) -> dict[str, Any]:
+        if not self.current_mode:
+            raise ValueError(f"Current mode not set for {self.connector}")
+
         return {
             "connector": self.connector,
             "current_mode": self.current_mode.name,
@@ -494,7 +497,7 @@ class Monitor:
 class LogicalMonitor:
     monitors: list[Monitor]
     scale: float
-    position: Position = Position(0, 0)
+    position: Position | None = Position(0, 0)
     transform: Transform = Transform.NORMAL
     is_primary: bool = False
     properties: dict[str, Any] = field(default_factory=dict)
@@ -525,6 +528,9 @@ class LogicalMonitor:
 
     def calculate_size(self, layout_mode: LayoutMode):
         mode = next(monitor.current_mode for monitor in self.monitors)
+        if not mode:
+            raise ValueError(f"Mode {monitor.current_mode} is invalid.")
+
         size = transform_size(mode.resolution, self.transform)
         match layout_mode:
             case LayoutMode.LOGICAL:
@@ -533,11 +539,13 @@ class LogicalMonitor:
                 return size
 
     def calculate_right_edge(self, layout_mode: LayoutMode):
+        assert self.position
         x, _ = self.position
         width, _ = self.calculate_size(layout_mode)
         return x + width
 
     def calculate_bottom_edge(self, layout_mode: LayoutMode):
+        assert self.position
         _, y = self.position
         _, height = self.calculate_size(layout_mode)
         return y + height
@@ -774,6 +782,7 @@ def calculate_position(
         )
         position_types |= PositionType.RELATIVE_Y
     else:
+        assert logical_monitor.position
         x, y = logical_monitor.position
         if not y:
             y = 0
@@ -797,6 +806,7 @@ def align_horizontally(logical_monitors: list[LogicalMonitor]):
         return
 
     for logical_monitor in logical_monitors:
+        assert logical_monitor.position
         x, y = logical_monitor.position
         logical_monitor.position = Position(
             x - dx if x is not None else None, y
@@ -815,6 +825,7 @@ def align_vertically(logical_monitors: list[LogicalMonitor]):
         return
 
     for logical_monitor in logical_monitors:
+        assert logical_monitor.position
         x, y = logical_monitor.position
         logical_monitor.position = Position(
             x, y - dy if y is not None else None
@@ -900,6 +911,8 @@ def create_logical_monitor(
 
         monitors.append(monitor)
 
+    assert scale is not None
+
     return LogicalMonitor(
         monitors=monitors,
         scale=scale,
@@ -915,7 +928,7 @@ def args_to_dict(args: argparse.Namespace) -> dict[str, Any]:
     result["layout_mode"] = args.layout_mode
     result["logical_monitors"] = []
     for logical_monitor_args in args.logical_monitors:
-        new_logical_monitor = {}
+        new_logical_monitor: dict[str, Any] = {}
         for key, value in logical_monitor_args.items():
             if key == "monitors":
                 new_logical_monitor["monitors"] = []
@@ -1261,6 +1274,7 @@ class MonitorsState:
         print("Logical monitors:")
         index = 1
         for logical_monitor in self.logical_monitors:
+            assert logical_monitor.position
             is_last = logical_monitor == self.logical_monitors[-1]
             print_data(
                 level=0,
@@ -1380,6 +1394,7 @@ class Config:
     def generate_logical_monitor_tuples(self) -> list[tuple]:
         tuples: list[tuple] = []
         for logical_monitor in self.logical_monitors:
+            assert logical_monitor.position
             x, y = logical_monitor.position
             scale = logical_monitor.scale
             transform = logical_monitor.transform.value
@@ -1416,6 +1431,9 @@ class Config:
 
 class GroupAction(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
+        if not values:
+            return
+
         if len(values) == 1:
             (value,) = values
             namespace._current_group = {
