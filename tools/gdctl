@@ -67,7 +67,8 @@ class NamedEnum(Enum):
             return None
 
     @classmethod
-    def enum_names(cls) -> list[tuple[Self, str]]: ...
+    def enum_names(cls) -> list[tuple[Self, str]]:
+        return []
 
 
 class Transform(NamedEnum):
@@ -541,16 +542,19 @@ class LogicalMonitor:
     def calculate_right_edge(self, layout_mode: LayoutMode):
         assert self.position
         x, _ = self.position
+        assert x
         width, _ = self.calculate_size(layout_mode)
         return x + width
 
     def calculate_bottom_edge(self, layout_mode: LayoutMode):
         assert self.position
         _, y = self.position
+        assert y
         _, height = self.calculate_size(layout_mode)
         return y + height
 
     def to_profile_dict(self) -> dict[str, Any]:
+        assert self.position
         return {
             "x": self.position.x,
             "y": self.position.y,
@@ -627,6 +631,7 @@ def place_left_of(
 
     width, _ = logical_monitor.calculate_size(layout_mode)
     left_edge, _ = connector_logical_monitor.position
+    assert left_edge
     x = left_edge - width
 
     if set_y_position:
@@ -654,6 +659,7 @@ def place_below(
     if set_x_position:
         x, _ = connector_logical_monitor.position
     else:
+        assert logical_monitor.position
         x = logical_monitor.position.x
 
     logical_monitor.position = Position(x, y)
@@ -674,11 +680,13 @@ def place_above(
 
     _, height = logical_monitor.calculate_size(layout_mode)
     _, top_edge = connector_logical_monitor.position
+    assert top_edge
     y = top_edge - height
 
     if set_x_position:
         x, _ = connector_logical_monitor.position
     else:
+        assert logical_monitor.position
         x = logical_monitor.position.x
 
     logical_monitor.position = Position(x, y)
@@ -754,6 +762,7 @@ def calculate_position(
 
     if "y" in logical_monitor.args:
         y = int(logical_monitor.args["y"])
+        assert logical_monitor.position
         x = 0 if set_x_position else logical_monitor.position.x
         logical_monitor.position = Position(x, y)
         position_types |= PositionType.ABSOLUTE_Y
@@ -788,6 +797,7 @@ def calculate_position(
             y = 0
         logical_monitor.position = Position(x, y)
 
+    assert logical_monitor.position
     assert logical_monitor.position.x is not None
     assert logical_monitor.position.y is not None
 
@@ -798,7 +808,7 @@ def align_horizontally(logical_monitors: list[LogicalMonitor]):
     min_x = min(
         logical_monitor.position.x
         for logical_monitor in logical_monitors
-        if logical_monitor.position.x is not None
+        if logical_monitor.position is not None and logical_monitor.position.x is not None
     )
 
     dx = min_x
@@ -817,7 +827,7 @@ def align_vertically(logical_monitors: list[LogicalMonitor]):
     min_y = min(
         logical_monitor.position.y
         for logical_monitor in logical_monitors
-        if logical_monitor.position.y is not None
+        if logical_monitor.position is not None and logical_monitor.position.y is not None
     )
 
     dy = min_y
@@ -1059,6 +1069,7 @@ def print_config(config: "Config"):
             data=f"Monitors: ({len(logical_monitor.monitors)})",
         )
         for monitor in logical_monitor.monitors:
+            assert monitor.current_mode
             is_last = monitor == logical_monitor.monitors[-1]
             print_data(
                 level=3,
@@ -1371,6 +1382,7 @@ class Config:
     def generate_monitor_tuples(self, monitors: list[Monitor]):
         tuples = []
         for monitor in monitors:
+            assert monitor.current_mode
             options = {}
             if monitor.color_mode:
                 options["color-mode"] = GLib.Variant(
