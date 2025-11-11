@@ -540,21 +540,21 @@ class LogicalMonitor:
                 return size
 
     def calculate_right_edge(self, layout_mode: LayoutMode):
-        assert self.position
+        assert self.position is not None
         x, _ = self.position
-        assert x
+        assert x is not None
         width, _ = self.calculate_size(layout_mode)
         return x + width
 
     def calculate_bottom_edge(self, layout_mode: LayoutMode):
-        assert self.position
+        assert self.position is not None
         _, y = self.position
-        assert y
+        assert y is not None
         _, height = self.calculate_size(layout_mode)
         return y + height
 
     def to_profile_dict(self) -> dict[str, Any]:
-        assert self.position
+        assert self.position is not None
         return {
             "x": self.position.x,
             "y": self.position.y,
@@ -631,7 +631,7 @@ def place_left_of(
 
     width, _ = logical_monitor.calculate_size(layout_mode)
     left_edge, _ = connector_logical_monitor.position
-    assert left_edge
+    assert left_edge is not None
     x = left_edge - width
 
     if set_y_position:
@@ -659,7 +659,7 @@ def place_below(
     if set_x_position:
         x, _ = connector_logical_monitor.position
     else:
-        assert logical_monitor.position
+        assert logical_monitor.position is not None
         x = logical_monitor.position.x
 
     logical_monitor.position = Position(x, y)
@@ -680,13 +680,13 @@ def place_above(
 
     _, height = logical_monitor.calculate_size(layout_mode)
     _, top_edge = connector_logical_monitor.position
-    assert top_edge
+    assert top_edge is not None
     y = top_edge - height
 
     if set_x_position:
         x, _ = connector_logical_monitor.position
     else:
-        assert logical_monitor.position
+        assert logical_monitor.position is not None
         x = logical_monitor.position.x
 
     logical_monitor.position = Position(x, y)
@@ -762,7 +762,7 @@ def calculate_position(
 
     if "y" in logical_monitor.args:
         y = int(logical_monitor.args["y"])
-        assert logical_monitor.position
+        assert logical_monitor.position is not None
         x = 0 if set_x_position else logical_monitor.position.x
         logical_monitor.position = Position(x, y)
         position_types |= PositionType.ABSOLUTE_Y
@@ -791,13 +791,13 @@ def calculate_position(
         )
         position_types |= PositionType.RELATIVE_Y
     else:
-        assert logical_monitor.position
+        assert logical_monitor.position is not None
         x, y = logical_monitor.position
         if not y:
             y = 0
         logical_monitor.position = Position(x, y)
 
-    assert logical_monitor.position
+    assert logical_monitor.position is not None
     assert logical_monitor.position.x is not None
     assert logical_monitor.position.y is not None
 
@@ -817,7 +817,7 @@ def align_horizontally(logical_monitors: list[LogicalMonitor]):
         return
 
     for logical_monitor in logical_monitors:
-        assert logical_monitor.position
+        assert logical_monitor.position is not None
         x, y = logical_monitor.position
         logical_monitor.position = Position(
             x - dx if x is not None else None, y
@@ -837,7 +837,7 @@ def align_vertically(logical_monitors: list[LogicalMonitor]):
         return
 
     for logical_monitor in logical_monitors:
-        assert logical_monitor.position
+        assert logical_monitor.position is not None
         x, y = logical_monitor.position
         logical_monitor.position = Position(
             x, y - dy if y is not None else None
@@ -1071,7 +1071,7 @@ def print_config(config: "Config"):
             data=f"Monitors: ({len(logical_monitor.monitors)})",
         )
         for monitor in logical_monitor.monitors:
-            assert monitor.current_mode
+            assert monitor.current_mode is not None
             is_last = monitor == logical_monitor.monitors[-1]
             print_data(
                 level=3,
@@ -1287,7 +1287,7 @@ class MonitorsState:
         print("Logical monitors:")
         index = 1
         for logical_monitor in self.logical_monitors:
-            assert logical_monitor.position
+            assert logical_monitor.position is not None
             is_last = logical_monitor == self.logical_monitors[-1]
             print_data(
                 level=0,
@@ -1384,7 +1384,7 @@ class Config:
     def generate_monitor_tuples(self, monitors: list[Monitor]):
         tuples = []
         for monitor in monitors:
-            assert monitor.current_mode
+            assert monitor.current_mode is not None
             options = {}
             if monitor.color_mode:
                 options["color-mode"] = GLib.Variant(
@@ -1408,7 +1408,7 @@ class Config:
     def generate_logical_monitor_tuples(self) -> list[tuple]:
         tuples: list[tuple] = []
         for logical_monitor in self.logical_monitors:
-            assert logical_monitor.position
+            assert logical_monitor.position is not None
             x, y = logical_monitor.position
             scale = logical_monitor.scale
             transform = logical_monitor.transform.value
@@ -1445,10 +1445,7 @@ class Config:
 
 class GroupAction(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
-        if not values:
-            return
-
-        if len(values) == 1:
+        if values and len(values) == 1:
             (value,) = values
             namespace._current_group = {
                 "key": value,
