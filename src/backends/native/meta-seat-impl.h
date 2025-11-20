@@ -233,6 +233,8 @@ ClutterInputDevice * meta_seat_impl_get_keyboard (MetaSeatImpl *seat_impl);
 
 MetaKeymapNative * meta_seat_impl_get_keymap (MetaSeatImpl *seat_impl);
 
+void meta_seat_impl_initialize_kbd_a11y_in_impl (MetaSeatImpl *seat_impl);
+
 void meta_seat_impl_notify_kbd_a11y_flags_changed_in_impl (MetaSeatImpl          *seat_impl,
                                                            MetaKeyboardA11yFlags  new_flags,
                                                            MetaKeyboardA11yFlags  what_changed);
