@@ -39,6 +39,7 @@
 #include "backends/native/meta-barrier-native.h"
 #include "backends/native/meta-device-pool.h"
 #include "backends/native/meta-input-thread.h"
+#include "backends/native/meta-keyboard-a11y-private.h"
 #include "backends/native/meta-virtual-input-device-native.h"
 #include "clutter/clutter-mutter.h"
 #include "core/bell.h"
@@ -621,7 +622,6 @@ meta_seat_impl_notify_key_in_impl (MetaSeatImpl       *seat_impl,
     flags |= CLUTTER_EVENT_FLAG_A11Y_MODIFIER_FIRST_CLICK;
 
   event = meta_key_event_new_from_evdev (device,
-                                         seat_impl->core_keyboard,
                                          flags,
                                          seat_impl->xkb,
                                          seat_impl->button_state,
@@ -638,19 +638,16 @@ meta_seat_impl_notify_key_in_impl (MetaSeatImpl       *seat_impl,
   if (update_keys)
     {
       meta_keymap_native_update_in_impl (seat_impl->keymap,
-                                         seat_impl,
                                          seat_impl->xkb);
     }
 
-  if (!meta_input_device_native_process_kbd_a11y_event_in_impl (seat_impl->core_keyboard,
-                                                                event))
+  if (!meta_keyboard_a11y_process_event_in_impl (seat_impl->keyboard_a11y, event))
     queue_event (seat_impl, event);
   else
     clutter_event_free (event);
 
   if (update_keys && (changed_state & XKB_STATE_LEDS))
     {
-      MetaInputDeviceNative *keyboard_native;
       gboolean numlock_active;
 
       meta_seat_impl_sync_leds_in_impl (seat_impl);
@@ -662,8 +659,7 @@ meta_seat_impl_notify_key_in_impl (MetaSeatImpl       *seat_impl,
       meta_input_settings_maybe_save_numlock_state (seat_impl->input_settings,
                                                     numlock_active);
 
-      keyboard_native = META_INPUT_DEVICE_NATIVE (seat_impl->core_keyboard);
-      meta_input_device_native_a11y_maybe_notify_toggle_keys_in_impl (keyboard_native);
+      meta_keyboard_a11y_maybe_notify_toggle_keys_in_impl (seat_impl->keyboard_a11y);
     }
 
   if (update_keys && changed_state != 0)
@@ -1599,23 +1595,6 @@ meta_seat_impl_filter_relative_motion (MetaSeatImpl       *seat_impl,
 }
 
 static void
-notify_absolute_motion_in_impl (ClutterInputDevice *input_device,
-                                uint64_t            time_us,
-                                float               x,
-                                float               y,
-                                double             *axes)
-{
-  MetaSeatImpl *seat_impl;
-
-  seat_impl = seat_impl_from_device (input_device);
-  meta_seat_impl_notify_absolute_motion_in_impl (seat_impl,
-                                                 input_device,
-                                                 time_us,
-                                                 x, y,
-                                                 axes);
-}
-
-static void
 notify_relative_tool_motion_in_impl (ClutterInputDevice *input_device,
                                      uint64_t            time_us,
                                      float               dx,
@@ -1996,13 +1975,11 @@ meta_seat_impl_take_device (MetaSeatImpl       *seat_impl,
   if (type == CLUTTER_KEYBOARD_DEVICE)
     {
       MetaKbdA11ySettings kbd_a11y_settings;
-      MetaInputDeviceNative *keyboard_native;
 
-      keyboard_native = META_INPUT_DEVICE_NATIVE (seat_impl->core_keyboard);
       meta_input_settings_get_kbd_a11y_settings (seat_impl->input_settings,
                                                  &kbd_a11y_settings);
-      meta_input_device_native_apply_kbd_a11y_settings_in_impl (keyboard_native,
-                                                                &kbd_a11y_settings);
+      meta_keyboard_a11y_apply_settings_in_impl (seat_impl->keyboard_a11y,
+                                                 &kbd_a11y_settings);
     }
 }
 
@@ -2361,10 +2338,11 @@ process_tablet_axis (MetaSeatImpl          *seat_impl,
                                                         (uint32_t) stage_width);
       y = libinput_event_tablet_tool_get_y_transformed (tablet_event,
                                                         (uint32_t) stage_height);
-      notify_absolute_motion_in_impl (device, time,
-                                      (float) x,
-                                      (float) y,
-                                      axes);
+      meta_seat_impl_notify_absolute_motion_in_impl (seat_impl,
+                                                     device, time,
+                                                     (float) x,
+                                                     (float) y,
+                                                     axes);
     }
 }
 
@@ -2990,10 +2968,7 @@ kbd_a11y_changed_cb (MetaInputSettings   *input_settings,
                      MetaKbdA11ySettings *a11y_settings,
                      MetaSeatImpl        *seat_impl)
 {
-  MetaInputDeviceNative *keyboard;
-
-  keyboard = META_INPUT_DEVICE_NATIVE (seat_impl->core_keyboard);
-  meta_input_device_native_apply_kbd_a11y_settings_in_impl (keyboard, a11y_settings);
+  meta_keyboard_a11y_apply_settings_in_impl (seat_impl->keyboard_a11y, a11y_settings);
 }
 
 static void
@@ -3036,7 +3011,6 @@ meta_seat_impl_set_keyboard_numlock_in_impl (MetaSeatImpl *seat_impl,
 
   meta_seat_impl_sync_leds_in_impl (seat_impl);
   meta_keymap_native_update_in_impl (seat_impl->keymap,
-                                     seat_impl,
                                      seat_impl->xkb);
 }
 
@@ -3124,24 +3098,6 @@ init_libinput_source (MetaSeatImpl *seat_impl)
 }
 
 static void
-init_core_devices (MetaSeatImpl *seat_impl)
-{
-  ClutterInputDevice *device;
-
-  device =
-    meta_input_device_native_new_virtual_in_impl (seat_impl,
-                                                  CLUTTER_POINTER_DEVICE,
-                                                  CLUTTER_INPUT_MODE_LOGICAL);
-  seat_impl->core_pointer = device;
-
-  device =
-    meta_input_device_native_new_virtual_in_impl (seat_impl,
-                                                  CLUTTER_KEYBOARD_DEVICE,
-                                                  CLUTTER_INPUT_MODE_LOGICAL);
-  seat_impl->core_keyboard = device;
-}
-
-static void
 update_keyboard_leds (MetaSeatImpl *seat_impl)
 {
   MetaSeatImplPrivate *priv =
@@ -3188,8 +3144,6 @@ input_thread (MetaSeatImpl *seat_impl)
                                  "Mutter Input Thread");
 #endif
 
-  init_core_devices (seat_impl);
-
   priv->device_files =
     g_hash_table_new_full (NULL, NULL,
                            NULL,
@@ -3202,7 +3156,9 @@ input_thread (MetaSeatImpl *seat_impl)
   g_signal_connect_object (seat_impl->input_settings, "kbd-a11y-changed",
                            G_CALLBACK (kbd_a11y_changed_cb), seat_impl, 0);
 
-  seat_impl->keymap = g_object_new (META_TYPE_KEYMAP_NATIVE, NULL);
+  seat_impl->keyboard_a11y = meta_keyboard_a11y_new (seat_impl);
+
+  seat_impl->keymap = meta_keymap_native_new (seat_impl);
 
   xkb_keymap = meta_keymap_native_get_keyboard_map_in_impl (seat_impl->keymap);
 
@@ -3226,6 +3182,10 @@ input_thread (MetaSeatImpl *seat_impl)
           return NULL;
         }
     }
+
+  seat_impl->virtual_source_pointer =
+    meta_input_device_native_new_virtual_in_impl (seat_impl,
+                                                  CLUTTER_POINTER_DEVICE);
 
   seat_impl->has_touchscreen = has_touchscreen (seat_impl);
   seat_impl->has_tablet_switch = has_tablet_switch (seat_impl);
@@ -3339,6 +3299,7 @@ destroy_in_impl (GTask *task)
   g_clear_pointer (&seat_impl->tools, g_hash_table_unref);
   g_clear_pointer (&priv->touch_states, g_hash_table_destroy);
   g_clear_pointer (&seat_impl->libinput_source, g_source_destroy);
+  g_clear_object (&seat_impl->keyboard_a11y);
 
   numlock_active =
     xkb_state_mod_name_is_active (seat_impl->xkb, XKB_MOD_NAME_NUM,
@@ -3355,6 +3316,8 @@ destroy_in_impl (GTask *task)
 
   g_clear_pointer (&priv->a11y.grabbed_modifiers, g_hash_table_destroy);
   g_clear_pointer (&priv->a11y.pressed_modifiers, g_hash_table_destroy);
+
+  g_clear_object (&seat_impl->virtual_source_pointer);
 
   g_main_loop_quit (seat_impl->input_loop);
   g_task_return_boolean (task, TRUE);
@@ -3398,18 +3361,6 @@ meta_seat_impl_finalize (GObject *object)
   G_OBJECT_CLASS (meta_seat_impl_parent_class)->finalize (object);
 }
 
-ClutterInputDevice *
-meta_seat_impl_get_pointer (MetaSeatImpl *seat_impl)
-{
-  return seat_impl->core_pointer;
-}
-
-ClutterInputDevice *
-meta_seat_impl_get_keyboard (MetaSeatImpl *seat_impl)
-{
-  return seat_impl->core_keyboard;
-}
-
 MetaKeymapNative *
 meta_seat_impl_get_keymap (MetaSeatImpl *seat_impl)
 {
@@ -3420,11 +3371,14 @@ static gboolean
 warp_pointer_in_impl (GTask *task)
 {
   MetaSeatImpl *seat_impl = g_task_get_source_object (task);
+  ClutterInputDevice *virtual_device;
   graphene_point_t *point;
 
   point = g_task_get_task_data (task);
-  notify_absolute_motion_in_impl (seat_impl->core_pointer, 0,
-                                  point->x, point->y, NULL);
+  virtual_device = meta_seat_impl_get_virtual_source_pointer (seat_impl);
+  meta_seat_impl_notify_absolute_motion_in_impl (seat_impl,
+                                                 virtual_device, 0,
+                                                 point->x, point->y, NULL);
   g_task_return_boolean (task, TRUE);
 
   return G_SOURCE_REMOVE;
@@ -3509,7 +3463,6 @@ meta_seat_impl_query_state (MetaSeatImpl         *seat_impl,
                             graphene_point_t     *coords,
                             ClutterModifierType  *modifiers)
 {
-  MetaInputDeviceNative *device_native = META_INPUT_DEVICE_NATIVE (device);
   gboolean retval = FALSE;
   ClutterModifierType mods = 0;
 
@@ -3547,7 +3500,7 @@ meta_seat_impl_query_state (MetaSeatImpl         *seat_impl,
 
       if (device &&
           clutter_input_device_get_device_type (device) == CLUTTER_TABLET_DEVICE)
-        mods = device_native->button_state;
+        mods = META_INPUT_DEVICE_NATIVE (device)->button_state;
       else
         mods = seat_impl->button_state;
 
@@ -3685,7 +3638,6 @@ meta_seat_impl_update_xkb_state_in_impl (MetaSeatImpl *seat_impl)
 
   meta_seat_impl_sync_leds_in_impl (seat_impl);
   meta_keymap_native_update_in_impl (seat_impl->keymap,
-                                     seat_impl,
                                      seat_impl->xkb);
 
   g_rw_lock_writer_unlock (&seat_impl->state_lock);
@@ -3892,7 +3844,6 @@ set_keyboard_layout_index (GTask *task)
 
   meta_seat_impl_sync_leds_in_impl (seat_impl);
   meta_keymap_native_update_in_impl (seat_impl->keymap,
-                                     seat_impl,
                                      seat_impl->xkb);
 
   g_rw_lock_writer_unlock (&seat_impl->state_lock);
@@ -4006,9 +3957,10 @@ ensure_pointer_onscreen (MetaSeatImpl *seat_impl)
   int nearest_monitor_x, nearest_monitor_y, min_distance = G_MAXINT;
   MtkRectangle monitor_rect;
   graphene_point_t coords;
+  ClutterInputDevice *virtual_device;
 
   if (!meta_seat_impl_query_state (seat_impl,
-                                   seat_impl->core_pointer, NULL,
+                                   NULL, NULL,
                                    &coords, NULL))
     return;
 
@@ -4048,8 +4000,10 @@ ensure_pointer_onscreen (MetaSeatImpl *seat_impl)
   coords.y = CLAMP (coords.y, monitor_rect.y,
                     monitor_rect.y + monitor_rect.height - 1);
 
-  notify_absolute_motion_in_impl (seat_impl->core_pointer, 0,
-                                  coords.x, coords.y, NULL);
+  virtual_device = meta_seat_impl_get_virtual_source_pointer (seat_impl);
+  meta_seat_impl_notify_absolute_motion_in_impl (seat_impl,
+                                                 virtual_device, 0,
+                                                 coords.x, coords.y, NULL);
 }
 
 typedef struct
@@ -4284,4 +4238,10 @@ meta_seat_impl_remove_virtual_input_device (MetaSeatImpl       *seat_impl,
                                                   CLUTTER_CURRENT_TIME,
                                                   device);
   queue_event (seat_impl, device_event);
+}
+
+ClutterInputDevice *
+meta_seat_impl_get_virtual_source_pointer (MetaSeatImpl *seat_impl)
+{
+  return seat_impl->virtual_source_pointer;
 }
