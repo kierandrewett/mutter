@@ -1112,8 +1112,8 @@ handle_orientation_change (MetaOrientationManager *orientation_manager,
  * NOT in tablet-mode (because it is docked).
  */
 static gboolean
-handle_initial_orientation_change (MetaOrientationManager *orientation_manager,
-                                   MetaMonitorManager     *manager)
+should_handle_initial_orientation_change (MetaOrientationManager *orientation_manager,
+                                          MetaMonitorManager     *manager)
 {
   ClutterBackend *clutter_backend;
   ClutterSeat *seat;
@@ -1140,12 +1140,11 @@ handle_initial_orientation_change (MetaOrientationManager *orientation_manager,
 
   mode = meta_monitor_get_preferred_mode (monitor);
   meta_monitor_mode_get_resolution (mode, &width, &height);
-  if (width > height)
-    return FALSE;
-
-  handle_orientation_change (orientation_manager, manager);
-  return TRUE;
+  return width <= height;
 }
+
+static void
+update_panel_orientation_managed (MetaMonitorManager *manager);
 
 static void
 orientation_changed (MetaMonitorManager *manager)
@@ -1155,22 +1154,24 @@ orientation_changed (MetaMonitorManager *manager)
   MetaOrientationManager *orientation_manager =
     meta_backend_get_orientation_manager (manager->backend);
 
+  gboolean handle_change = FALSE;
+
   if (!priv->initial_orient_change_done)
     {
       priv->initial_orient_change_done = TRUE;
-      if (handle_initial_orientation_change (orientation_manager, manager))
-        {
-          meta_orientation_manager_inhibit_tracking (orientation_manager);
-          return;
-        }
-
-      meta_orientation_manager_inhibit_tracking (orientation_manager);
+      handle_change = should_handle_initial_orientation_change (orientation_manager, manager);
+      /*
+       * We started with orientation tracking uninhibited. Now we got
+       * the first signal, we should see if we need to inhibit it.
+       * For instance if we logged in tablet mode we need to continue
+       * handling orientation, but not if we logged in non-tablet
+       * mode.
+       */
+      update_panel_orientation_managed (manager);
     }
 
-  if (!manager->panel_orientation_managed)
-    return;
-
-  handle_orientation_change (orientation_manager, manager);
+  if (handle_change || manager->panel_orientation_managed)
+    handle_orientation_change (orientation_manager, manager);
 }
 
 static void
@@ -1579,7 +1580,10 @@ meta_monitor_manager_constructed (GObject *object)
                            G_CALLBACK (update_panel_orientation_managed), manager,
                            G_CONNECT_SWAPPED);
 
-  manager->panel_orientation_managed = FALSE;
+  /*
+   * We start with orientation tracking uninhibited.
+   */
+  manager->panel_orientation_managed = TRUE;
 
   g_signal_connect_object (backend,
                            "lid-is-closed-changed",
