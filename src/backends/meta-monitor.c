@@ -1630,7 +1630,7 @@ generate_untiled_monitor_modes (MetaMonitorTiled *monitor_tiled)
       if (!mode)
         continue;
 
-      if (!meta_monitor_add_mode (monitor, mode, FALSE))
+      if (!meta_monitor_add_mode (monitor, mode, TRUE))
         continue;
 
       if (is_monitor_mode_assigned (monitor, mode))
