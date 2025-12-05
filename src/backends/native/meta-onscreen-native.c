@@ -77,6 +77,8 @@ typedef struct _MetaOnscreenNativeSecondaryGpuState
 
   struct {
     struct gbm_surface *surface;
+    MetaDrmBufferGbm *current_shared_fb;
+    MetaDrmBufferGbm *shared_fbs[2];
   } gbm;
 
   struct {
@@ -854,6 +856,15 @@ secondary_gpu_release_dumb (MetaOnscreenNativeSecondaryGpuState *secondary_gpu_s
 }
 
 static void
+secondary_gpu_release_shared_fbs (MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state)
+{
+  unsigned i;
+
+  for (i = 0; i < G_N_ELEMENTS (secondary_gpu_state->gbm.shared_fbs); i++)
+    g_clear_object (&secondary_gpu_state->gbm.shared_fbs[i]);
+}
+
+static void
 secondary_gpu_state_free (MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state)
 {
   MetaGpu *gpu = META_GPU (secondary_gpu_state->gpu_kms);
@@ -878,6 +889,7 @@ secondary_gpu_state_free (MetaOnscreenNativeSecondaryGpuState *secondary_gpu_sta
   g_clear_pointer (&secondary_gpu_state->gbm.surface, gbm_surface_destroy);
 
   secondary_gpu_release_dumb (secondary_gpu_state);
+  secondary_gpu_release_shared_fbs (secondary_gpu_state);
 
   g_free (secondary_gpu_state);
 }
@@ -1062,6 +1074,88 @@ done:
   _cogl_winsys_egl_ensure_current (cogl_display);
 
   return buffer_gbm ? META_DRM_BUFFER (buffer_gbm) : NULL;
+}
+
+static MetaDrmBufferGbm *
+secondary_gpu_get_next_shared_fb (MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state)
+{
+  MetaDrmBufferGbm *current_shared_fb;
+
+  current_shared_fb = secondary_gpu_state->gbm.current_shared_fb;
+  if (current_shared_fb == secondary_gpu_state->gbm.shared_fbs[0])
+    return secondary_gpu_state->gbm.shared_fbs[1];
+  else
+    return secondary_gpu_state->gbm.shared_fbs[0];
+}
+
+static MetaDrmBuffer *
+copy_primary_gpu_to_shared_buffer (CoglOnscreen                        *onscreen,
+                                   MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state)
+{
+  CoglFramebuffer *src_fb = COGL_FRAMEBUFFER (onscreen);
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
+  MetaRendererNative *renderer_native = onscreen_native->renderer_native;
+  MetaDrmBufferGbm *shared_fb;
+  struct gbm_bo *shared_bo;
+  int width, height;
+  uint32_t stride;
+  uint32_t offset;
+  uint32_t drm_format;
+  const MetaFormatInfo *format_info;
+  int shared_fb_fd;
+  uint64_t modifier;
+  CoglFramebuffer *shared_fb_blit_src;
+  g_autoptr (GError) error = NULL;
+
+  shared_fb = secondary_gpu_get_next_shared_fb (secondary_gpu_state);
+  shared_bo = meta_drm_buffer_gbm_get_bo (shared_fb);
+  width = gbm_bo_get_width (shared_bo);
+  height = gbm_bo_get_height (shared_bo);
+  stride = gbm_bo_get_stride (shared_bo);
+  offset = gbm_bo_get_offset (shared_bo, 0);
+  drm_format = gbm_bo_get_format (shared_bo);
+
+  g_assert (cogl_framebuffer_get_width (src_fb) == width);
+  g_assert (cogl_framebuffer_get_height (src_fb) == height);
+
+  format_info = meta_format_info_from_drm_format (drm_format);
+  g_assert (format_info);
+
+  shared_fb_fd = gbm_bo_get_fd (shared_bo);
+  if (shared_fb_fd == -1)
+    return NULL;
+
+  modifier = DRM_FORMAT_MOD_LINEAR;
+  shared_fb_blit_src =
+    meta_renderer_native_create_dma_buf_framebuffer (renderer_native,
+                                                     width,
+                                                     height,
+                                                     drm_format,
+                                                     1,
+                                                     &shared_fb_fd,
+                                                     &stride,
+                                                     &offset,
+                                                     &modifier,
+                                                     &error);
+  if (error)
+    return NULL;
+
+  if (!cogl_framebuffer_blit (src_fb, shared_fb_blit_src,
+                              0, 0, 0, 0,
+                              width, height,
+                              &error))
+    {
+      g_object_unref (shared_fb_blit_src);
+      return NULL;
+    }
+
+  g_object_set_qdata_full (G_OBJECT (shared_fb),
+                           blit_source_quark,
+                           g_steal_pointer (&shared_fb_blit_src),
+                           g_object_unref);
+  secondary_gpu_state->gbm.current_shared_fb = g_object_ref (shared_fb);
+
+  return META_DRM_BUFFER (shared_fb);
 }
 
 static MetaDrmBufferDumb *
@@ -1283,7 +1377,8 @@ update_secondary_gpu_state_pre_swap_buffers (CoglOnscreen    *onscreen,
       switch (renderer_gpu_data->secondary.copy_mode)
         {
         case META_SHARED_FRAMEBUFFER_COPY_MODE_SECONDARY_GPU:
-          /* Done after eglSwapBuffers. */
+          copy = copy_primary_gpu_to_shared_buffer (onscreen,
+                                                    secondary_gpu_state);
           break;
         case META_SHARED_FRAMEBUFFER_COPY_MODE_ZERO:
           /* Done after eglSwapBuffers. */
@@ -1374,10 +1469,11 @@ acquire_front_buffer (CoglOnscreen   *onscreen,
         }
       return g_object_ref (secondary_gpu_fb);
     case META_SHARED_FRAMEBUFFER_COPY_MODE_SECONDARY_GPU:
+      /* secondary_gpu_fb is the shared buffer */
       return copy_shared_framebuffer_gpu (onscreen,
                                           secondary_gpu_state,
                                           renderer_gpu_data,
-                                          primary_gpu_fb,
+                                          secondary_gpu_fb,
                                           error);
     }
 
@@ -2214,12 +2310,26 @@ static gboolean
 should_surface_be_sharable (CoglOnscreen *onscreen)
 {
   MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
+  MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state;
+  MetaRendererNativeGpuData *renderer_gpu_data;
+  MetaSharedFramebufferCopyMode copy_mode;
 
   if (META_GPU_KMS (meta_crtc_get_gpu (onscreen_native->crtc)) ==
       onscreen_native->render_gpu)
-    return FALSE;
+    {
+      return FALSE;
+    }
   else
-    return TRUE;
+    {
+      secondary_gpu_state = onscreen_native->secondary_gpu_state;
+      renderer_gpu_data = secondary_gpu_state->renderer_gpu_data;
+      copy_mode = renderer_gpu_data->secondary.copy_mode;
+
+      if (copy_mode == META_SHARED_FRAMEBUFFER_COPY_MODE_SECONDARY_GPU)
+        return FALSE;
+      else
+        return TRUE;
+    }
 }
 
 static uint32_t
@@ -2261,18 +2371,16 @@ get_supported_kms_modifiers (MetaCrtcKms *crtc_kms,
 
 static GArray *
 get_supported_egl_modifiers (CoglOnscreen *onscreen,
-                             MetaCrtcKms  *crtc_kms,
+                             MetaGpu      *gpu,
                              uint32_t      format)
 {
   MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
   MetaRendererNative *renderer_native = onscreen_native->renderer_native;
-  MetaGpu *gpu;
   MetaRendererNativeGpuData *renderer_gpu_data;
   MetaRenderDevice *render_device;
   GArray *modifiers;
   g_autoptr (GError) error = NULL;
 
-  gpu = meta_crtc_get_gpu (META_CRTC (crtc_kms));
   renderer_gpu_data = meta_renderer_native_get_gpu_data (renderer_native,
                                                          META_GPU_KMS (gpu));
   render_device = renderer_gpu_data->render_device;
@@ -2295,14 +2403,30 @@ get_supported_modifiers (CoglOnscreen *onscreen,
 {
   MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
   MetaCrtcKms *crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+  MetaGpu *primary_gpu = META_GPU (onscreen_native->render_gpu);
   MetaGpu *gpu;
+  MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state;
+  MetaRendererNativeGpuData *renderer_gpu_data;
+  MetaSharedFramebufferCopyMode copy_mode;
+
   g_autoptr (GArray) modifiers = NULL;
 
   gpu = meta_crtc_get_gpu (META_CRTC (crtc_kms));
-  if (gpu == META_GPU (onscreen_native->render_gpu))
-    modifiers = get_supported_kms_modifiers (crtc_kms, format);
+  if (gpu == primary_gpu)
+    {
+      modifiers = get_supported_kms_modifiers (crtc_kms, format);
+    }
   else
-    modifiers = get_supported_egl_modifiers (onscreen, crtc_kms, format);
+    {
+      secondary_gpu_state = onscreen_native->secondary_gpu_state;
+      renderer_gpu_data = secondary_gpu_state->renderer_gpu_data;
+      copy_mode = renderer_gpu_data->secondary.copy_mode;
+
+      if (copy_mode == META_SHARED_FRAMEBUFFER_COPY_MODE_SECONDARY_GPU)
+        modifiers = get_supported_egl_modifiers (onscreen, primary_gpu, format);
+      else
+        modifiers = get_supported_egl_modifiers (onscreen, gpu, format);
+    }
 
   return g_steal_pointer (&modifiers);
 }
@@ -2702,6 +2826,10 @@ init_secondary_gpu_state_gpu_copy_mode (MetaRendererNative         *renderer_nat
   MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state;
   MetaGpuKms *gpu_kms;
   uint32_t format;
+  MetaGpuKms *primary_gpu;
+  MetaRendererNativeGpuData *primary_gpu_data;
+  uint64_t shared_fb_mod = DRM_FORMAT_MOD_LINEAR;
+  int i;
 
   render_device = renderer_gpu_data->render_device;
   egl_display = meta_render_device_get_egl_display (render_device);
@@ -2747,6 +2875,10 @@ init_secondary_gpu_state_gpu_copy_mode (MetaRendererNative         *renderer_nat
       return FALSE;
     }
 
+  primary_gpu = meta_renderer_native_get_primary_gpu (renderer_native);
+  primary_gpu_data =
+    meta_renderer_native_get_gpu_data (renderer_native, primary_gpu);
+
   secondary_gpu_state = g_new0 (MetaOnscreenNativeSecondaryGpuState, 1);
 
   gpu_kms = META_GPU_KMS (meta_crtc_get_gpu (onscreen_native->crtc));
@@ -2754,6 +2886,35 @@ init_secondary_gpu_state_gpu_copy_mode (MetaRendererNative         *renderer_nat
   secondary_gpu_state->renderer_gpu_data = renderer_gpu_data;
   secondary_gpu_state->gbm.surface = gbm_surface;
   secondary_gpu_state->egl_surface = egl_surface;
+
+  for (i = 0; i < G_N_ELEMENTS (secondary_gpu_state->gbm.shared_fbs); i++)
+    {
+      MetaDrmBuffer *shared_fb;
+      gboolean shared_fb_use_mods;
+      MetaDrmBufferFlags shared_fb_flags = META_DRM_BUFFER_FLAG_NONE;
+
+      shared_fb_use_mods = meta_renderer_native_use_modifiers (renderer_native);
+
+      if (!shared_fb_use_mods)
+        shared_fb_flags |= META_DRM_BUFFER_FLAG_USE_LINEAR;
+
+      shared_fb =
+        meta_render_device_allocate_dma_buf (primary_gpu_data->render_device,
+                                             width,
+                                             height,
+                                             format,
+                                             &shared_fb_mod,
+                                             shared_fb_use_mods ? 1 : 0,
+                                             shared_fb_flags,
+                                             error);
+      if (!shared_fb)
+        {
+          secondary_gpu_state_free (secondary_gpu_state);
+          return FALSE;
+        }
+
+      secondary_gpu_state->gbm.shared_fbs[i] = META_DRM_BUFFER_GBM (shared_fb);
+    }
 
   onscreen_native->secondary_gpu_state = secondary_gpu_state;
 

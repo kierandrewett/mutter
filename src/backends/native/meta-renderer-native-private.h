@@ -35,7 +35,10 @@ typedef enum _MetaSharedFramebufferCopyMode
 {
   /* Zero-copy: primary GPU exports, secondary GPU imports as KMS FB */
   META_SHARED_FRAMEBUFFER_COPY_MODE_ZERO,
-  /* the secondary GPU will make the copy */
+  /*
+   * The primary GPU copies its buffer to a shared buffer and the secondary GPU
+   * makes the copy from the shared buffer to its own memory.
+   */
   META_SHARED_FRAMEBUFFER_COPY_MODE_SECONDARY_GPU,
   /*
    * The copy is made in the primary GPU rendering context, either
