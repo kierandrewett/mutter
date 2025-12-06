@@ -135,6 +135,11 @@ typedef struct _MetaKmsCrtcUpdate
     gboolean has_update;
     gboolean is_enabled;
   } vrr;
+
+  struct {
+    gboolean has_update;
+    uint16_t strength;
+  } adaptive_sharpness;
 } MetaKmsCrtcUpdate;
 
 typedef struct _MetaKmsPageFlipListener

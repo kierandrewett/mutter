@@ -323,6 +323,13 @@ meta_kms_crtc_read_state (MetaKmsCrtc             *crtc,
         }
     }
 
+  prop = &crtc->prop_table.props[META_KMS_CRTC_PROP_SHARPNESS_FILTER];
+  if (prop->prop_id)
+    {
+      crtc_state.adaptive_sharpness.supported = TRUE;
+      crtc_state.adaptive_sharpness.value = prop->value;
+    }
+
   g_clear_pointer (&crtc->current_state.gamma.value,
                    meta_gamma_lut_free);
   crtc->current_state = crtc_state;
@@ -439,6 +446,10 @@ meta_kms_crtc_predict_state_in_impl (MetaKmsCrtc   *crtc,
       if (crtc_update->vrr.has_update)
         crtc->current_state.vrr.enabled = !!crtc_update->vrr.is_enabled;
 
+      if (crtc_update->adaptive_sharpness.has_update)
+        crtc->current_state.adaptive_sharpness.value =
+          crtc_update->adaptive_sharpness.strength;
+
       break;
     }
 
@@ -495,6 +506,11 @@ init_properties (MetaKmsCrtc       *crtc,
       [META_KMS_CRTC_PROP_VRR_ENABLED] =
         {
           .name = "VRR_ENABLED",
+          .type = DRM_MODE_PROP_RANGE,
+        },
+      [META_KMS_CRTC_PROP_SHARPNESS_FILTER] =
+        {
+          .name = "SHARPNESS_STRENGTH",
           .type = DRM_MODE_PROP_RANGE,
         },
     }
