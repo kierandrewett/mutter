@@ -1072,7 +1072,6 @@ wayland_protocols = [
   ['presentation-time', 'stable', ],
   ['primary-selection', 'unstable', 1, ],
   ['relative-pointer', 'unstable', 1, ],
-  ['session-management-v1', 'private', ],
   ['single-pixel-buffer', 'staging', 1, ],
   ['tablet', 'stable', 2, ],
   ['text-input', 'unstable', 3, ],
@@ -1099,6 +1098,16 @@ if have_wayland_eglstream
     ['wayland-eglstream-controller', 'eglstreams', ],
   ]
   wayland_eglstream_protocols_dir = wayland_eglstream_protocols_dep.get_variable('pkgdatadir')
+endif
+
+if wayland_protocols_dep.version().version_compare('>=1.48')
+  wayland_protocols += [
+    ['xdg-session-management', 'staging', 1, ],
+  ]
+else
+  wayland_protocols += [
+    ['xdg-session-management-v1', 'private', 1, ],
+  ]
 endif
 
 protocol_xmls = files()
