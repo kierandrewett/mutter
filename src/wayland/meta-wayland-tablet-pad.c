@@ -270,6 +270,21 @@ meta_wayland_tablet_pad_notify (MetaWaylandTabletPad  *pad,
   if (node_path)
     zwp_tablet_pad_v2_send_path (resource, node_path);
 
+  if (wl_resource_get_version (resource) >= ZWP_TABLET_PAD_V2_BUSTYPE_SINCE_VERSION)
+    {
+      guint pad_bustype, pad_vid, pad_pid;
+
+      pad_bustype = clutter_input_device_get_bus_type (pad->device);
+      pad_vid = clutter_input_device_get_vendor_id (pad->device);
+      pad_pid = clutter_input_device_get_product_id (pad->device);
+
+      if (pad_bustype != 0 && pad_vid != 0 && pad_pid != 0)
+        {
+          zwp_tablet_pad_v2_send_bustype (resource, pad_bustype);
+          zwp_tablet_pad_v2_send_id (resource, pad_vid, pad_pid);
+        }
+    }
+
   zwp_tablet_pad_v2_send_buttons (resource, pad->n_buttons);
 
   for (l = pad->groups; l; l = l->next)
@@ -451,9 +466,18 @@ meta_wayland_tablet_pad_broadcast_enter (MetaWaylandTabletPad *pad,
 
   wl_resource_for_each (resource, &pad->focus_resource_list)
     {
-      zwp_tablet_pad_v2_send_enter (resource, serial,
-                                    tablet_resource,
-                                    surface->resource);
+      if (wl_resource_get_version (resource) < ZWP_TABLET_PAD_V2_ENTER_UNPAIRED_SINCE_VERSION ||
+          (meta_wayland_tablet_seat_lookup_paired_tablet (pad->tablet_seat, pad)))
+        {
+          zwp_tablet_pad_v2_send_enter (resource, serial,
+                                        tablet_resource,
+                                        surface->resource);
+        }
+      else
+        {
+          zwp_tablet_pad_v2_send_enter_unpaired (resource, serial,
+                                                 surface->resource);
+        }
     }
 }
 
