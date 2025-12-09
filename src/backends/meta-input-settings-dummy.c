@@ -91,6 +91,13 @@ meta_input_settings_dummy_set_disable_while_typing (MetaInputSettings  *settings
 }
 
 static void
+meta_input_settings_dummy_set_disable_while_typing_timeout (MetaInputSettings  *settings,
+                                                            ClutterInputDevice *device,
+                                                            uint32_t            timeout)
+{
+}
+
+static void
 meta_input_settings_dummy_set_invert_scroll (MetaInputSettings  *settings,
                                              ClutterInputDevice *device,
                                              gboolean            inverted)
@@ -274,6 +281,8 @@ meta_input_settings_dummy_class_init (MetaInputSettingsDummyClass *klass)
     meta_input_settings_dummy_set_tap_and_drag_lock_enabled;
   input_settings_class->set_disable_while_typing =
     meta_input_settings_dummy_set_disable_while_typing;
+  input_settings_class->set_disable_while_typing_timeout =
+    meta_input_settings_dummy_set_disable_while_typing_timeout;
   input_settings_class->set_invert_scroll =
     meta_input_settings_dummy_set_invert_scroll;
   input_settings_class->set_edge_scroll =
