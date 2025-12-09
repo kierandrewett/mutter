@@ -76,7 +76,7 @@ bind_tablet_manager (struct wl_client *client,
   struct wl_resource *resource;
 
   resource = wl_resource_create (client, &zwp_tablet_manager_v2_interface,
-                                 MIN (version, 2), id);
+                                 MIN (version, 3), id);
   wl_resource_set_implementation (resource, &tablet_manager_interface,
                                   tablet_manager, unbind_resource);
   wl_resource_set_user_data (resource, tablet_manager);
