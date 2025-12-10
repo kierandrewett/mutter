@@ -899,6 +899,32 @@ toplevel_activation (void)
 }
 
 static void
+toplevel_destroy_surface (void)
+{
+  MetaWaylandTestClient *wayland_test_client;
+
+  wayland_test_client =
+    meta_wayland_test_client_new (test_context, "xdg-toplevel-destroy-surface");
+  g_test_expect_message ("libmutter", G_LOG_LEVEL_WARNING,
+                         "WL: error in client communication*");
+  meta_wayland_test_client_finish (wayland_test_client);
+  g_test_assert_expected_messages ();
+}
+
+static void
+toplevel_destroy_xdg_surface (void)
+{
+  MetaWaylandTestClient *wayland_test_client;
+
+  wayland_test_client =
+    meta_wayland_test_client_new (test_context, "xdg-toplevel-destroy-xdg-surface");
+  g_test_expect_message ("libmutter", G_LOG_LEVEL_WARNING,
+                         "WL: error in client communication*");
+  meta_wayland_test_client_finish (wayland_test_client);
+  g_test_assert_expected_messages ();
+}
+
+static void
 toplevel_reuse_surface (void)
 {
   MetaWaylandTestClient *wayland_test_client;
@@ -2211,6 +2237,10 @@ init_tests (void)
   g_test_add_func ("/wayland/toplevel/bounds/monitors",
                    toplevel_bounds_monitors);
 #endif
+  g_test_add_func ("/wayland/toplevel/destroy-surface",
+                   toplevel_destroy_surface);
+  g_test_add_func ("/wayland/toplevel/destroy-xdg-surface",
+                   toplevel_destroy_xdg_surface);
   g_test_add_func ("/wayland/toplevel/reuse-surface",
                    toplevel_reuse_surface);
   g_test_add_func ("/wayland/xdg-foreign/set-parent-of",

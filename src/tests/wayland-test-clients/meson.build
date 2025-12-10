@@ -112,6 +112,12 @@ wayland_test_clients = [
     'name': 'xdg-toplevel-bounds',
   },
   {
+    'name': 'xdg-toplevel-destroy-surface',
+  },
+  {
+    'name': 'xdg-toplevel-destroy-xdg-surface',
+  },
+  {
     'name': 'xdg-toplevel-suspended',
     'extra_deps': [
       libmutter_mtk_dep,
