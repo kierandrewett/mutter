@@ -1691,13 +1691,19 @@ process_pointer_event (MetaWindowDrag     *window_drag,
   MetaWindow *window;
   gfloat x, y;
   int button;
+  gboolean pointer_emulating;
 
   window = window_drag->effective_grab_window;
   if (!window)
     return;
   if (window_drag->leading_device != device)
     return;
-  if (window_drag->leading_touch_sequence != sequence)
+
+  pointer_emulating =
+    clutter_event_is_pointer_emulated (event) &&
+    meta_display_is_pointer_emulating_sequence (window->display, window_drag->leading_touch_sequence);
+
+  if (window_drag->leading_touch_sequence != sequence && !pointer_emulating)
     return;
 
   switch (clutter_event_type (event))
@@ -1714,7 +1720,7 @@ process_pointer_event (MetaWindowDrag     *window_drag,
       end_grab_op (window_drag, event);
       break;
     case CLUTTER_BUTTON_RELEASE:
-      if (window_drag->leading_touch_sequence)
+      if (window_drag->leading_touch_sequence && !pointer_emulating)
         return;
 
       button = clutter_event_get_button (event);
