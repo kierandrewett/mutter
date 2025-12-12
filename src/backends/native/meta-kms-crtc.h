@@ -40,6 +40,18 @@ typedef struct _MetaKmsCrtcState
   } vrr;
 
   struct {
+    MetaDegammaLut *value;
+    int size;
+    gboolean supported;
+  } degamma;
+
+  struct {
+    MetaCtm *value;
+    int size;
+    gboolean supported;
+  } ctm;
+
+  struct {
     MetaGammaLut *value;
     int size;
     gboolean supported;
@@ -75,3 +87,14 @@ void meta_kms_crtc_update_shortterm_max_dispatch_duration (MetaKmsCrtc *crtc,
                                                            int64_t      duration_us);
 
 int64_t meta_kms_crtc_get_deadline_evasion (MetaKmsCrtc *crtc);
+
+META_EXPORT_TEST
+MetaDegammaLut * meta_kms_crtc_get_degamma (MetaKmsCrtc *crtc);
+
+META_EXPORT_TEST
+MetaCtm * meta_kms_crtc_get_ctm (MetaKmsCrtc *crtc,
+                                 uint16_t src_cs,
+                                 uint16_t dst_cs);
+
+META_EXPORT_TEST
+MetaGammaLut * meta_kms_crtc_get_gamma (MetaKmsCrtc *crtc);
