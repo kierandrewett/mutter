@@ -909,6 +909,8 @@ meta_monitor_create_backlight (MetaMonitor *monitor)
   g_autoptr (MetaBacklight) backlight = NULL;
   g_autoptr (GError) error = NULL;
 
+  g_set_object (&priv->backlight, NULL);
+
   backlight = meta_output_create_backlight (main_output, &error);
   if (!backlight)
     {
