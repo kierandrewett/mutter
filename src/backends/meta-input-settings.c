@@ -103,6 +103,8 @@ typedef gboolean (* ConfigBoolMappingFunc) (MetaInputSettings  *input_settings,
                                             ClutterInputDevice *device,
                                             gboolean            value);
 
+typedef void (*ConfigDeviceFunc)   (MetaInputSettings  *input_settings,
+                                     ClutterInputDevice *device);
 typedef void (*ConfigBoolFunc)   (MetaInputSettings  *input_settings,
                                   ClutterInputDevice *device,
                                   gboolean            setting);
@@ -1175,6 +1177,41 @@ update_tablet_left_handed (MetaInputSettings  *input_settings,
 }
 
 static void
+update_custom_settings (MetaInputSettings  *input_settings,
+                        ClutterInputDevice *device)
+{
+  MetaInputSettingsClass *input_settings_class;
+  input_settings_class = META_INPUT_SETTINGS_GET_CLASS (input_settings);
+
+  ConfigDeviceFunc func = input_settings_class->set_custom_settings;
+  if (device)
+    {
+      func (input_settings, device);
+    }
+  else
+    {
+      g_autoslist(GSList) devices;
+      GSList *l;
+
+      ClutterInputCapabilities capabilities =
+        CLUTTER_INPUT_CAPABILITY_POINTER |
+        CLUTTER_INPUT_CAPABILITY_KEYBOARD |
+        CLUTTER_INPUT_CAPABILITY_TOUCHPAD |
+        CLUTTER_INPUT_CAPABILITY_TOUCH |
+        CLUTTER_INPUT_CAPABILITY_TABLET_TOOL |
+        CLUTTER_INPUT_CAPABILITY_TABLET_PAD |
+        CLUTTER_INPUT_CAPABILITY_TRACKBALL |
+        CLUTTER_INPUT_CAPABILITY_TRACKPOINT;
+
+      devices = meta_input_settings_get_devices (input_settings,
+                                                capabilities,
+                                                0);
+      for (l = devices; l; l = l->next)
+          func (input_settings, device);
+    }
+}
+
+static void
 meta_input_settings_changed_cb (GSettings  *settings,
                                 const char *key,
                                 gpointer    user_data)
@@ -1252,6 +1289,8 @@ meta_input_settings_changed_cb (GSettings  *settings,
           strcmp (key, "delay") == 0)
         update_keyboard_repeat (input_settings);
     }
+
+  update_custom_settings (input_settings, NULL);
 }
 
 static void
@@ -1545,6 +1584,8 @@ apply_device_settings (MetaInputSettings  *input_settings,
   update_middle_click_emulation (input_settings, priv->mouse_settings, device);
   update_middle_click_emulation (input_settings, priv->touchpad_settings, device);
   update_middle_click_emulation (input_settings, priv->trackball_settings, device);
+
+  update_custom_settings (input_settings, device);
 }
 
 static void

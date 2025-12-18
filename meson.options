@@ -82,6 +82,12 @@ option('udev_dir',
   description: 'Absolute path of the udev base directory'
 )
 
+option('libinput-config',
+  type: 'boolean',
+  value: false,
+  description: 'Enable libinput-config support'
+)
+
 option('libwacom',
   type: 'boolean',
   value: true,

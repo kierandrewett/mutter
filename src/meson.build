@@ -126,6 +126,11 @@ if have_native_backend
     libgbm_dep,
     xkbcommon_dep,
   ]
+  if have_libinput_config
+    mutter_pkg_private_deps += [
+      libinput_config_dep
+    ]
+  endif
 endif
 
 

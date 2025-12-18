@@ -52,6 +52,7 @@ wayland_protocols_req = '>= 1.45'
 
 # native backend version requirements
 libinput_req = '>= 1.30.0'
+libinput_config_req = '>= 0.0.1'
 gbm_req = '>= 21.3'
 libdrm_req = '>= 2.4.118'
 
@@ -260,6 +261,11 @@ have_native_backend = get_option('native_backend')
 if have_native_backend
   libgbm_dep = dependency('gbm', version: gbm_req)
   libinput_dep = dependency('libinput', version: libinput_req)
+
+  have_libinput_config = get_option('libinput-config')
+  if have_libinput_config
+    libinput_config_dep = dependency('libinput-config', version: libinput_config_req)
+  endif
 
   if not have_logind
     error('The native backend requires logind to be enabled')
@@ -560,6 +566,7 @@ cdata.set('HAVE_SOUND_PLAYER', have_sound_player)
 cdata.set('HAVE_EGL_DEVICE', have_egl_device)
 cdata.set('HAVE_WAYLAND_EGLSTREAM', have_wayland_eglstream)
 cdata.set('HAVE_LIBGUDEV', have_libgudev)
+cdata.set('HAVE_LIBINPUT_CONFIG', have_libinput_config)
 cdata.set('HAVE_LIBWACOM', have_libwacom)
 cdata.set('HAVE_LIBWACOM_GET_NUM_RINGS', have_libwacom_get_num_rings)
 cdata.set('HAVE_STARTUP_NOTIFICATION', have_startup_notification)
@@ -749,6 +756,7 @@ summary('libgnome-desktop', have_gnome_desktop, section: 'Options')
 summary('Sound player', have_sound_player, section: 'Options')
 summary('gudev', have_libgudev, section: 'Options')
 summary('Wacom', have_libwacom, section: 'Options')
+summary('libinput-config', have_libinput_config, section: 'Options')
 summary('Fonts', have_fonts, section: 'Options')
 summary('Startup notification', have_startup_notification, section: 'Options')
 summary('Introspection', have_introspection, section: 'Options')
