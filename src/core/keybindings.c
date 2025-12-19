@@ -592,7 +592,7 @@ devirtualize_modifiers (MetaKeyBindingManager *keys,
 
 static void
 index_binding (MetaKeyBindingManager *keys,
-               MetaKeyBinding         *binding)
+               MetaKeyBinding        *binding)
 {
   int i;
 
