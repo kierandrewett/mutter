@@ -26,6 +26,7 @@
 #include "backends/native/meta-kms-types.h"
 #include "backends/native/meta-kms-types-private.h"
 #include "backends/native/meta-kms-update.h"
+#include "backends/native/meta-render-target-native.h"
 
 typedef struct _MetaKmsCrtcColorUpdate
 {
@@ -245,7 +246,7 @@ void meta_kms_update_realize (MetaKmsUpdate     *update,
 
 gboolean meta_kms_update_get_needs_modeset (MetaKmsUpdate *update);
 
-MetaKmsCrtc * meta_kms_update_get_latch_crtc (MetaKmsUpdate *update);
+MetaKmsCrtcPtrArray * meta_kms_update_get_latch_crtcs (MetaKmsUpdate *update);
 
 void meta_kms_page_flip_listener_unref (MetaKmsPageFlipListener *listener);
 

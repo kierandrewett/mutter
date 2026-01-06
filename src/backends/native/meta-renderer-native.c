@@ -843,10 +843,10 @@ free_unused_gpu_datas (MetaRendererNative *renderer_native)
   for (l = meta_renderer_get_views (renderer); l; l = l->next)
     {
       MetaRendererView *view = l->data;
-      MetaCrtc *crtc = meta_renderer_view_get_crtc (view);
+      MetaRenderTarget *render_target = meta_renderer_view_get_render_target (view);
       MetaGpu *gpu;
 
-      gpu = meta_crtc_get_gpu (crtc);
+      gpu = meta_render_target_get_gpu (render_target);
       if (!gpu)
         continue;
 
@@ -856,9 +856,9 @@ free_unused_gpu_datas (MetaRendererNative *renderer_native)
   for (l = renderer_native->lingering_onscreens; l; l = l->next)
     {
       MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (l->data);
-      MetaCrtc *crtc = meta_onscreen_native_get_crtc (onscreen_native);
+      MetaRenderTarget *render_target = meta_onscreen_native_get_render_target (onscreen_native);
 
-      g_hash_table_add (used_gpus, meta_crtc_get_gpu (crtc));
+      g_hash_table_add (used_gpus, meta_render_target_get_gpu (render_target));
     }
 
   g_hash_table_foreach_remove (renderer_native->gpu_datas,
@@ -1332,34 +1332,40 @@ meta_renderer_native_queue_modes_reset (MetaRendererNative *renderer_native)
         {
           MetaOnscreenNative *onscreen_native =
             META_ONSCREEN_NATIVE (framebuffer);
-          MetaCrtc *crtc;
-          MetaCrtcKms *crtc_kms;
-          MetaKmsCrtc *kms_crtc;
-          MetaKmsPlane *kms_plane;
-          MtkRectangle view_layout;
-          float view_scale;
-          MetaKmsCrtcLayout crtc_layout;
+          MetaRenderTarget *render_target = meta_onscreen_native_get_render_target (onscreen_native);
+          meta_render_target_foreach_crtc_output (MetaCrtc * crtc, MetaOutput * output, render_target)
+          {
+            MetaCrtcKms *crtc_kms;
+            MetaKmsCrtc *kms_crtc;
+            MetaKmsPlane *kms_plane;
+            MtkRectangle view_layout;
+            MtkRectangle output_layout = meta_render_target_get_output_tile_frame (render_target, output);
+            float view_scale;
+            MetaKmsCrtcLayout crtc_layout;
 
-          crtc = meta_onscreen_native_get_crtc (onscreen_native);
-          crtc_kms = META_CRTC_KMS (crtc);
+            crtc_kms = META_CRTC_KMS (crtc);
 
-          kms_plane = meta_crtc_kms_get_assigned_cursor_plane (crtc_kms);
-          kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
+            kms_plane = meta_crtc_kms_get_assigned_cursor_plane (crtc_kms);
+            kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
 
-          clutter_stage_view_get_layout (stage_view, &view_layout);
-          view_scale = clutter_stage_view_get_scale (stage_view);
+            clutter_stage_view_get_layout (stage_view, &view_layout);
+            view_scale = clutter_stage_view_get_scale (stage_view);
 
-          crtc_layout = (MetaKmsCrtcLayout) {
-            .crtc = kms_crtc,
-            .cursor_plane = kms_plane,
-            .layout = GRAPHENE_RECT_INIT (view_layout.x,
-                                          view_layout.y,
-                                          view_layout.width,
-                                          view_layout.height),
-            .scale = view_scale,
-          };
-          g_array_append_val (crtc_layouts, crtc_layout);
+            graphene_rect_t output_layout_gr = mtk_rectangle_to_graphene_rect (&output_layout);
+            graphene_rect_scale (&output_layout_gr, 1 / view_scale, 1 / view_scale, &output_layout_gr);
 
+            crtc_layout = (MetaKmsCrtcLayout) {
+              .crtc = kms_crtc,
+              .cursor_plane = kms_plane,
+              .layout = GRAPHENE_RECT_INIT (view_layout.x + output_layout_gr.origin.x,
+                                            view_layout.y + output_layout_gr.origin.y,
+                                            output_layout_gr.size.width ?: view_layout.width,
+                                            output_layout_gr.size.height ?: view_layout.height),
+              .scale = view_scale,
+            };
+            g_array_append_val (crtc_layouts, crtc_layout);
+
+          }
           meta_onscreen_native_invalidate (onscreen_native);
           renderer_native->pending_mode_set_views =
             g_list_prepend (renderer_native->pending_mode_set_views,
@@ -1505,8 +1511,7 @@ static MetaRendererView *
 meta_renderer_native_create_view (MetaRenderer        *renderer,
                                   MetaLogicalMonitor  *logical_monitor,
                                   MetaMonitor         *monitor,
-                                  MetaOutput          *output,
-                                  MetaCrtc            *crtc,
+                                  MetaRenderTarget    *render_target,
                                   GError             **error)
 {
   MetaRendererNative *renderer_native = META_RENDERER_NATIVE (renderer);
@@ -1527,19 +1532,20 @@ meta_renderer_native_create_view (MetaRenderer        *renderer,
   float scale;
   int onscreen_width;
   int onscreen_height;
-  MtkRectangle view_layout;
+  MtkRectangle view_layout = meta_render_target_get_view_layout (render_target);
+  MtkRectangle output_frame = meta_render_target_get_output_frame (render_target);
   MetaRendererViewNative *view_native;
   EGLSurface egl_surface;
   GError *local_error = NULL;
 
-  crtc_config = meta_crtc_get_config (crtc);
+  crtc_config = meta_crtc_get_config (meta_render_target_get_primary_crtc (render_target));
   crtc_mode_info = meta_crtc_mode_get_info (crtc_config->mode);
-  onscreen_width = crtc_mode_info->width;
-  onscreen_height = crtc_mode_info->height;
+  onscreen_width = output_frame.width;
+  onscreen_height = output_frame.height;
 
-  if (META_IS_CRTC_KMS (crtc))
+  if (META_IS_CRTC_KMS (meta_render_target_get_primary_crtc (render_target)))
     {
-      MetaGpuKms *gpu_kms = META_GPU_KMS (meta_crtc_get_gpu (crtc));
+      MetaGpuKms *gpu_kms = META_GPU_KMS (meta_render_target_get_gpu (render_target));
       g_autoptr (MetaOnscreenNative) onscreen_native = NULL;
 
       if (!meta_renderer_native_ensure_gpu_data (renderer_native,
@@ -1558,8 +1564,7 @@ meta_renderer_native_create_view (MetaRenderer        *renderer,
 
           onscreen_native = meta_onscreen_native_new (renderer_native,
                                                       primary_gpu_kms,
-                                                      output,
-                                                      crtc,
+                                                      render_target,
                                                       cogl_context,
                                                       onscreen_width,
                                                       onscreen_height);
@@ -1597,25 +1602,21 @@ meta_renderer_native_create_view (MetaRenderer        *renderer,
 
   view_transform = calculate_view_transform (monitor_manager,
                                              logical_monitor,
-                                             output,
-                                             crtc);
+                                             meta_render_target_get_primary_output (render_target),
+                                             meta_render_target_get_primary_crtc (render_target));
 
   if (meta_backend_is_stage_views_scaled (backend))
     scale = meta_logical_monitor_get_scale (logical_monitor);
   else
     scale = 1.0;
 
-  mtk_rectangle_from_graphene_rect (&crtc_config->layout,
-                                    MTK_ROUNDING_STRATEGY_ROUND,
-                                    &view_layout);
-
   view_native = g_object_new (META_TYPE_RENDERER_VIEW_NATIVE,
-                              "name", meta_output_get_name (output),
+                              "name", meta_output_get_name (meta_render_target_get_primary_output (render_target)),
                               "backend", backend,
                               "color-device", color_device,
                               "stage", meta_backend_get_stage (backend),
                               "layout", &view_layout,
-                              "crtc", crtc,
+                              "render-target", render_target,
                               "scale", scale,
                               "framebuffer", framebuffer,
                               "use-shadowfb", use_shadowfb,
