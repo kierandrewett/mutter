@@ -433,6 +433,8 @@ if have_tests
   add_test_setup('plain')
 endif
 
+have_asan_tests = get_option('b_sanitize') == 'address'
+
 have_profiler = get_option('profiler')
 if have_profiler
   # libsysprof-capture support
@@ -766,4 +768,5 @@ summary('Cogl tests', have_cogl_tests, section: 'Tests')
 summary('Clutter tests', have_clutter_tests, section: 'Tests')
 summary('KVM tests', have_kvm_tests, section: 'Tests')
 summary('Installed tests', have_installed_tests, section: 'Tests')
+summary('Testing with address sanitizer', have_asan_tests, section: 'Tests')
 summary('Coverage', get_option('b_coverage'), section: 'Tests')

@@ -1,4 +1,4 @@
-default_test_timeout = 60
+default_test_timeout = 180
 
 mutter_test_sources = [
   'meta-backend-test.c',
@@ -178,7 +178,20 @@ test_env_variables = {
                                     locally_compiled_schemas_dir]),
 }
 
+if have_asan_tests
+  sanitizer_variables = {
+    'META_DBUS_RUNNER_ENABLE_ASAN': '1',
+    'LSAN_OPTIONS': 'suppressions=@0@'.format(meson.current_source_dir() / 'lsan.supp'),
+    'ASAN_OPTIONS': 'fast_unwind_on_malloc=false:halt_on_error=1:abort_on_error=1:print_summary=1',
+  }
+else
+  sanitizer_variables = {}
+endif
+
 foreach name, value: test_env_variables
+  test_env.set(name, value)
+endforeach
+foreach name, value: sanitizer_variables
   test_env.set(name, value)
 endforeach
 
@@ -1132,12 +1145,13 @@ foreach test_case: test_cases
   test_depends = [ default_plugin ] + test_case.get('depends', [])
 
   args = test_case.get('args', [])
+  test_case_env = test_case.get('env', test_env)
 
   message('test @0@ args: @1@'.format(test_case['name'], args))
   test(test_case['name'], test_executable,
     suite: ['core', 'mutter/' + test_case['suite']],
     args: args,
-    env: test_env,
+    env: test_case_env,
     depends: test_depends,
     is_parallel: false,
     timeout: test_case.get('timeout', default_test_timeout),
