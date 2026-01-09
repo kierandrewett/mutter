@@ -178,16 +178,6 @@ test_env_variables = {
                                     locally_compiled_schemas_dir]),
 }
 
-if have_asan_tests
-  sanitizer_variables = {
-    'META_DBUS_RUNNER_ENABLE_ASAN': '1',
-    'LSAN_OPTIONS': 'suppressions=@0@'.format(meson.current_source_dir() / 'lsan.supp'),
-    'ASAN_OPTIONS': 'fast_unwind_on_malloc=false:halt_on_error=1:abort_on_error=1:print_summary=1',
-  }
-else
-  sanitizer_variables = {}
-endif
-
 foreach name, value: test_env_variables
   test_env.set(name, value)
 endforeach
@@ -1406,6 +1396,11 @@ if have_installed_tests
       args = test_case.get('args', [])
     endif
 
+    sanitizer_assignments = []
+    foreach name, value: sanitizer_variables
+      sanitizer_assignments += [f'@name@=@value@']
+    endforeach
+
     installed_tests_cdata = configuration_data()
     installed_tests_cdata.set('apiversion', libmutter_api_version)
     installed_tests_cdata.set('libexecdir', libexecdir)
@@ -1416,6 +1411,7 @@ if have_installed_tests
     installed_tests_cdata.set('testexecutable', 'mutter-' + test_case['name'])
     installed_tests_cdata.set('testargs', ' '.join(args))
     installed_tests_cdata.set('runnerargs', ' '.join(runner_args))
+    installed_tests_cdata.set('sanitizervariables', ' '.join(sanitizer_assignments))
 
     configure_file(
       input: 'generic.test.in',

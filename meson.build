@@ -408,6 +408,18 @@ if have_tests
   have_clutter_tests = get_option('clutter_tests')
   have_installed_tests = get_option('installed_tests')
 
+  have_asan_tests = get_option('b_sanitize') == 'address'
+  if have_asan_tests
+    sanitizer_variables = {
+      'META_DBUS_RUNNER_ENABLE_ASAN': '1',
+      'LSAN_OPTIONS': 'suppressions=@0@'.format(meson.current_source_dir() /
+                                                'src' / 'tests' / 'lsan.supp'),
+      'ASAN_OPTIONS': 'fast_unwind_on_malloc=false:halt_on_error=1:abort_on_error=1:print_summary=1',
+    }
+  else
+    sanitizer_variables = {}
+  endif
+
   meta_dbus_runner = find_program('src/tests/meta-dbus-runner.py')
   default_test_wrappers = [
     meta_dbus_runner,
@@ -416,24 +428,42 @@ if have_tests
 
   if get_option('catch')
     catch = find_program('catch')
-    default_test_wrappers += [
+    catch_test_wrappers = [
       catch,
     ]
+  else
+    catch_test_wrappers = []
   endif
+  default_test_wrappers += catch_test_wrappers
 
-  test_setup_env = environment()
-  test_setup_env.set('MUTTER_TEST_LOG_DIR', mutter_builddir / 'meson-logs')
+  default_test_setup_env = environment()
+  default_test_setup_env.set('MUTTER_TEST_LOG_DIR', mutter_builddir / 'meson-logs')
+
+  ci_test_setup_env = environment()
+  ci_test_setup_env.set('MUTTER_TEST_LOG_DIR', mutter_builddir / 'meson-logs')
+  if have_asan_tests
+    foreach name, value: sanitizer_variables
+      ci_test_setup_env.set(name, value)
+    endforeach
+    ci_test_setup_env.set('LD_PRELOAD', 'libasan.so.8')
+  endif
+  ci_test_setup_env.append('LD_PRELOAD', 'libumockdev-preload.so.0', separator: ':')
 
   add_test_setup('default',
     is_default: true,
     exe_wrapper: default_test_wrappers,
-    env: test_setup_env,
+    env: default_test_setup_env,
+  )
+
+  add_test_setup('ci',
+    exe_wrapper: catch_test_wrappers,
+    env: ci_test_setup_env,
   )
 
   add_test_setup('plain')
+else
+  have_asan_tests = false
 endif
-
-have_asan_tests = get_option('b_sanitize') == 'address'
 
 have_profiler = get_option('profiler')
 if have_profiler
