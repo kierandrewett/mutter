@@ -1423,6 +1423,8 @@ main(int    argc,
   GHashTableIter iter;
   gpointer key, value;
 
+  unsetenv ("LD_PRELOAD");
+
   g_log_writer_default_set_use_stderr (TRUE);
 
   context = g_option_context_new (NULL);
