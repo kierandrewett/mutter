@@ -69,6 +69,15 @@ if libevdev_dep.found()
   ]
 endif
 
+libunset_ldpreload = shared_library(
+  'unset-ld-preload',
+  ['unset-ld-preload.c'],
+  gnu_symbol_visibility: 'default',
+  install_rpath: pkglibdir,
+  install_dir: pkglibdir,
+  install: true,
+)
+
 libmutter_test = shared_library(libmutter_test_name,
                                 mutter_test_sources,
                                 gnu_symbol_visibility: 'hidden',
