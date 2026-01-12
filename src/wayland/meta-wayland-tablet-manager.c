@@ -97,7 +97,7 @@ meta_wayland_tablet_manager_new (MetaWaylandCompositor *compositor)
   wl_list_init (&tablet_manager->resource_list);
 
   wl_global_create (tablet_manager->wl_display,
-                    &zwp_tablet_manager_v2_interface, 2,
+                    &zwp_tablet_manager_v2_interface, 3,
                     compositor, bind_tablet_manager);
 
   return tablet_manager;
