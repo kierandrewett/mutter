@@ -3115,14 +3115,14 @@ meta_monitor_manager_handle_apply_monitors_config (MetaDBusDisplayConfig *skelet
   MetaMonitorConfigStore *config_store;
   const MetaMonitorConfigPolicy *policy;
   MetaMonitorManagerCapability capabilities;
-  GVariant *layout_mode_variant = NULL;
+  g_autoptr (GVariant) layout_mode_variant = NULL;
   MetaLogicalMonitorLayoutMode layout_mode;
   GVariantIter logical_monitor_configs_iter;
-  MetaMonitorsConfig *config;
+  g_autoptr (MetaMonitorsConfig) config = NULL;
   GList *logical_monitor_configs = NULL;
   GList *disabled_monitor_specs = NULL;
   GList *for_lease_monitor_specs = NULL;
-  GError *error = NULL;
+  g_autoptr (GError) error = NULL;
 
   if (serial != manager->serial)
     {
@@ -3226,8 +3226,6 @@ meta_monitor_manager_handle_apply_monitors_config (MetaDBusDisplayConfig *skelet
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_INVALID_ARGS,
                                              "%s", error->message);
-      g_error_free (error);
-      g_object_unref (config);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
@@ -3236,8 +3234,6 @@ meta_monitor_manager_handle_apply_monitors_config (MetaDBusDisplayConfig *skelet
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_INVALID_ARGS,
                                              "%s", error->message);
-      g_error_free (error);
-      g_object_unref (config);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
@@ -3255,8 +3251,6 @@ meta_monitor_manager_handle_apply_monitors_config (MetaDBusDisplayConfig *skelet
       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
                                              G_DBUS_ERROR_INVALID_ARGS,
                                              "%s", error->message);
-      g_error_free (error);
-      g_object_unref (config);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
@@ -4527,7 +4521,7 @@ switch_config_idle_cb (gpointer user_data)
   MetaMonitorManagerPrivate *priv =
     meta_monitor_manager_get_instance_private (monitor_manager);
   MetaMonitorConfigManager *config_manager = monitor_manager->config_manager;
-  MetaMonitorsConfig *config;
+  g_autoptr (MetaMonitorsConfig) config = NULL;
   g_autoptr (GError) error = NULL;
 
   priv->switch_config_handle_id = 0;

@@ -737,6 +737,8 @@ main (int    argc,
     { NULL }
   };
 
+  unsetenv ("LD_PRELOAD");
+
   context = meta_create_test_context (META_CONTEXT_TEST_TYPE_TEST,
                                       META_CONTEXT_TEST_FLAG_NO_X11);
   meta_context_add_option_entries (context, options, NULL);

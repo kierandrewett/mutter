@@ -270,13 +270,19 @@ def run_test(args, extra_env):
     env['META_DBUS_RUNNER_ACTIVE'] = '1'
     env.pop('XDG_SESSION_ID', None)
 
+    ld_preload = []
+    if os.getenv('META_DBUS_RUNNER_ENABLE_ASAN'):
+        ld_preload += ['libasan.so.8']
+    if not os.getenv('META_DBUS_RUNNER_DISABLE_UMOCKDEV'):
+        ld_preload += ['libumockdev-preload.so.0']
+
+    if ld_preload != []:
+        env['LD_PRELOAD'] = ':'.join(ld_preload)
+
     if extra_env:
         env |= extra_env
 
     wrapper = os.getenv('META_DBUS_RUNNER_WRAPPER')
-
-    if not os.getenv('META_DBUS_RUNNER_DISABLE_UMOCKDEV'):
-        args = ['umockdev-wrapper'] + args
 
     if wrapper == 'gdb':
         args = ['gdb', '-ex', 'r', '-ex', 'bt full', '--args'] + args

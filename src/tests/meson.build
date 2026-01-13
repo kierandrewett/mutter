@@ -1,3 +1,5 @@
+default_test_timeout = 180
+
 mutter_test_sources = [
   'meta-backend-test.c',
   'meta-backend-test.h',
@@ -66,6 +68,15 @@ if libevdev_dep.found()
     libevdev_dep,
   ]
 endif
+
+libunset_ldpreload = shared_library(
+  'unset-ld-preload',
+  ['unset-ld-preload.c'],
+  gnu_symbol_visibility: 'default',
+  install_rpath: pkglibdir,
+  install_dir: pkglibdir,
+  install: true,
+)
 
 libmutter_test = shared_library(libmutter_test_name,
                                 mutter_test_sources,
@@ -168,6 +179,9 @@ test_env_variables = {
 }
 
 foreach name, value: test_env_variables
+  test_env.set(name, value)
+endforeach
+foreach name, value: sanitizer_variables
   test_env.set(name, value)
 endforeach
 
@@ -1121,15 +1135,16 @@ foreach test_case: test_cases
   test_depends = [ default_plugin ] + test_case.get('depends', [])
 
   args = test_case.get('args', [])
+  test_case_env = test_case.get('env', test_env)
 
   message('test @0@ args: @1@'.format(test_case['name'], args))
   test(test_case['name'], test_executable,
     suite: ['core', 'mutter/' + test_case['suite']],
     args: args,
-    env: test_env,
+    env: test_case_env,
     depends: test_depends,
     is_parallel: false,
-    timeout: test_case.get('timeout', 60),
+    timeout: test_case.get('timeout', default_test_timeout),
   )
 endforeach
 
@@ -1221,7 +1236,7 @@ foreach stacking_test: stacking_tests
       files('stacking' / stacking_test + '.metatest'),
     ],
     is_parallel: false,
-    timeout: 60,
+    timeout: default_test_timeout,
     should_fail: stacking_test.startswith('fixme-'),
   )
 endforeach
@@ -1284,7 +1299,7 @@ if have_kvm_tests or have_tty_tests
         suite: ['core', 'mutter/tty', 'mutter/tty/' + test_case['suite']],
         env: test_case['env'],
         is_parallel: false,
-        timeout: 60,
+        timeout: default_test_timeout,
       )
     endforeach
   endif
@@ -1299,6 +1314,8 @@ test('get-state-tool-gio', mutter,
     '--mutter-plugin=@0@'.format(default_plugin.full_path()),
     '--virtual-monitor', '800x600',
     '--wayland-display', 'get-state-gio',
+    '--',
+    'env', 'LD_PRELOAD=',
     get_state_tool.full_path(),
   ],
   depends: [
@@ -1307,7 +1324,7 @@ test('get-state-tool-gio', mutter,
   suite: ['tools'],
   env: tools_test_env,
   is_parallel: false,
-  timeout: 60,
+  timeout: default_test_timeout,
 )
 
 test('get-state-tool-gdbus', mutter,
@@ -1317,6 +1334,7 @@ test('get-state-tool-gdbus', mutter,
     '--virtual-monitor', '800x600',
     '--wayland-display', 'get-state-gdbus',
     '--',
+    'env', 'LD_PRELOAD=',
     get_state_tool.full_path(),
     '--gdbus',
   ],
@@ -1326,7 +1344,7 @@ test('get-state-tool-gdbus', mutter,
   suite: ['tools'],
   env: tools_test_env,
   is_parallel: false,
-  timeout: 60,
+  timeout: default_test_timeout,
 )
 
 # Installed tests
@@ -1378,6 +1396,11 @@ if have_installed_tests
       args = test_case.get('args', [])
     endif
 
+    sanitizer_assignments = []
+    foreach name, value: sanitizer_variables
+      sanitizer_assignments += [f'@name@=@value@']
+    endforeach
+
     installed_tests_cdata = configuration_data()
     installed_tests_cdata.set('apiversion', libmutter_api_version)
     installed_tests_cdata.set('libexecdir', libexecdir)
@@ -1388,6 +1411,7 @@ if have_installed_tests
     installed_tests_cdata.set('testexecutable', 'mutter-' + test_case['name'])
     installed_tests_cdata.set('testargs', ' '.join(args))
     installed_tests_cdata.set('runnerargs', ' '.join(runner_args))
+    installed_tests_cdata.set('sanitizervariables', ' '.join(sanitizer_assignments))
 
     configure_file(
       input: 'generic.test.in',

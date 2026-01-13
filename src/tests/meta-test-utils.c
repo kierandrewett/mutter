@@ -980,7 +980,7 @@ meta_launch_test_executable (GSubprocessFlags  subprocess_flags,
   const char *arg;
   va_list ap;
   g_autofree char *test_client_path = NULL;
-  GSubprocessLauncher *launcher;
+  g_autoptr (GSubprocessLauncher) launcher = NULL;
   GSubprocess *subprocess;
   GError *error = NULL;
 
@@ -1150,7 +1150,7 @@ test_client_exited (GObject      *source_object,
 void
 meta_wait_test_process (GSubprocess *subprocess)
 {
-  GMainLoop *loop;
+  g_autoptr (GMainLoop) loop = NULL;
 
   loop = g_main_loop_new (NULL, FALSE);
   g_subprocess_wait_check_async (subprocess,

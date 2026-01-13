@@ -418,6 +418,9 @@ xserver_died (GObject      *source,
       g_clear_error (&error);
     }
 
+  g_clear_object (&manager->xserver_died_cancellable);
+  g_clear_object (&manager->proc);
+
   x11_display_policy =
     meta_context_get_x11_display_policy (compositor->context);
   if (!g_subprocess_get_successful (proc))
@@ -863,6 +866,7 @@ meta_xwayland_start_xserver (MetaXWaylandManager *manager,
                                  steal_fd (&manager->private_connection.unix_fd), 7);
 
   g_subprocess_launcher_setenv (launcher, "WAYLAND_SOCKET", "3", TRUE);
+  g_subprocess_launcher_setenv (launcher, "LD_PRELOAD", "", TRUE);
 
   i = 0;
   args[i++] = XWAYLAND_PATH;

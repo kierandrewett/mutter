@@ -111,7 +111,7 @@ variables:
     - .skip-git-clone
   variables:
     FDO_DISTRIBUTION_VERSION: 43
-    BASE_TAG: '2025-12-20.0'
+    BASE_TAG: '2026-01-09.0'
     MUTTER_USER: 'meta-user'
     FDO_DISTRIBUTION_PACKAGES:
       accountsservice-devel
@@ -152,6 +152,8 @@ variables:
       'pkgconfig(xrender)'
       'pkgconfig(xtst)'
       qrencode-devel
+      libasan
+      libasan-static
 
 
     FDO_DISTRIBUTION_EXEC: |
@@ -201,7 +203,7 @@ variables:
         main
 
       ./.gitlab-ci/install-meson-project.sh \
-        --commit=8723146fca06edd5584d0a9e16668356af6ce308 \
+        --commit=0520f0ee7268c3f83b59dfa98db52fda195c1531 \
         https://gitlab.gnome.org/GNOME/gtk.git \
         gtk-3-24
 
@@ -409,7 +411,6 @@ check-python-code-style:
     BASE_MESON_OPTIONS:
       -Degl_device=true
       -Dwayland_eglstream=true
-      -Dcatch=true
 
 .build-mutter:
   extends:
@@ -425,6 +426,7 @@ check-python-code-style:
         --wrap-mode nofallback
         -Dbuildtype=debugoptimized
         -Db_coverage=true
+        -Db_sanitize='["address"]'
         -Ddocs=true
         $BASE_MESON_OPTIONS
         $EXTRA_MESON_OPTIONS
@@ -552,7 +554,7 @@ build-wayland-only@x86_64:
         --
         meson test
           -C build
-          --setup plain
+          --setup ci
           --no-suite 'mutter/kvm'
           --no-suite 'gvdb'
           --no-rebuild
@@ -646,10 +648,20 @@ can-run-gnome-shell@x86_64:
     - sudo meson install --no-rebuild -C build
   script:
     - .gitlab-ci/checkout-gnome-shell.sh
-    - meson setup gnome-shell gnome-shell/build --prefix /usr -Dbuildtype=debugoptimized -Dman=false --werror --fatal-meson-warnings
+    - meson setup gnome-shell gnome-shell/build
+        --prefix /usr
+        -Dbuildtype=debugoptimized
+        -Dman=false
+        -Db_sanitize='["address"]'
+        --werror
+        --fatal-meson-warnings
     - sudo meson install -C gnome-shell/build
     - mkdir -m 1777 /tmp/.X11-unix
-    - dbus-run-session -- meson test -C gnome-shell/build --timeout-multiplier 5
+    - env GLY_SANDBOX_SELECTOR_NOT_SANDBOXED=1 SHELL_ENABLE_ASAN=1
+        dbus-run-session --
+          meson test -C gnome-shell/build
+            --timeout-multiplier 5
+            --suite gnome-shell:shell
   artifacts:
     expire_in: 7 day
     name: "mutter-${CI_JOB_NAME}-${CI_COMMIT_REF_NAME}"

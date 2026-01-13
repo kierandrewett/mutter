@@ -41,6 +41,12 @@ foreach test_case: privileged_tests
   endforeach
   vm_env = ' '.join(vm_env_entries)
 
+  vm_test_env_entries = []
+  foreach name, value: sanitizer_variables
+    vm_test_env_entries += ['@0@=@1@'.format(name, value)]
+  endforeach
+  vm_test_env = ' '.join(vm_test_env_entries)
+
   test('kvm-' + test_case['name'], virtme_run,
     suite: ['core', 'mutter/kvm', 'mutter/kvm/' + test_case['suite']],
     depends: [
@@ -54,10 +60,11 @@ foreach test_case: privileged_tests
       '--',
       meson.current_build_dir(),
       vm_env,
+      vm_test_env,
       kvm_wrapper,
       test_case['executable'].full_path(),
     ],
     is_parallel: false,
-    timeout: 60,
+    timeout: default_test_timeout,
   )
 endforeach
