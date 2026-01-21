@@ -683,6 +683,9 @@ gboolean    meta_window_should_be_showing_on_workspace (MetaWindow    *window,
 META_EXPORT_TEST
 gboolean    meta_window_should_be_showing   (MetaWindow  *window);
 
+gboolean    meta_window_should_be_showing_on_monitor (MetaWindow         *window,
+                                                      MetaLogicalMonitor *monitor);
+
 META_EXPORT_TEST
 gboolean    meta_window_should_show (MetaWindow  *window);
 
@@ -796,6 +799,7 @@ MetaLogicalMonitor * meta_window_find_monitor_from_id (MetaWindow *window);
 META_EXPORT_TEST
 MetaLogicalMonitor * meta_window_get_main_logical_monitor (MetaWindow *window);
 MetaLogicalMonitor * meta_window_get_highest_scale_monitor (MetaWindow *window);
+GList * meta_window_get_logical_monitors (MetaWindow *window);
 void meta_window_update_monitor (MetaWindow                   *window,
                                  MetaWindowUpdateMonitorFlags  flags);
 

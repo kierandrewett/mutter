@@ -28,8 +28,12 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "backends/meta-backend-private.h"
+#include "backends/meta-monitor-manager-private.h"
 #include "core/window-private.h"
 #include "core/workspace-private.h"
+#include "meta/meta-backend.h"
+#include "meta/meta-context.h"
 #include "meta/meta-enum-types.h"
 #include "meta/prefs.h"
 #include "meta/util.h"
@@ -44,6 +48,7 @@ enum
   WORKSPACES_REORDERED,
   ACTIVE_WORKSPACE_CHANGED,
   SHOWING_DESKTOP_CHANGED,
+  MONITOR_WORKSPACE_CHANGED,
   LAST_SIGNAL
 };
 
@@ -61,6 +66,9 @@ static guint workspace_manager_signals [LAST_SIGNAL] = { 0 };
 
 static void prefs_changed_callback (MetaPreference pref,
                                     gpointer       data);
+
+static void on_monitors_changed (MetaMonitorManager   *monitor_manager,
+                                 MetaWorkspaceManager *workspace_manager);
 
 static void meta_workspace_manager_init_workspaces (MetaWorkspaceManager *workspace_manager);
 
@@ -93,8 +101,20 @@ static void
 meta_workspace_manager_finalize (GObject *object)
 {
   MetaWorkspaceManager *workspace_manager = META_WORKSPACE_MANAGER (object);
+  MetaContext *context;
+  MetaBackend *backend;
+  MetaMonitorManager *monitor_manager;
 
   meta_prefs_remove_listener (prefs_changed_callback, workspace_manager);
+
+  /* Disconnect from monitor manager signals */
+  context = meta_display_get_context (workspace_manager->display);
+  backend = meta_context_get_backend (context);
+  monitor_manager = meta_backend_get_monitor_manager (backend);
+  g_signal_handlers_disconnect_by_data (monitor_manager, workspace_manager);
+
+  g_clear_pointer (&workspace_manager->monitor_active_workspaces,
+                   g_hash_table_destroy);
 
   G_OBJECT_CLASS (meta_workspace_manager_parent_class)->finalize (object);
 }
@@ -165,6 +185,17 @@ meta_workspace_manager_class_init (MetaWorkspaceManagerClass *klass)
                   0, NULL, NULL, NULL,
                   G_TYPE_NONE, 0);
 
+  workspace_manager_signals[MONITOR_WORKSPACE_CHANGED] =
+    g_signal_new ("monitor-workspace-changed",
+                  G_TYPE_FROM_CLASS (klass),
+                  G_SIGNAL_RUN_LAST,
+                  0, NULL, NULL, NULL,
+                  G_TYPE_NONE,
+                  3,
+                  G_TYPE_POINTER,  /* MetaLogicalMonitor */
+                  META_TYPE_WORKSPACE,
+                  META_TYPE_WORKSPACE);
+
   g_object_class_install_property (object_class,
                                    PROP_LAYOUT_COLUMNS,
                                    g_param_spec_int ("layout-columns", NULL, NULL,
@@ -206,16 +237,28 @@ MetaWorkspaceManager *
 meta_workspace_manager_new (MetaDisplay *display)
 {
   MetaWorkspaceManager *workspace_manager;
+  MetaContext *context;
+  MetaBackend *backend;
+  MetaMonitorManager *monitor_manager;
 
   workspace_manager = g_object_new (META_TYPE_WORKSPACE_MANAGER, NULL);
 
   workspace_manager->display = display;
   workspace_manager->active_workspace = NULL;
   workspace_manager->workspaces = NULL;
+  workspace_manager->monitor_active_workspaces =
+    g_hash_table_new (NULL, NULL);  /* Direct pointer comparison */
   workspace_manager->rows_of_workspaces = 1;
   workspace_manager->columns_of_workspaces = -1;
   workspace_manager->vertical_workspaces = FALSE;
   workspace_manager->starting_corner = META_DISPLAY_TOPLEFT;
+
+  /* Connect to monitor changes to handle hotplug */
+  context = meta_display_get_context (display);
+  backend = meta_context_get_backend (context);
+  monitor_manager = meta_backend_get_monitor_manager (backend);
+  g_signal_connect (monitor_manager, "monitors-changed",
+                   G_CALLBACK (on_monitors_changed), workspace_manager);
 
   /* This is the default layout extracted from default
    * variable values in update_num_workspaces ()
@@ -237,6 +280,58 @@ meta_workspace_manager_new (MetaDisplay *display)
   meta_prefs_add_listener (prefs_changed_callback, workspace_manager);
 
   return workspace_manager;
+}
+
+static void
+on_monitors_changed (MetaMonitorManager   *monitor_manager,
+                    MetaWorkspaceManager *workspace_manager)
+{
+  GList *logical_monitors, *l;
+  GHashTableIter iter;
+  gpointer key, value;
+  g_autoptr (GHashTable) old_monitors = NULL;
+
+  logical_monitors = meta_monitor_manager_get_logical_monitors (monitor_manager);
+
+  /* Save current monitor->workspace mappings before clearing */
+  old_monitors = g_hash_table_new (NULL, NULL);
+  g_hash_table_iter_init (&iter, workspace_manager->monitor_active_workspaces);
+  while (g_hash_table_iter_next (&iter, &key, &value))
+    g_hash_table_insert (old_monitors, key, value);
+
+  /* Clear old mappings - monitors may have been removed */
+  g_hash_table_remove_all (workspace_manager->monitor_active_workspaces);
+
+  /* Restore mappings for monitors that still exist */
+  for (l = logical_monitors; l; l = l->next)
+    {
+      MetaLogicalMonitor *monitor = l->data;
+      MetaWorkspace *workspace;
+
+      /* Try to restore previous workspace for this monitor */
+      workspace = g_hash_table_lookup (old_monitors, monitor);
+
+      if (!workspace)
+        {
+          /* New monitor - use the primary monitor's active workspace */
+          MetaLogicalMonitor *primary =
+            meta_monitor_manager_get_primary_logical_monitor (monitor_manager);
+          workspace = g_hash_table_lookup (workspace_manager->monitor_active_workspaces,
+                                          primary);
+          if (!workspace)
+            workspace = workspace_manager->active_workspace;
+        }
+
+      if (workspace)
+        {
+          g_hash_table_insert (workspace_manager->monitor_active_workspaces,
+                              monitor,
+                              workspace);
+        }
+    }
+
+  /* Update work areas after monitor configuration changes */
+  meta_workspace_manager_reload_work_areas (workspace_manager);
 }
 
 void
@@ -1065,4 +1160,123 @@ meta_workspace_manager_get_layout_rows (MetaWorkspaceManager *workspace_manager)
   g_return_val_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager), -1);
 
   return workspace_manager->rows_of_workspaces;
+}
+
+/**
+ * meta_workspace_manager_activate_workspace_for_monitor:
+ * @workspace_manager: a #MetaWorkspaceManager
+ * @workspace: the #MetaWorkspace to activate
+ * @monitor: the #MetaLogicalMonitor to activate the workspace on
+ * @timestamp: timestamp for the activation
+ *
+ * Activates @workspace on the specified @monitor only.
+ * Other monitors remain on their current workspaces.
+ * This enables per-monitor independent workspace switching.
+ */
+void
+meta_workspace_manager_activate_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                       MetaWorkspace        *workspace,
+                                                       MetaLogicalMonitor   *monitor,
+                                                       guint32               timestamp)
+{
+  MetaWorkspace *old_workspace;
+  MetaContext *context;
+  MetaBackend *backend;
+  MetaMonitorManager *monitor_manager;
+  MetaLogicalMonitor *primary_monitor;
+
+  g_return_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager));
+  g_return_if_fail (META_IS_WORKSPACE (workspace));
+  g_return_if_fail (monitor != NULL);
+
+  old_workspace = g_hash_table_lookup (workspace_manager->monitor_active_workspaces,
+                                       monitor);
+
+  if (old_workspace == workspace)
+    return;  /* Already active on this monitor */
+
+  /* Update the hash table */
+  g_hash_table_insert (workspace_manager->monitor_active_workspaces,
+                      monitor,
+                      workspace);
+
+  /* Update global active_workspace if this is the primary monitor */
+  context = meta_display_get_context (workspace_manager->display);
+  backend = meta_context_get_backend (context);
+  monitor_manager = meta_backend_get_monitor_manager (backend);
+  primary_monitor = meta_monitor_manager_get_primary_logical_monitor (monitor_manager);
+  
+  if (monitor == primary_monitor)
+    workspace_manager->active_workspace = workspace;
+
+  /* Queue calc_showing for windows on both old and new workspaces */
+  if (old_workspace)
+    meta_workspace_queue_calc_showing (old_workspace);
+  meta_workspace_queue_calc_showing (workspace);
+
+  /* Emit the per-monitor workspace changed signal */
+  g_signal_emit (workspace_manager,
+                workspace_manager_signals[MONITOR_WORKSPACE_CHANGED],
+                0,
+                monitor,
+                old_workspace,
+                workspace);
+
+  meta_topic (META_DEBUG_WORKSPACES,
+              "Activated workspace %d on monitor %p (was %d)",
+              meta_workspace_index (workspace),
+              monitor,
+              old_workspace ? meta_workspace_index (old_workspace) : -1);
+}
+
+/**
+ * meta_workspace_manager_get_active_workspace_for_monitor:
+ * @workspace_manager: a #MetaWorkspaceManager  
+ * @monitor: the #MetaLogicalMonitor to query
+ *
+ * Gets the currently active workspace on the specified monitor.
+ *
+ * Return value: (transfer none) (nullable): the active workspace on @monitor,
+ *   or %NULL if no workspace is active on that monitor yet.
+ */
+MetaWorkspace *
+meta_workspace_manager_get_active_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                         MetaLogicalMonitor   *monitor)
+{
+  g_return_val_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager), NULL);
+  g_return_val_if_fail (monitor != NULL, NULL);
+
+  return g_hash_table_lookup (workspace_manager->monitor_active_workspaces,
+                             monitor);
+}
+
+/**
+ * meta_workspace_manager_get_monitors_for_workspace:
+ * @workspace_manager: a #MetaWorkspaceManager
+ * @workspace: the #MetaWorkspace to query
+ *
+ * Gets the list of monitors that currently have @workspace active.
+ *
+ * Return value: (transfer full) (element-type MetaLogicalMonitor): a list
+ *   of monitors showing @workspace. Free with g_list_free().
+ */
+GList *
+meta_workspace_manager_get_monitors_for_workspace (MetaWorkspaceManager *workspace_manager,
+                                                   MetaWorkspace        *workspace)
+{
+  GHashTableIter iter;
+  gpointer key, value;
+  GList *monitors = NULL;
+
+  g_return_val_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager), NULL);
+  g_return_val_if_fail (META_IS_WORKSPACE (workspace), NULL);
+
+  g_hash_table_iter_init (&iter, workspace_manager->monitor_active_workspaces);
+  while (g_hash_table_iter_next (&iter, &key, &value))
+    {
+      if (value == workspace)
+        monitors = g_list_prepend (monitors, key);
+    }
+
+  return monitors;
 }

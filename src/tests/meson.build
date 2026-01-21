@@ -489,6 +489,11 @@ test_cases += [
     'suite': 'core',
     'sources': [ 'window-created-tests.c', ],
   },
+  {
+    'name': 'per-monitor-workspaces',
+    'suite': 'core',
+    'sources': [ 'per-monitor-workspaces-tests.c', ],
+  },
 ]
 
 remote_desktop_utils = [

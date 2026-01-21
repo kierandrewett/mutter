@@ -24,6 +24,7 @@
 
 #include <glib.h>
 
+#include "backends/meta-logical-monitor-private.h"
 #include "core/display-private.h"
 #include "meta/common.h"
 #include "meta/types.h"
@@ -37,6 +38,9 @@ struct _MetaWorkspaceManager
   MetaWorkspace *active_workspace;
 
   GList *workspaces;
+
+  /* Per-monitor workspace tracking */
+  GHashTable *monitor_active_workspaces;  /* MetaLogicalMonitor* -> MetaWorkspace* */
 
   int rows_of_workspaces;
   int columns_of_workspaces;
