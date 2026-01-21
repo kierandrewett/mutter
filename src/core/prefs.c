@@ -59,6 +59,7 @@
 
 #define KEY_OVERLAY_KEY "overlay-key"
 #define KEY_WORKSPACES_ONLY_ON_PRIMARY "workspaces-only-on-primary"
+#define KEY_PER_MONITOR_WORKSPACES "per-monitor-workspaces"
 #define KEY_LOCATE_POINTER "locate-pointer"
 
 /* These are the different schemas we are keeping
@@ -120,6 +121,7 @@ static MetaButtonLayout button_layout;
 static char **workspace_names = NULL;
 
 static gboolean workspaces_only_on_primary = FALSE;
+static gboolean per_monitor_workspaces = FALSE;
 
 static char *iso_next_group_option = NULL;
 
@@ -374,6 +376,13 @@ static MetaBoolPreference preferences_bool[] =
         META_PREF_WORKSPACES_ONLY_ON_PRIMARY,
       },
       &workspaces_only_on_primary,
+    },
+    {
+      { "per-monitor-workspaces",
+        SCHEMA_MUTTER,
+        META_PREF_PER_MONITOR_WORKSPACES,
+      },
+      &per_monitor_workspaces,
     },
     {
       { "auto-maximize",
@@ -1701,6 +1710,9 @@ meta_preference_to_string (MetaPreference pref)
     case META_PREF_WORKSPACES_ONLY_ON_PRIMARY:
       return "WORKSPACES_ONLY_ON_PRIMARY";
 
+    case META_PREF_PER_MONITOR_WORKSPACES:
+      return "PER_MONITOR_WORKSPACES";
+
     case META_PREF_DRAGGABLE_BORDER_WIDTH:
       return "DRAGGABLE_BORDER_WIDTH";
 
@@ -2187,6 +2199,12 @@ gboolean
 meta_prefs_get_workspaces_only_on_primary (void)
 {
   return workspaces_only_on_primary;
+}
+
+gboolean
+meta_prefs_get_per_monitor_workspaces (void)
+{
+  return per_monitor_workspaces;
 }
 
 int

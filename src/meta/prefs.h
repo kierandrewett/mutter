@@ -59,6 +59,7 @@
  * @META_PREF_EDGE_TILING: edge tiling
  * @META_PREF_FORCE_FULLSCREEN: force fullscreen
  * @META_PREF_WORKSPACES_ONLY_ON_PRIMARY: workspaces only on primary
+ * @META_PREF_PER_MONITOR_WORKSPACES: per-monitor workspaces
  * @META_PREF_DRAGGABLE_BORDER_WIDTH: draggable border width
  * @META_PREF_AUTO_MAXIMIZE: auto-maximize
  * @META_PREF_CENTER_NEW_WINDOWS: center new windows
@@ -97,6 +98,7 @@ typedef enum
   META_PREF_EDGE_TILING,
   META_PREF_FORCE_FULLSCREEN,
   META_PREF_WORKSPACES_ONLY_ON_PRIMARY,
+  META_PREF_PER_MONITOR_WORKSPACES,
   META_PREF_DRAGGABLE_BORDER_WIDTH,
   META_PREF_AUTO_MAXIMIZE,
   META_PREF_CENTER_NEW_WINDOWS,
@@ -219,6 +221,9 @@ void meta_prefs_set_force_fullscreen (gboolean whether);
 
 META_EXPORT
 gboolean meta_prefs_get_workspaces_only_on_primary (void);
+
+META_EXPORT
+gboolean meta_prefs_get_per_monitor_workspaces (void);
 
 META_EXPORT
 int      meta_prefs_get_draggable_border_width (void);

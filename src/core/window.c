@@ -1918,6 +1918,76 @@ meta_window_should_be_showing (MetaWindow *window)
   return meta_window_should_be_showing_on_workspace (window, active_workspace);
 }
 
+/**
+ * meta_window_should_be_showing_on_monitor:
+ * @window: A #MetaWindow
+ * @monitor: A #MetaLogicalMonitor
+ *
+ * Tells whether a window should be showing on the specified monitor,
+ * considering the per-monitor workspace that is active on that monitor.
+ *
+ * A window should show on a monitor if:
+ * 1. The window is showable (not minimized, not being unmanaged, etc.)
+ * 2. The window is on all workspaces, OR
+ * 3. The window's workspace matches the active workspace for that monitor
+ * 4. The window actually overlaps that monitor
+ *
+ * Returns: %TRUE if the window should be showing on the monitor
+ */
+gboolean
+meta_window_should_be_showing_on_monitor (MetaWindow         *window,
+                                          MetaLogicalMonitor *monitor)
+{
+  MetaWorkspaceManager *workspace_manager = window->display->workspace_manager;
+  MetaWorkspace *active_on_monitor;
+  GList *window_monitors, *l;
+  gboolean overlaps_monitor = FALSE;
+
+  /* First check if window can be shown at all */
+  if (!meta_window_is_showable (window))
+    return FALSE;
+
+  /* Windows on all workspaces are always visible */
+  if (meta_window_should_show_on_workspace (window, NULL))
+    return TRUE;
+
+  /* Check if per-monitor workspaces are enabled */
+  if (!meta_prefs_get_per_monitor_workspaces ())
+    {
+      /* Traditional global workspace mode: check global active workspace */
+      return meta_window_should_show_on_workspace (window, workspace_manager->active_workspace);
+    }
+
+  /* Per-monitor workspace mode: check workspace specific to this monitor */
+
+  /* Check if window overlaps this monitor */
+  window_monitors = meta_window_get_logical_monitors (window);
+  for (l = window_monitors; l; l = l->next)
+    {
+      if (l->data == monitor)
+        {
+          overlaps_monitor = TRUE;
+          break;
+        }
+    }
+  g_list_free (window_monitors);
+
+  if (!overlaps_monitor)
+    return FALSE;
+
+  /* Get the active workspace for this specific monitor */
+  active_on_monitor =
+    meta_workspace_manager_get_active_workspace_for_monitor (workspace_manager,
+                                                             monitor);
+
+  /* If no per-monitor workspace set, fall back to global active workspace */
+  if (!active_on_monitor)
+    active_on_monitor = workspace_manager->active_workspace;
+
+  /* Window should show if its workspace is active on this monitor */
+  return meta_window_should_show_on_workspace (window, active_on_monitor);
+}
+
 void
 meta_window_clear_queued (MetaWindow *window)
 {
@@ -3976,6 +4046,42 @@ MetaLogicalMonitor *
 meta_window_get_highest_scale_monitor (MetaWindow *window)
 {
   return window->highest_scale_monitor;
+}
+
+/**
+ * meta_window_get_logical_monitors:
+ * @window: A #MetaWindow
+ *
+ * Gets all logical monitors that the window overlaps.
+ *
+ * Returns: (transfer full) (element-type MetaLogicalMonitor): A list of logical monitors
+ */
+GList *
+meta_window_get_logical_monitors (MetaWindow *window)
+{
+  MetaBackend *backend = backend_from_window (window);
+  MetaMonitorManager *monitor_manager =
+    meta_backend_get_monitor_manager (backend);
+  GList *logical_monitors, *l;
+  GList *overlapping_monitors = NULL;
+  MtkRectangle window_rect;
+
+  meta_window_get_frame_rect (window, &window_rect);
+
+  logical_monitors =
+    meta_monitor_manager_get_logical_monitors (monitor_manager);
+
+  for (l = logical_monitors; l; l = l->next)
+    {
+      MetaLogicalMonitor *logical_monitor = l->data;
+      MtkRectangle monitor_rect = logical_monitor->rect;
+
+      if (mtk_rectangle_overlap (&window_rect, &monitor_rect))
+        overlapping_monitors = g_list_prepend (overlapping_monitors,
+                                               logical_monitor);
+    }
+
+  return g_list_reverse (overlapping_monitors);
 }
 
 static MetaLogicalMonitor *

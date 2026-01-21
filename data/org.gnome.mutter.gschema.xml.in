@@ -63,6 +63,16 @@
       </description>
     </key>
 
+    <key name="per-monitor-workspaces" type="b">
+      <default>false</default>
+      <summary>Enable per-monitor workspaces</summary>
+      <description>
+        If set to true, each monitor can display a different workspace independently.
+        Workspace switching will only affect the monitor where the cursor is located.
+        If set to false (default), all monitors switch workspaces together (traditional behavior).
+      </description>
+    </key>
+
     <key name="focus-change-on-pointer-rest" type="b">
       <default>false</default>
       <summary>Delay focus changes until the pointer stops moving</summary>
