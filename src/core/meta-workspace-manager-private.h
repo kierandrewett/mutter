@@ -24,6 +24,7 @@
 
 #include <glib.h>
 
+#include "backends/meta-logical-monitor-private.h"
 #include "core/display-private.h"
 #include "meta/common.h"
 #include "meta/types.h"
@@ -89,18 +90,6 @@ void meta_workspace_manager_workspace_switched (MetaWorkspaceManager *workspace_
                                                 int                   from,
                                                 int                   to,
                                                 MetaMotionDirection   direction);
-
-/* Per-monitor workspace management */
-void meta_workspace_manager_activate_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
-                                                            MetaWorkspace        *workspace,
-                                                            MetaLogicalMonitor   *monitor,
-                                                            guint32               timestamp);
-
-MetaWorkspace *meta_workspace_manager_get_active_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
-                                                                        MetaLogicalMonitor   *monitor);
-
-GList *meta_workspace_manager_get_monitors_for_workspace (MetaWorkspaceManager *workspace_manager,
-                                                          MetaWorkspace        *workspace);
 
 META_EXPORT_TEST
 void meta_workspace_manager_update_num_workspaces (MetaWorkspaceManager *workspace_manager,

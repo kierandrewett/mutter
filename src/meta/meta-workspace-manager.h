@@ -80,3 +80,17 @@ int meta_workspace_manager_get_layout_columns (MetaWorkspaceManager *workspace_m
 
 META_EXPORT
 int meta_workspace_manager_get_layout_rows (MetaWorkspaceManager *workspace_manager);
+
+META_EXPORT
+void meta_workspace_manager_activate_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                            MetaWorkspace        *workspace,
+                                                            MetaLogicalMonitor   *monitor,
+                                                            guint32               timestamp);
+
+META_EXPORT
+MetaWorkspace *meta_workspace_manager_get_active_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                                        MetaLogicalMonitor   *monitor);
+
+META_EXPORT
+GList *meta_workspace_manager_get_monitors_for_workspace (MetaWorkspaceManager *workspace_manager,
+                                                          MetaWorkspace        *workspace);
