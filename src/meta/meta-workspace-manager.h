@@ -26,6 +26,7 @@
 
 #include "meta/common.h"
 #include "meta/display.h"
+#include "meta/meta-logical-monitor.h"
 #include "meta/prefs.h"
 #include "meta/types.h"
 
