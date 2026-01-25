@@ -112,4 +112,18 @@ void meta_workspace_manager_workspace_switched (MetaWorkspaceManager *workspace_
 META_EXPORT_TEST
 void meta_workspace_manager_update_num_workspaces (MetaWorkspaceManager *workspace_manager,
                                                    guint32               timestamp,
-                                                   int                   new_num);
+int new_num);
+
+/* Per-monitor workspaces API */
+GList * meta_workspace_manager_get_workspaces_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                           MetaLogicalMonitor   *monitor);
+
+MetaWorkspace * meta_workspace_manager_get_active_workspace_for_monitor (
+  MetaWorkspaceManager *workspace_manager,
+  MetaLogicalMonitor   *monitor);
+
+MetaWorkspace * meta_workspace_manager_append_new_workspace_for_monitor (
+  MetaWorkspaceManager *workspace_manager,
+  MetaLogicalMonitor   *monitor,
+  gboolean              activate,
+  guint32               timestamp);

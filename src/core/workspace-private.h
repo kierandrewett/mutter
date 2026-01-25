@@ -65,6 +65,10 @@ struct _MetaWorkspace
   guint work_areas_invalid : 1;
 
   guint showing_desktop : 1;
+
+  /* Per-monitor workspace fields */
+  MetaLogicalMonitor *visible_on_monitor;  /* Which monitor displays this workspace (NULL in global mode) */
+  int monitor_index;                       /* Index within that monitor's workspace list */
 };
 
 struct _MetaWorkspaceClass
