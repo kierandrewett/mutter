@@ -63,6 +63,18 @@
       </description>
     </key>
 
+    <key name="per-monitor-workspaces" type="b">
+      <default>false</default>
+      <summary>Independent workspaces per monitor</summary>
+      <description>
+        When enabled, each monitor maintains its own independent list of
+        workspaces. Workspace switching on one monitor does not affect
+        other monitors (similar to macOS/i3 behavior). When disabled,
+        all monitors share a single global workspace list (classic GNOME
+        behavior). Requires a compositor restart to take effect.
+      </description>
+    </key>
+
     <key name="focus-change-on-pointer-rest" type="b">
       <default>false</default>
       <summary>Delay focus changes until the pointer stops moving</summary>

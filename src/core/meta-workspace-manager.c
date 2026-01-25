@@ -65,6 +65,24 @@ static void prefs_changed_callback (MetaPreference pref,
 static void meta_workspace_manager_init_workspaces (MetaWorkspaceManager *workspace_manager);
 
 static void
+free_monitor_workspace_state (gpointer data)
+{
+  MetaMonitorWorkspaceState *state = data;
+
+  if (state)
+    {
+      g_list_free (state->workspaces);
+      g_free (state);
+    }
+}
+
+static gboolean
+is_per_monitor_mode (MetaWorkspaceManager *workspace_manager)
+{
+  return workspace_manager->per_monitor_workspaces;
+}
+
+static void
 meta_workspace_manager_get_property (GObject    *object,
                                      guint       prop_id,
                                      GValue     *value,
@@ -99,6 +117,10 @@ meta_workspace_manager_finalize (GObject *object)
   workspace_manager->active_workspace = NULL;
   while (workspace_manager->workspaces)
     meta_workspace_remove (workspace_manager->workspaces->data);
+
+  /* Cleanup per-monitor workspace states */
+  if (workspace_manager->monitor_workspace_states)
+    g_hash_table_destroy (workspace_manager->monitor_workspace_states);
 
   G_OBJECT_CLASS (meta_workspace_manager_parent_class)->finalize (object);
 }
@@ -220,6 +242,19 @@ meta_workspace_manager_new (MetaDisplay *display)
   workspace_manager->columns_of_workspaces = -1;
   workspace_manager->vertical_workspaces = FALSE;
   workspace_manager->starting_corner = META_DISPLAY_TOPLEFT;
+
+  /* Initialize per-monitor workspaces support */
+  workspace_manager->per_monitor_workspaces = meta_prefs_get_per_monitor_workspaces ();
+  workspace_manager->monitor_workspace_states = NULL;
+
+  if (workspace_manager->per_monitor_workspaces)
+    {
+      workspace_manager->monitor_workspace_states =
+        g_hash_table_new_full (g_direct_hash,
+                               g_direct_equal,
+                               NULL,
+                               free_monitor_workspace_state);
+    }
 
   /* This is the default layout extracted from default
    * variable values in update_num_workspaces ()

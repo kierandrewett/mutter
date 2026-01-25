@@ -29,6 +29,24 @@
 #include "meta/types.h"
 #include "meta/meta-workspace-manager.h"
 
+/* Forward declarations */
+typedef struct _MetaLogicalMonitor MetaLogicalMonitor;
+
+/**
+ * MetaMonitorWorkspaceState:
+ * @monitor: The logical monitor
+ * @workspaces: List of workspaces for this monitor
+ * @active_workspace: Currently active workspace on this monitor
+ *
+ * Per-monitor workspace state for independent workspace management.
+ */
+typedef struct _MetaMonitorWorkspaceState
+{
+  MetaLogicalMonitor *monitor;
+  GList *workspaces;
+  MetaWorkspace *active_workspace;
+} MetaMonitorWorkspaceState;
+
 struct _MetaWorkspaceManager
 {
   GObject parent;
@@ -37,6 +55,10 @@ struct _MetaWorkspaceManager
   MetaWorkspace *active_workspace;
 
   GList *workspaces;
+
+  /* Per-monitor workspaces support */
+  gboolean per_monitor_workspaces;
+  GHashTable *monitor_workspace_states;  /* int monitor_index -> MetaMonitorWorkspaceState* */
 
   int rows_of_workspaces;
   int columns_of_workspaces;

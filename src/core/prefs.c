@@ -89,6 +89,7 @@ static GDesktopTitlebarAction action_double_click_titlebar = G_DESKTOP_TITLEBAR_
 static GDesktopTitlebarAction action_middle_click_titlebar = G_DESKTOP_TITLEBAR_ACTION_LOWER;
 static GDesktopTitlebarAction action_right_click_titlebar = G_DESKTOP_TITLEBAR_ACTION_MENU;
 static gboolean dynamic_workspaces = FALSE;
+static gboolean per_monitor_workspaces = FALSE;
 static gboolean disable_workarounds = FALSE;
 static gboolean auto_raise = FALSE;
 static int auto_raise_delay = 500;
@@ -276,121 +277,111 @@ static MetaEnumPreference preferences_enum[] =
   };
 
 static MetaBoolPreference preferences_bool[] =
+{
   {
-    {
-      { "attach-modal-dialogs",
-        SCHEMA_MUTTER,
-        META_PREF_ATTACH_MODAL_DIALOGS,
-      },
-      &attach_modal_dialogs,
-    },
-    {
-      { "center-new-windows",
-        SCHEMA_MUTTER,
-        META_PREF_CENTER_NEW_WINDOWS,
-      },
-      &center_new_windows,
-    },
-    {
-      { "raise-on-click",
-        SCHEMA_GENERAL,
-        META_PREF_RAISE_ON_CLICK,
-      },
-      &raise_on_click,
-    },
-    {
-      { "dynamic-workspaces",
-        SCHEMA_MUTTER,
-        META_PREF_DYNAMIC_WORKSPACES,
-      },
-      &dynamic_workspaces,
-    },
-    {
-      { "disable-workarounds",
-        SCHEMA_GENERAL,
-        META_PREF_DISABLE_WORKAROUNDS,
-      },
-      &disable_workarounds,
-    },
-    {
-      { "auto-raise",
-        SCHEMA_GENERAL,
-        META_PREF_AUTO_RAISE,
-      },
-      &auto_raise,
-    },
-    {
-      { "focus-change-on-pointer-rest",
-        SCHEMA_MUTTER,
-        META_PREF_FOCUS_CHANGE_ON_POINTER_REST,
-      },
-      &focus_change_on_pointer_rest
-    },
-    {
-      { "visual-bell",
-        SCHEMA_GENERAL,
-        META_PREF_VISUAL_BELL,
-      },
-      &bell_is_visible, /* FIXME: change the name: it's confusing */
-    },
-    {
-      { "audible-bell",
-        SCHEMA_GENERAL,
-        META_PREF_AUDIBLE_BELL,
-      },
-      &bell_is_audible, /* FIXME: change the name: it's confusing */
-    },
-    {
-      { KEY_GNOME_ACCESSIBILITY,
-        SCHEMA_INTERFACE,
-        META_PREF_GNOME_ACCESSIBILITY,
-      },
-      &gnome_accessibility,
-    },
-    {
-      { KEY_GNOME_ANIMATIONS,
-        SCHEMA_INTERFACE,
-        META_PREF_GNOME_ANIMATIONS,
-      },
-      &gnome_animations,
-    },
-    {
-      { "resize-with-right-button",
-        SCHEMA_GENERAL,
-        META_PREF_RESIZE_WITH_RIGHT_BUTTON,
-      },
-      &resize_with_right_button,
-    },
-    {
-      { "edge-tiling",
-        SCHEMA_MUTTER,
-        META_PREF_EDGE_TILING,
-      },
-      &edge_tiling,
-    },
-    {
-      { "workspaces-only-on-primary",
-        SCHEMA_MUTTER,
-        META_PREF_WORKSPACES_ONLY_ON_PRIMARY,
-      },
-      &workspaces_only_on_primary,
-    },
-    {
-      { "auto-maximize",
-        SCHEMA_MUTTER,
-        META_PREF_AUTO_MAXIMIZE,
-      },
-      &auto_maximize,
-    },
-    {
-      { KEY_LOCATE_POINTER,
-        SCHEMA_INTERFACE,
-        META_PREF_LOCATE_POINTER,
-      },
-      &locate_pointer_is_enabled,
-    },
-    { { NULL, 0, 0 }, NULL },
-  };
+    { "attach-modal-dialogs",
+      SCHEMA_MUTTER,
+      META_PREF_ATTACH_MODAL_DIALOGS,},
+    &attach_modal_dialogs,
+  },
+  {
+    { "center-new-windows",
+      SCHEMA_MUTTER,
+      META_PREF_CENTER_NEW_WINDOWS,},
+    &center_new_windows,
+  },
+  {
+    { "raise-on-click",
+      SCHEMA_GENERAL,
+      META_PREF_RAISE_ON_CLICK,},
+    &raise_on_click,
+  },
+  {
+    { "dynamic-workspaces",
+      SCHEMA_MUTTER,
+      META_PREF_DYNAMIC_WORKSPACES,},
+    &dynamic_workspaces,
+  },
+  {
+    { "per-monitor-workspaces",
+      SCHEMA_MUTTER,
+      META_PREF_PER_MONITOR_WORKSPACES,},
+    &per_monitor_workspaces,
+  },
+  {
+    { "disable-workarounds",
+      SCHEMA_GENERAL,
+      META_PREF_DISABLE_WORKAROUNDS,},
+    &disable_workarounds,
+  },
+  {
+    { "auto-raise",
+      SCHEMA_GENERAL,
+      META_PREF_AUTO_RAISE,},
+    &auto_raise,
+  },
+  {
+    { "focus-change-on-pointer-rest",
+      SCHEMA_MUTTER,
+      META_PREF_FOCUS_CHANGE_ON_POINTER_REST,},
+    &focus_change_on_pointer_rest
+  },
+  {
+    { "visual-bell",
+      SCHEMA_GENERAL,
+      META_PREF_VISUAL_BELL,},
+    &bell_is_visible,   /* FIXME: change the name: it's confusing */
+  },
+  {
+    { "audible-bell",
+      SCHEMA_GENERAL,
+      META_PREF_AUDIBLE_BELL,},
+    &bell_is_audible,   /* FIXME: change the name: it's confusing */
+  },
+  {
+    { KEY_GNOME_ACCESSIBILITY,
+      SCHEMA_INTERFACE,
+      META_PREF_GNOME_ACCESSIBILITY,},
+    &gnome_accessibility,
+  },
+  {
+    { KEY_GNOME_ANIMATIONS,
+      SCHEMA_INTERFACE,
+      META_PREF_GNOME_ANIMATIONS,},
+    &gnome_animations,
+  },
+  {
+    { "resize-with-right-button",
+      SCHEMA_GENERAL,
+      META_PREF_RESIZE_WITH_RIGHT_BUTTON,},
+    &resize_with_right_button,
+  },
+  {
+    { "edge-tiling",
+      SCHEMA_MUTTER,
+      META_PREF_EDGE_TILING,},
+    &edge_tiling,
+  },
+  {
+    { "workspaces-only-on-primary",
+      SCHEMA_MUTTER,
+      META_PREF_WORKSPACES_ONLY_ON_PRIMARY,},
+    &workspaces_only_on_primary,
+  },
+  {
+    { "auto-maximize",
+      SCHEMA_MUTTER,
+      META_PREF_AUTO_MAXIMIZE,},
+    &auto_maximize,
+  },
+  {
+    { KEY_LOCATE_POINTER,
+      SCHEMA_INTERFACE,
+      META_PREF_LOCATE_POINTER,},
+    &locate_pointer_is_enabled,
+  },
+  { { NULL, 0, 0 }, NULL },
+};
 
 static MetaStringPreference preferences_string[] =
   {
@@ -1605,6 +1596,12 @@ meta_prefs_get_dynamic_workspaces (void)
 }
 
 gboolean
+meta_prefs_get_per_monitor_workspaces (void)
+{
+  return per_monitor_workspaces;
+}
+
+gboolean
 meta_prefs_get_disable_workarounds (void)
 {
   return disable_workarounds;
@@ -1709,6 +1706,9 @@ meta_preference_to_string (MetaPreference pref)
 
     case META_PREF_DYNAMIC_WORKSPACES:
       return "DYNAMIC_WORKSPACES";
+
+    case META_PREF_PER_MONITOR_WORKSPACES:
+      return "PER_MONITOR_WORKSPACES";
 
     case META_PREF_AUTO_MAXIMIZE:
       return "AUTO_MAXIMIZE";

@@ -44,6 +44,7 @@
  * @META_PREF_FOCUS_CHANGE_ON_POINTER_REST: focus change on pointer rest
  * @META_PREF_NUM_WORKSPACES: number of workspaces
  * @META_PREF_DYNAMIC_WORKSPACES: dynamic workspaces
+ * @META_PREF_PER_MONITOR_WORKSPACES: per-monitor workspaces
  * @META_PREF_KEYBINDINGS: keybindings
  * @META_PREF_DISABLE_WORKAROUNDS: disable workarounds
  * @META_PREF_BUTTON_LAYOUT: button layout
@@ -82,6 +83,7 @@ typedef enum
   META_PREF_FOCUS_CHANGE_ON_POINTER_REST,
   META_PREF_NUM_WORKSPACES,
   META_PREF_DYNAMIC_WORKSPACES,
+  META_PREF_PER_MONITOR_WORKSPACES,
   META_PREF_KEYBINDINGS,
   META_PREF_DISABLE_WORKAROUNDS,
   META_PREF_BUTTON_LAYOUT,
@@ -145,6 +147,9 @@ int                         meta_prefs_get_num_workspaces     (void);
 
 META_EXPORT
 gboolean                    meta_prefs_get_dynamic_workspaces (void);
+
+META_EXPORT
+gboolean                    meta_prefs_get_per_monitor_workspaces (void);
 
 META_EXPORT
 gboolean                    meta_prefs_get_disable_workarounds (void);
