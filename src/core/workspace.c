@@ -532,6 +532,12 @@ workspace_a11y_notification (MetaWorkspace *workspace)
                          NULL);
 }
 
+static gboolean
+is_per_monitor_mode (MetaWorkspaceManager *workspace_manager)
+{
+  return meta_prefs_get_per_monitor_workspaces ();
+}
+
 /**
  * meta_workspace_activate_with_focus:
  * @workspace: a #MetaWorkspace
@@ -570,6 +576,43 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
   meta_topic (META_DEBUG_WORKSPACES,
               "Activating workspace %d",
               meta_workspace_index (workspace));
+
+  /* Per-monitor workspace mode: activate workspace only on its assigned monitor */
+  if (is_per_monitor_mode (workspace->manager) && workspace->visible_on_monitor)
+    {
+      MetaLogicalMonitor *monitor = workspace->visible_on_monitor;
+      MetaWorkspace *old_workspace;
+
+      old_workspace = meta_workspace_manager_get_active_workspace_for_monitor (
+        workspace->manager, monitor);
+
+      if (old_workspace == workspace)
+        {
+          if (focus_this)
+            meta_window_activate (focus_this, timestamp);
+          return;
+        }
+
+      meta_topic (META_DEBUG_WORKSPACES,
+                  "Per-monitor: Switching monitor %d from workspace %d to %d",
+                  meta_logical_monitor_get_number (monitor),
+                  old_workspace ? meta_workspace_index (old_workspace) : -1,
+                  meta_workspace_index (workspace));
+
+      /* TODO: Implement per-monitor window visibility updates */
+      /* TODO: Implement per-monitor compositor effects */
+      /* TODO: Update monitor workspace state */
+
+      /* For now, just handle focus */
+      if (focus_this)
+        meta_window_activate (focus_this, timestamp);
+      else
+        meta_workspace_focus_default_window (workspace, NULL, timestamp);
+
+      return;
+    }
+
+  /* Classic global workspace mode continues below... */
 
   if (workspace->manager->active_workspace == workspace)
     {
@@ -633,60 +676,60 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
   meta_workspace_queue_calc_showing (old);
   meta_workspace_queue_calc_showing (workspace);
 
-   /*
-    * Notify the compositor that the active workspace is changing.
-    */
-   comp = meta_display_get_compositor (workspace->display);
-   direction = 0;
+  /*
+   * Notify the compositor that the active workspace is changing.
+   */
+  comp = meta_display_get_compositor (workspace->display);
+  direction = 0;
 
-   current_space = meta_workspace_index (old);
-   new_space     = meta_workspace_index (workspace);
-   num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
-   meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
-                                                 current_space, &layout1);
+  current_space = meta_workspace_index (old);
+  new_space = meta_workspace_index (workspace);
+  num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
+  meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
+                                                current_space, &layout1);
 
-   meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
-                                                 new_space, &layout2);
+  meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
+                                                new_space, &layout2);
 
-   if (clutter_get_text_direction () == CLUTTER_TEXT_DIRECTION_RTL)
-     {
-       if (layout1.current_col > layout2.current_col)
-         direction = META_MOTION_RIGHT;
-       else if (layout1.current_col < layout2.current_col)
-         direction = META_MOTION_LEFT;
-     }
-   else
+  if (clutter_get_text_direction () == CLUTTER_TEXT_DIRECTION_RTL)
     {
-       if (layout1.current_col < layout2.current_col)
-         direction = META_MOTION_RIGHT;
-       else if (layout1.current_col > layout2.current_col)
-         direction = META_MOTION_LEFT;
+      if (layout1.current_col > layout2.current_col)
+        direction = META_MOTION_RIGHT;
+      else if (layout1.current_col < layout2.current_col)
+        direction = META_MOTION_LEFT;
+    }
+  else
+    {
+      if (layout1.current_col < layout2.current_col)
+        direction = META_MOTION_RIGHT;
+      else if (layout1.current_col > layout2.current_col)
+        direction = META_MOTION_LEFT;
     }
 
-   if (layout1.current_row < layout2.current_row)
-     {
-       if (!direction)
-         direction = META_MOTION_DOWN;
-       else if (direction == META_MOTION_RIGHT)
-         direction = META_MOTION_DOWN_RIGHT;
-       else
-         direction = META_MOTION_DOWN_LEFT;
-     }
+  if (layout1.current_row < layout2.current_row)
+    {
+      if (!direction)
+        direction = META_MOTION_DOWN;
+      else if (direction == META_MOTION_RIGHT)
+        direction = META_MOTION_DOWN_RIGHT;
+      else
+        direction = META_MOTION_DOWN_LEFT;
+    }
 
-   if (layout1.current_row > layout2.current_row)
-     {
-       if (!direction)
-         direction = META_MOTION_UP;
-       else if (direction == META_MOTION_RIGHT)
-         direction = META_MOTION_UP_RIGHT;
-       else
-         direction = META_MOTION_UP_LEFT;
-     }
+  if (layout1.current_row > layout2.current_row)
+    {
+      if (!direction)
+        direction = META_MOTION_UP;
+      else if (direction == META_MOTION_RIGHT)
+        direction = META_MOTION_UP_RIGHT;
+      else
+        direction = META_MOTION_UP_LEFT;
+    }
 
-   meta_workspace_manager_free_workspace_layout (&layout1);
-   meta_workspace_manager_free_workspace_layout (&layout2);
+  meta_workspace_manager_free_workspace_layout (&layout1);
+  meta_workspace_manager_free_workspace_layout (&layout2);
 
-   meta_compositor_switch_workspace (comp, old, workspace, direction);
+  meta_compositor_switch_workspace (comp, old, workspace, direction);
 
   /* This needs to be done after telling the compositor we are switching
    * workspaces since focusing a window will cause it to be immediately
@@ -708,8 +751,8 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
       meta_workspace_focus_default_window (workspace, NULL, timestamp);
     }
 
-   meta_workspace_manager_workspace_switched (workspace->manager, current_space,
-                                              new_space, direction);
+  meta_workspace_manager_workspace_switched (workspace->manager, current_space,
+                                             new_space, direction);
 }
 
 void
