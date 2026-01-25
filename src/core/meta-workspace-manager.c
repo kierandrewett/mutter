@@ -28,6 +28,9 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "backends/meta-backend-private.h"
+#include "backends/meta-monitor-manager-private.h"
+#include "core/display-private.h"
 #include "core/window-private.h"
 #include "core/workspace-private.h"
 #include "meta/meta-enum-types.h"
@@ -35,6 +38,11 @@
 #include "meta/util.h"
 
 G_DEFINE_TYPE (MetaWorkspaceManager, meta_workspace_manager, G_TYPE_OBJECT)
+
+/* Forward declarations */
+static void meta_workspace_manager_setup_per_monitor_workspaces (MetaWorkspaceManager *workspace_manager);
+static void on_monitors_changed (MetaMonitorManager   *monitor_manager,
+                                 MetaWorkspaceManager *workspace_manager);
 
 enum
 {
@@ -54,7 +62,8 @@ enum
   PROP_LAYOUT_COLUMNS,
   PROP_LAYOUT_ROWS,
 
-  PROP_N_WORKSPACES
+  PROP_N_WORKSPACES,
+  PROP_PER_MONITOR_WORKSPACES
 };
 
 static guint workspace_manager_signals [LAST_SIGNAL] = { 0 };
@@ -100,6 +109,9 @@ meta_workspace_manager_get_property (GObject    *object,
       break;
     case PROP_N_WORKSPACES:
       g_value_set_int (value, meta_workspace_manager_get_n_workspaces (workspace_manager));
+      break;
+    case PROP_PER_MONITOR_WORKSPACES:
+      g_value_set_boolean (value, workspace_manager->per_monitor_workspaces);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -208,6 +220,14 @@ meta_workspace_manager_class_init (MetaWorkspaceManagerClass *klass)
                                    g_param_spec_int ("n-workspaces", NULL, NULL,
                                                      1, G_MAXINT, 1,
                                                      G_PARAM_READABLE));
+
+  g_object_class_install_property (object_class,
+                                   PROP_PER_MONITOR_WORKSPACES,
+                                   g_param_spec_boolean ("per-monitor-workspaces",
+                                                         "Per-monitor workspaces",
+                                                         "Whether each monitor has its own independent workspaces",
+                                                         FALSE,
+                                                         G_PARAM_READABLE | G_PARAM_STATIC_STRINGS));
 }
 
 static void
@@ -249,11 +269,20 @@ meta_workspace_manager_new (MetaDisplay *display)
 
   if (workspace_manager->per_monitor_workspaces)
     {
+      MetaContext *context = meta_display_get_context (display);
+      MetaBackend *backend = meta_context_get_backend (context);
+      MetaMonitorManager *monitor_manager = meta_backend_get_monitor_manager (backend);
+      
       workspace_manager->monitor_workspace_states =
         g_hash_table_new_full (g_direct_hash,
-                               g_direct_equal,
-                               NULL,
-                               free_monitor_workspace_state);
+                              g_direct_equal,
+                              NULL,
+                              free_monitor_workspace_state);
+      
+      /* Connect to monitors-changed signal to setup workspaces when monitors are configured */
+      g_signal_connect (monitor_manager, "monitors-changed",
+                       G_CALLBACK (on_monitors_changed),
+                       workspace_manager);
     }
 
   /* This is the default layout extracted from default
@@ -285,18 +314,176 @@ meta_workspace_manager_init_workspaces (MetaWorkspaceManager *workspace_manager)
 
   g_return_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager));
 
-  if (meta_prefs_get_dynamic_workspaces ())
-    /* This will be properly updated using _NET_NUMBER_OF_DESKTOPS
-     * (if set) in meta_x11_display_new () */
-    num = 1;
+  /* If per-monitor workspaces is enabled and monitors are ready, set them up now */
+  if (workspace_manager->per_monitor_workspaces)
+    {
+      MetaContext *context = meta_display_get_context (workspace_manager->display);
+      MetaBackend *backend = meta_context_get_backend (context);
+      MetaMonitorManager *monitor_manager = meta_backend_get_monitor_manager (backend);
+      GList *logical_monitors = meta_monitor_manager_get_logical_monitors (monitor_manager);
+      
+      if (logical_monitors)
+        meta_workspace_manager_setup_per_monitor_workspaces (workspace_manager);
+    }
   else
-    num = meta_prefs_get_num_workspaces ();
+    {
+      if (meta_prefs_get_dynamic_workspaces ())
+        /* This will be properly updated using _NET_NUMBER_OF_DESKTOPS
+         * (if set) in meta_x11_display_new () */
+        num = 1;
+      else
+        num = meta_prefs_get_num_workspaces ();
 
-  meta_workspace_manager_update_num_workspaces (workspace_manager, META_CURRENT_TIME, num);
-
-  meta_workspace_activate (workspace_manager->workspaces->data, META_CURRENT_TIME);
+      meta_workspace_manager_update_num_workspaces (workspace_manager, META_CURRENT_TIME, num);
+      meta_workspace_activate (workspace_manager->workspaces->data, META_CURRENT_TIME);
+    }
 
   meta_workspace_manager_reload_work_areas (workspace_manager);
+}
+
+/**
+ * meta_workspace_manager_setup_per_monitor_workspaces:
+ * @workspace_manager: a #MetaWorkspaceManager
+ *
+ * Initialize per-monitor workspaces. Creates initial workspaces for each
+ * monitor when per-monitor-workspaces mode is enabled. Should be called
+ * after monitors are configured.
+ */
+void
+meta_workspace_manager_setup_per_monitor_workspaces (MetaWorkspaceManager *workspace_manager)
+{
+  MetaBackend *backend;
+  MetaMonitorManager *monitor_manager;
+  GList *logical_monitors, *l;
+  int num_workspaces;
+  
+  g_return_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager));
+  
+  if (!workspace_manager->per_monitor_workspaces)
+    return; /* Not in per-monitor mode */
+  
+  MetaContext *context = meta_display_get_context (workspace_manager->display);
+  backend = meta_context_get_backend (context);
+  monitor_manager = meta_backend_get_monitor_manager (backend);
+  logical_monitors = meta_monitor_manager_get_logical_monitors (monitor_manager);
+  
+  if (!logical_monitors)
+    return; /* No monitors yet */
+  
+  meta_topic (META_DEBUG_WORKSPACES,
+              "Setting up per-monitor workspaces for %d monitors",
+              g_list_length (logical_monitors));
+  
+  /* Determine number of workspaces per monitor */
+  if (meta_prefs_get_dynamic_workspaces ())
+    num_workspaces = 1;
+  else
+    num_workspaces = meta_prefs_get_num_workspaces ();
+  
+  /* Clear any existing global workspaces created during init */
+  while (workspace_manager->workspaces)
+    {
+      MetaWorkspace *ws = workspace_manager->workspaces->data;
+      workspace_manager->workspaces = g_list_remove (workspace_manager->workspaces, ws);
+      g_object_unref (ws);
+    }
+  
+  /* Create workspaces for each monitor */
+  for (l = logical_monitors; l; l = l->next)
+    {
+      MetaLogicalMonitor *monitor = l->data;
+      MetaMonitorWorkspaceState *state;
+      int monitor_number;
+      int i;
+      
+      monitor_number = meta_logical_monitor_get_number (monitor);
+      
+      state = g_new0 (MetaMonitorWorkspaceState, 1);
+      state->workspaces = NULL;
+      state->active_workspace = NULL;
+      
+      /* Use monitor pointer as hash key to match lookup in internal APIs */
+      g_hash_table_insert (workspace_manager->monitor_workspace_states,
+                          monitor, state);
+      
+      /* Create initial workspaces for this monitor */
+      for (i = 0; i < num_workspaces; i++)
+        {
+          MetaWorkspace *workspace = meta_workspace_new (workspace_manager);
+          workspace->visible_on_monitor = monitor;
+          workspace->monitor_index = i;
+          
+          /* Add to monitor's list (workspace already added to global pool by meta_workspace_new) */
+          state->workspaces = g_list_append (state->workspaces, workspace);
+          
+          meta_topic (META_DEBUG_WORKSPACES,
+                      "Created workspace %d for monitor %d (global index %d)",
+                      i, meta_logical_monitor_get_number (monitor),
+                      g_list_length (workspace_manager->workspaces) - 1);
+        }
+      
+      /* Activate first workspace on each monitor */
+      if (state->workspaces)
+        state->active_workspace = state->workspaces->data;
+    }
+  
+  /* Set global active workspace to first monitor's first workspace */
+  if (logical_monitors)
+    {
+      MetaLogicalMonitor *first_monitor = logical_monitors->data;
+      MetaMonitorWorkspaceState *state =
+        g_hash_table_lookup (workspace_manager->monitor_workspace_states,
+                            first_monitor);
+      
+      if (state && state->active_workspace)
+        workspace_manager->active_workspace = state->active_workspace;
+    }
+  
+  meta_topic (META_DEBUG_WORKSPACES,
+              "Per-monitor workspaces setup complete with %d monitors",
+              g_list_length (logical_monitors));
+}
+
+/**
+ * on_monitors_changed:
+ * @monitor_manager: the monitor manager
+ * @workspace_manager: the workspace manager
+ *
+ * Signal handler called when monitor configuration changes.
+ * Sets up per-monitor workspaces if they haven't been initialized yet.
+ */
+static void
+on_monitors_changed (MetaMonitorManager   *monitor_manager,
+                     MetaWorkspaceManager *workspace_manager)
+{
+  GList *logical_monitors;
+  
+  if (!workspace_manager->per_monitor_workspaces)
+    return;
+  
+  logical_monitors = meta_monitor_manager_get_logical_monitors (monitor_manager);
+  if (!logical_monitors)
+    {
+      meta_topic (META_DEBUG_WORKSPACES,
+                  "Monitors changed but no logical monitors available yet");
+      return;
+    }
+  
+  /* Check if we need to initialize */
+  if (g_hash_table_size (workspace_manager->monitor_workspace_states) == 0)
+    {
+      meta_topic (META_DEBUG_WORKSPACES,
+                  "Monitors became available (%d monitors), setting up per-monitor workspaces",
+                  g_list_length (logical_monitors));
+      meta_workspace_manager_setup_per_monitor_workspaces (workspace_manager);
+    }
+  else
+    {
+      /* TODO: Handle monitor hotplug - for now just log */
+      meta_topic (META_DEBUG_WORKSPACES,
+                  "Monitors changed (now %d monitors), per-monitor workspaces already set up",
+                  g_list_length (logical_monitors));
+    }
 }
 
 int
@@ -1109,18 +1296,18 @@ meta_workspace_manager_get_layout_rows (MetaWorkspaceManager *workspace_manager)
 /* Per-monitor workspaces API */
 
 /**
- * meta_workspace_manager_get_workspaces_for_monitor:
+ * meta_workspace_manager_get_workspaces_for_logical_monitor:
  * @workspace_manager: A #MetaWorkspaceManager
  * @monitor: The logical monitor
  *
- * Returns the list of workspaces visible on the given monitor in per-monitor
+ * Internal function: Returns the list of workspaces visible on the given monitor in per-monitor
  * workspace mode. In classic (global) mode, returns NULL.
  *
  * Returns: (transfer none) (nullable): List of workspaces on the monitor, or NULL
  */
 GList *
-meta_workspace_manager_get_workspaces_for_monitor (MetaWorkspaceManager *workspace_manager,
-                                                   MetaLogicalMonitor   *monitor)
+meta_workspace_manager_get_workspaces_for_logical_monitor (MetaWorkspaceManager *workspace_manager,
+                                                           MetaLogicalMonitor   *monitor)
 {
   MetaMonitorWorkspaceState *state;
 
@@ -1139,17 +1326,17 @@ meta_workspace_manager_get_workspaces_for_monitor (MetaWorkspaceManager *workspa
 }
 
 /**
- * meta_workspace_manager_get_active_workspace_for_monitor:
+ * meta_workspace_manager_get_active_workspace_for_logical_monitor:
  * @workspace_manager: A #MetaWorkspaceManager
  * @monitor: The logical monitor
  *
- * Returns the currently active workspace on the given monitor in per-monitor
+ * Internal function: Returns the currently active workspace on the given monitor in per-monitor
  * workspace mode. In classic (global) mode, returns the global active workspace.
  *
  * Returns: (transfer none) (nullable): Active workspace on the monitor
  */
 MetaWorkspace *
-meta_workspace_manager_get_active_workspace_for_monitor (
+meta_workspace_manager_get_active_workspace_for_logical_monitor (
   MetaWorkspaceManager *workspace_manager,
   MetaLogicalMonitor   *monitor)
 {
@@ -1170,19 +1357,19 @@ meta_workspace_manager_get_active_workspace_for_monitor (
 }
 
 /**
- * meta_workspace_manager_append_new_workspace_for_monitor:
+ * meta_workspace_manager_append_new_workspace_for_logical_monitor:
  * @workspace_manager: A #MetaWorkspaceManager
  * @monitor: The logical monitor
  * @activate: %TRUE to activate the new workspace
  * @timestamp: Timestamp for the activation
  *
- * Creates a new workspace and associates it with the given monitor.
+ * Internal function: Creates a new workspace and associates it with the given monitor.
  * Only works in per-monitor workspace mode.
  *
  * Returns: (transfer none) (nullable): The newly created workspace, or NULL
  */
 MetaWorkspace *
-meta_workspace_manager_append_new_workspace_for_monitor (
+meta_workspace_manager_append_new_workspace_for_logical_monitor (
   MetaWorkspaceManager *workspace_manager,
   MetaLogicalMonitor   *monitor,
   gboolean              activate,
@@ -1190,6 +1377,7 @@ meta_workspace_manager_append_new_workspace_for_monitor (
 {
   MetaMonitorWorkspaceState *state;
   MetaWorkspace *workspace;
+  int monitor_number;
 
   g_return_val_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager), NULL);
 
@@ -1201,10 +1389,12 @@ meta_workspace_manager_append_new_workspace_for_monitor (
 
   g_return_val_if_fail (monitor != NULL, NULL);
 
-  state = g_hash_table_lookup (workspace_manager->monitor_workspace_states, monitor);
+  monitor_number = meta_logical_monitor_get_number (monitor);
+  state = g_hash_table_lookup (workspace_manager->monitor_workspace_states,
+                               monitor);
   if (!state)
     {
-      g_warning ("No workspace state found for monitor");
+      g_warning ("No workspace state found for monitor %d", monitor_number);
       return NULL;
     }
 
@@ -1233,3 +1423,300 @@ meta_workspace_manager_append_new_workspace_for_monitor (
 
   return workspace;
 }
+
+/* Internal helper - gets monitor by index */
+static MetaLogicalMonitor *
+get_monitor_by_index (MetaWorkspaceManager *workspace_manager,
+                     int                   monitor_index)
+{
+  MetaBackend *backend;
+  MetaMonitorManager *monitor_manager;
+  GList *logical_monitors;
+  
+  backend = meta_context_get_backend (meta_display_get_context (workspace_manager->display));
+  monitor_manager = meta_backend_get_monitor_manager (backend);
+  logical_monitors = meta_monitor_manager_get_logical_monitors (monitor_manager);
+  
+  return g_list_nth_data (logical_monitors, monitor_index);
+}
+
+/**
+ * meta_workspace_manager_get_workspaces_for_monitor:
+ * @workspace_manager: a #MetaWorkspaceManager
+ * @monitor_index: index of the monitor
+ *
+ * Gets the list of workspaces associated with a specific monitor in per-monitor mode.
+ * In classic mode, returns all workspaces.
+ *
+ * Returns: (transfer none) (element-type MetaWorkspace): List of workspaces for the monitor
+ */
+GList *
+meta_workspace_manager_get_workspaces_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                   int                   monitor_index)
+{
+  MetaLogicalMonitor *monitor;
+  MetaMonitorWorkspaceState *state;
+  
+  g_return_val_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager), NULL);
+  
+  /* Classic mode: return all workspaces */
+  if (!workspace_manager->per_monitor_workspaces)
+    return workspace_manager->workspaces;
+  
+  /* Per-monitor mode: return workspaces for specific monitor */
+  monitor = get_monitor_by_index (workspace_manager, monitor_index);
+  if (!monitor)
+    {
+      g_warning ("Invalid monitor index %d", monitor_index);
+      return NULL;
+    }
+  
+  state = g_hash_table_lookup (workspace_manager->monitor_workspace_states,
+                               monitor);
+  if (!state)
+    {
+      g_warning ("No workspace state for monitor %d", monitor_index);
+      return NULL;
+    }
+  
+  return state->workspaces;
+}
+
+/**
+ * meta_workspace_manager_get_active_workspace_for_monitor:
+ * @workspace_manager: a #MetaWorkspaceManager
+ * @monitor_index: index of the monitor
+ *
+ * Gets the currently active workspace on a specific monitor in per-monitor mode.
+ * In classic mode, returns the global active workspace.
+ *
+ * Returns: (transfer none): Active workspace for the monitor
+ */
+MetaWorkspace *
+meta_workspace_manager_get_active_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                         int                   monitor_index)
+{
+  MetaLogicalMonitor *monitor;
+  MetaMonitorWorkspaceState *state;
+  
+  g_return_val_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager), NULL);
+  
+  /* Classic mode: return global active workspace */
+  if (!workspace_manager->per_monitor_workspaces)
+    return workspace_manager->active_workspace;
+  
+  /* Per-monitor mode: return active workspace for specific monitor */
+  monitor = get_monitor_by_index (workspace_manager, monitor_index);
+  if (!monitor)
+    {
+      g_warning ("Invalid monitor index %d", monitor_index);
+      return workspace_manager->active_workspace;  /* Fallback */
+    }
+  
+  state = g_hash_table_lookup (workspace_manager->monitor_workspace_states,
+                               monitor);
+  if (!state)
+    {
+      g_warning ("No workspace state for monitor %d", monitor_index);
+      return workspace_manager->active_workspace;  /* Fallback */
+    }
+  
+  return state->active_workspace;
+}
+
+/**
+ * meta_workspace_manager_append_new_workspace_for_monitor:
+ * @workspace_manager: a #MetaWorkspaceManager
+ * @monitor_index: index of the monitor
+ * @activate: whether to activate the new workspace
+ * @timestamp: timestamp for the operation
+ *
+ * Creates a new workspace on a specific monitor in per-monitor mode.
+ * In classic mode, creates a global workspace.
+ *
+ * Returns: (transfer none): The newly created workspace
+ */
+MetaWorkspace *
+meta_workspace_manager_append_new_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                        int                   monitor_index,
+                                                        gboolean              activate,
+                                                        guint32               timestamp)
+{
+  MetaLogicalMonitor *monitor;
+  MetaMonitorWorkspaceState *state;
+  MetaWorkspace *workspace;
+  
+  g_return_val_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager), NULL);
+  
+  /* Classic mode: delegate to regular append */
+  if (!workspace_manager->per_monitor_workspaces)
+    return meta_workspace_manager_append_new_workspace (workspace_manager, activate, timestamp);
+  
+  /* Per-monitor mode: create workspace for specific monitor */
+  monitor = get_monitor_by_index (workspace_manager, monitor_index);
+  if (!monitor)
+    {
+      g_warning ("Invalid monitor index %d, creating global workspace", monitor_index);
+      return meta_workspace_manager_append_new_workspace (workspace_manager, activate, timestamp);
+    }
+  
+  state = g_hash_table_lookup (workspace_manager->monitor_workspace_states,
+                               monitor);
+  if (!state)
+    {
+      g_warning ("No workspace state for monitor %d", monitor_index);
+      return NULL;
+    }
+  
+  /* Create new workspace */
+  workspace = meta_workspace_new (workspace_manager);
+  
+  /* Associate with monitor */
+  workspace->visible_on_monitor = monitor;
+  workspace->monitor_index = g_list_length (state->workspaces);
+  
+  /* Add to monitor's workspace list */
+  state->workspaces = g_list_append (state->workspaces, workspace);
+  
+  meta_topic (META_DEBUG_WORKSPACES,
+              "Created workspace %d for monitor %d",
+              meta_workspace_index (workspace),
+              monitor_index);
+  
+  /* Emit workspace-added signal */
+  g_signal_emit (workspace_manager,
+                workspace_manager_signals[WORKSPACE_ADDED], 0,
+                meta_workspace_index (workspace));
+  
+  if (activate)
+    meta_workspace_activate (workspace, timestamp);
+  
+  return workspace;
+}
+
+/**
+ * meta_workspace_manager_move_workspace_to_monitor:
+ * @workspace_manager: a #MetaWorkspaceManager
+ * @workspace: the workspace to move
+ * @target_monitor_index: target monitor index
+ * @timestamp: timestamp for the operation
+ *
+ * Moves a workspace from one monitor to another in per-monitor mode.
+ * All windows on the workspace are moved to the target monitor.
+ * In classic mode, this function does nothing.
+ */
+void
+meta_workspace_manager_move_workspace_to_monitor (MetaWorkspaceManager *workspace_manager,
+                                                  MetaWorkspace        *workspace,
+                                                  int                   target_monitor_index,
+                                                  guint32               timestamp)
+{
+  MetaLogicalMonitor *source_monitor, *target_monitor;
+  MetaMonitorWorkspaceState *source_state, *target_state;
+  GList *windows, *l;
+  
+  g_return_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager));
+  g_return_if_fail (META_IS_WORKSPACE (workspace));
+  
+  /* Only supported in per-monitor mode */
+  if (!workspace_manager->per_monitor_workspaces)
+    {
+      g_warning ("move_workspace_to_monitor only supported in per-monitor mode");
+      return;
+    }
+  
+  source_monitor = workspace->visible_on_monitor;
+  if (!source_monitor)
+    {
+      g_warning ("Workspace not associated with any monitor");
+      return;
+    }
+  
+  target_monitor = get_monitor_by_index (workspace_manager, target_monitor_index);
+  if (!target_monitor)
+    {
+      g_warning ("Invalid target monitor index %d", target_monitor_index);
+      return;
+    }
+  
+  /* Already on target monitor */
+  if (source_monitor == target_monitor)
+    return;
+  
+  source_state = g_hash_table_lookup (workspace_manager->monitor_workspace_states,
+                                     source_monitor);
+  target_state = g_hash_table_lookup (workspace_manager->monitor_workspace_states,
+                                     target_monitor);
+  
+  if (!source_state || !target_state)
+    {
+      g_warning ("Missing workspace state for monitors");
+      return;
+    }
+  
+  meta_topic (META_DEBUG_WORKSPACES,
+              "Moving workspace %d from monitor %d to monitor %d",
+              meta_workspace_index (workspace),
+              meta_logical_monitor_get_number (source_monitor),
+              target_monitor_index);
+  
+  /* Remove from source monitor */
+  source_state->workspaces = g_list_remove (source_state->workspaces, workspace);
+  
+  /* Update monitor indices for remaining workspaces on source monitor */
+  for (l = source_state->workspaces; l; l = l->next)
+    {
+      MetaWorkspace *ws = l->data;
+      ws->monitor_index = g_list_index (source_state->workspaces, ws);
+    }
+  
+  /* Add to target monitor */
+  target_state->workspaces = g_list_append (target_state->workspaces, workspace);
+  workspace->visible_on_monitor = target_monitor;
+  workspace->monitor_index = g_list_length (target_state->workspaces) - 1;
+  
+  /* Move all windows on this workspace to target monitor */
+  windows = meta_workspace_list_windows (workspace);
+  for (l = windows; l; l = l->next)
+    {
+      MetaWindow *window = l->data;
+      
+      /* Skip sticky windows - they appear on all monitors */
+      if (window->on_all_workspaces)
+        continue;
+      
+      meta_topic (META_DEBUG_WORKSPACES,
+                  "Moving window %s to monitor %d with workspace",
+                  window->desc,
+                  target_monitor_index);
+      
+      /* Move window to target monitor */
+      meta_window_move_to_monitor (window, target_monitor_index);
+    }
+  
+  /* If the moved workspace was active on source monitor, activate another workspace there */
+  if (source_state->active_workspace == workspace)
+    {
+      if (source_state->workspaces)
+        {
+          /* Activate first remaining workspace on source monitor */
+          MetaWorkspace *fallback = source_state->workspaces->data;
+          source_state->active_workspace = fallback;
+          /* Note: workspace active property notification happens via meta_workspace_activate */
+        }
+      else
+        {
+          source_state->active_workspace = NULL;
+        }
+    }
+  
+  /* Emit signal for UI updates */
+  g_signal_emit (workspace_manager,
+                workspace_manager_signals[WORKSPACES_REORDERED], 0);
+  
+  meta_topic (META_DEBUG_WORKSPACES,
+              "Workspace %d moved to monitor %d successfully",
+              meta_workspace_index (workspace),
+              target_monitor_index);
+}
+

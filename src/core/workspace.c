@@ -235,6 +235,10 @@ meta_workspace_new (MetaWorkspaceManager *workspace_manager)
   workspace->monitor_edges = NULL;
   workspace->list_containing_self = g_list_prepend (NULL, workspace);
 
+  /* Per-monitor workspace fields */
+  // workspace->visible_on_monitor = NULL;
+  // workspace->monitor_index = -1;
+
   workspace->builtin_struts = NULL;
   workspace->all_struts = NULL;
 
@@ -578,18 +582,71 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
               meta_workspace_index (workspace));
 
   /* Per-monitor workspace mode: activate workspace only on its assigned monitor */
-  if (is_per_monitor_mode (workspace->manager) && workspace->visible_on_monitor)
+  if (is_per_monitor_mode (workspace->manager))
     {
-      MetaLogicalMonitor *monitor = workspace->visible_on_monitor;
+      MetaLogicalMonitor *monitor = NULL;
       MetaWorkspace *old_workspace;
       MetaMonitorWorkspaceState *state;
       MetaWindowDrag *window_drag_local;
       MetaWindow *move_window_local;
+      int monitor_number;
+      GHashTableIter iter;
+      gpointer key, value;
       
-      state = g_hash_table_lookup (workspace->manager->monitor_workspace_states, monitor);
+      /* Determine which monitor this workspace belongs to */
+      if (workspace->visible_on_monitor)
+        {
+          /* Workspace is already visible on a monitor */
+          monitor = workspace->visible_on_monitor;
+        }
+      else
+        {
+          /* Search for which monitor's workspace list contains this workspace */
+          g_hash_table_iter_init (&iter, workspace->manager->monitor_workspace_states);
+          while (g_hash_table_iter_next (&iter, &key, &value))
+            {
+              MetaMonitorWorkspaceState *check_state = value;
+              if (g_list_find (check_state->workspaces, workspace))
+                {
+                  /* Found the monitor this workspace belongs to */
+                  monitor_number = GPOINTER_TO_INT (key);
+                  MetaContext *context = meta_display_get_context (workspace->display);
+                  MetaBackend *backend = meta_context_get_backend (context);
+                  MetaMonitorManager *monitor_manager = meta_backend_get_monitor_manager (backend);
+                  GList *logical_monitors = meta_monitor_manager_get_logical_monitors (monitor_manager);
+                  GList *l;
+                  
+                  for (l = logical_monitors; l; l = l->next)
+                    {
+                      MetaLogicalMonitor *lm = l->data;
+                      if (meta_logical_monitor_get_number (lm) == monitor_number)
+                        {
+                          monitor = lm;
+                          break;
+                        }
+                    }
+                  break;
+                }
+            }
+        }
+      
+      if (!monitor)
+        {
+          /* Workspace not found in any monitor's list - shouldn't happen, but fall back to global mode */
+          g_critical ("Workspace %d not found in any monitor's workspace list in per-monitor mode",
+                      meta_workspace_index (workspace));
+          goto global_activation;
+        }
+      
+      monitor_number = meta_logical_monitor_get_number (monitor);
+      state = g_hash_table_lookup (workspace->manager->monitor_workspace_states,
+                                   monitor);
       if (!state)
         {
-          g_warning ("No workspace state found for monitor");
+          g_warning ("No workspace state found for monitor %d (workspace %d has visible_on_monitor=%p)",
+                     monitor_number,
+                     meta_workspace_index (workspace),
+                     workspace->visible_on_monitor);
           return;
         }
       
@@ -626,6 +683,10 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
       /* Update monitor workspace state */
       state->active_workspace = workspace;
       
+      g_object_notify_by_pspec (G_OBJECT (workspace), obj_props[PROP_ACTIVE]);
+      if (old_workspace)
+        g_object_notify_by_pspec (G_OBJECT (old_workspace), obj_props[PROP_ACTIVE]);
+      
       /* Update window visibility for this monitor */
       if (old_workspace)
         meta_workspace_queue_calc_showing (old_workspace);
@@ -654,6 +715,7 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
       return;
     }
 
+global_activation:
   /* Classic global workspace mode continues below... */
 
   if (workspace->manager->active_workspace == workspace)
@@ -724,11 +786,36 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
   comp = meta_display_get_compositor (workspace->display);
   direction = 0;
 
-  current_space = meta_workspace_index (old);
-  new_space = meta_workspace_index (workspace);
-  num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
-  meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
-                                                current_space, &layout1);
+   /* In per-monitor mode, use monitor-specific indices and counts.
+    * In classic mode, use global indices and counts. */
+   if (meta_prefs_get_per_monitor_workspaces () &&
+       workspace->visible_on_monitor != NULL &&
+       old->visible_on_monitor == workspace->visible_on_monitor)
+     {
+       /* Both workspaces on same monitor - use per-monitor indices */
+       current_space = old->monitor_index;
+       new_space = workspace->monitor_index;
+       
+       /* Get number of workspaces on this monitor */
+       GList *workspaces_on_monitor = 
+         meta_workspace_manager_get_workspaces_for_logical_monitor (
+           workspace->manager, workspace->visible_on_monitor);
+       num_workspaces = g_list_length (workspaces_on_monitor);
+       
+       meta_topic (META_DEBUG_WORKSPACES,
+                   "Per-monitor workspace switch on monitor %p: workspace %d -> %d (of %d total)",
+                   workspace->visible_on_monitor, current_space, new_space, num_workspaces);
+     }
+   else
+     {
+       /* Classic mode or cross-monitor switch - use global indices */
+       current_space = meta_workspace_index (old);
+       new_space = meta_workspace_index (workspace);
+       num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
+     }
+   
+   meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
+                                                 current_space, &layout1);
 
   meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
                                                 new_space, &layout2);
@@ -1362,10 +1449,34 @@ meta_workspace_get_neighbor (MetaWorkspace      *workspace,
 {
   MetaWorkspaceLayout layout;
   int i, current_space, num_workspaces;
+  GList *workspaces_on_monitor = NULL;
   gboolean ltr;
 
-  current_space = meta_workspace_index (workspace);
-  num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
+  /* In per-monitor mode, calculate neighbor within the monitor's workspace list.
+   * In classic mode, use global workspace list. */
+  if (meta_prefs_get_per_monitor_workspaces () &&
+      workspace->visible_on_monitor != NULL)
+    {
+      /* Per-monitor mode: use monitor-specific index and count */
+      current_space = workspace->monitor_index;
+      
+      workspaces_on_monitor = 
+        meta_workspace_manager_get_workspaces_for_logical_monitor (
+          workspace->manager, workspace->visible_on_monitor);
+      num_workspaces = g_list_length (workspaces_on_monitor);
+      
+      meta_topic (META_DEBUG_WORKSPACES,
+                  "Per-monitor neighbor search: workspace %d of %d on monitor %p (global index %d)",
+                  current_space, num_workspaces, workspace->visible_on_monitor,
+                  meta_workspace_index (workspace));
+    }
+  else
+    {
+      /* Classic mode: use global index and count */
+      current_space = meta_workspace_index (workspace);
+      num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
+    }
+  
   meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
                                                 current_space, &layout);
 
@@ -1416,7 +1527,42 @@ meta_workspace_get_neighbor (MetaWorkspace      *workspace,
 
   meta_workspace_manager_free_workspace_layout (&layout);
 
-  return meta_workspace_manager_get_workspace_by_index (workspace->manager, i);
+  /* In per-monitor mode, convert monitor-local index back to workspace object.
+   * In classic mode, just use the global index. */
+  if (meta_prefs_get_per_monitor_workspaces () &&
+      workspace->visible_on_monitor != NULL)
+    {
+      /* Debug: print all workspaces in the list */
+      meta_topic (META_DEBUG_WORKSPACES,
+                  "Looking up neighbor at index %d from list of %d workspaces:",
+                  i, g_list_length (workspaces_on_monitor));
+      for (GList *l = workspaces_on_monitor; l != NULL; l = l->next)
+        {
+          MetaWorkspace *ws = l->data;
+          meta_topic (META_DEBUG_WORKSPACES,
+                      "  - monitor_index %d, global index %d",
+                      ws->monitor_index, meta_workspace_index (ws));
+        }
+      
+      MetaWorkspace *neighbor = g_list_nth_data (workspaces_on_monitor, i);
+      
+      if (neighbor == NULL)
+        {
+          g_warning ("Failed to find neighbor workspace at index %d on monitor %p",
+                     i, workspace->visible_on_monitor);
+          return workspace;
+        }
+      
+      meta_topic (META_DEBUG_WORKSPACES,
+                  "Returning neighbor: monitor_index %d, global index %d",
+                  neighbor->monitor_index, meta_workspace_index (neighbor));
+      
+      return neighbor;
+    }
+  else
+    {
+      return meta_workspace_manager_get_workspace_by_index (workspace->manager, i);
+    }
 }
 
 static MetaWindow *

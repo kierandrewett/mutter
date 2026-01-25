@@ -114,15 +114,15 @@ void meta_workspace_manager_update_num_workspaces (MetaWorkspaceManager *workspa
                                                    guint32               timestamp,
 int new_num);
 
-/* Per-monitor workspaces API */
-GList * meta_workspace_manager_get_workspaces_for_monitor (MetaWorkspaceManager *workspace_manager,
-                                                           MetaLogicalMonitor   *monitor);
+/* Internal per-monitor workspaces API - uses MetaLogicalMonitor directly */
+GList * meta_workspace_manager_get_workspaces_for_logical_monitor (MetaWorkspaceManager *workspace_manager,
+                                                                   MetaLogicalMonitor   *monitor);
 
-MetaWorkspace * meta_workspace_manager_get_active_workspace_for_monitor (
+MetaWorkspace * meta_workspace_manager_get_active_workspace_for_logical_monitor (
   MetaWorkspaceManager *workspace_manager,
   MetaLogicalMonitor   *monitor);
 
-MetaWorkspace * meta_workspace_manager_append_new_workspace_for_monitor (
+MetaWorkspace * meta_workspace_manager_append_new_workspace_for_logical_monitor (
   MetaWorkspaceManager *workspace_manager,
   MetaLogicalMonitor   *monitor,
   gboolean              activate,
