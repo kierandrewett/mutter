@@ -582,10 +582,19 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
     {
       MetaLogicalMonitor *monitor = workspace->visible_on_monitor;
       MetaWorkspace *old_workspace;
-
-      old_workspace = meta_workspace_manager_get_active_workspace_for_monitor (
-        workspace->manager, monitor);
-
+      MetaMonitorWorkspaceState *state;
+      MetaWindowDrag *window_drag_local;
+      MetaWindow *move_window_local;
+      
+      state = g_hash_table_lookup (workspace->manager->monitor_workspace_states, monitor);
+      if (!state)
+        {
+          g_warning ("No workspace state found for monitor");
+          return;
+        }
+      
+      old_workspace = state->active_workspace;
+      
       if (old_workspace == workspace)
         {
           if (focus_this)
@@ -598,17 +607,50 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
                   meta_logical_monitor_get_number (monitor),
                   old_workspace ? meta_workspace_index (old_workspace) : -1,
                   meta_workspace_index (workspace));
-
-      /* TODO: Implement per-monitor window visibility updates */
-      /* TODO: Implement per-monitor compositor effects */
-      /* TODO: Update monitor workspace state */
-
-      /* For now, just handle focus */
+      
+      /* Handle window being moved during workspace switch */
+      window_drag_local =
+        meta_compositor_get_current_window_drag (workspace->display->compositor);
+      
+      move_window_local = NULL;
+      if (window_drag_local &&
+          meta_grab_op_is_moving (meta_window_drag_get_grab_op (window_drag_local)))
+        move_window_local = meta_window_drag_get_window (window_drag_local);
+      
+      if (move_window_local != NULL)
+        {
+          if (!meta_window_located_on_workspace (move_window_local, workspace))
+            meta_window_change_workspace (move_window_local, workspace);
+        }
+      
+      /* Update monitor workspace state */
+      state->active_workspace = workspace;
+      
+      /* Update window visibility for this monitor */
+      if (old_workspace)
+        meta_workspace_queue_calc_showing (old_workspace);
+      meta_workspace_queue_calc_showing (workspace);
+      
+      /* TODO: Implement per-monitor compositor switch animation */
+      /* For now, skip compositor animation - will implement in future commit */
+      
+      /* Handle focus */
       if (focus_this)
         meta_window_activate (focus_this, timestamp);
+      else if (move_window_local)
+        meta_window_raise (move_window_local);
       else
-        meta_workspace_focus_default_window (workspace, NULL, timestamp);
-
+        {
+          meta_topic (META_DEBUG_FOCUS, "Focusing default window on new workspace (per-monitor)");
+          meta_workspace_focus_default_window (workspace, NULL, timestamp);
+        }
+      
+      /* Emit workspace-switched signal with monitor information */
+      meta_workspace_manager_workspace_switched (workspace->manager,
+                                                 old_workspace ? meta_workspace_index (old_workspace) : -1,
+                                                 meta_workspace_index (workspace),
+                                                 0);  /* Direction not applicable for per-monitor */
+      
       return;
     }
 
