@@ -270,6 +270,7 @@ meta_wayland_tablet_tool_notify_details (MetaWaylandTabletTool *tool,
                                          struct wl_resource    *resource)
 {
   guint64 serial, id;
+  const char *name;
 
   zwp_tablet_tool_v2_send_type (resource,
                                 input_device_tool_get_type (tool->device_tool));
@@ -283,6 +284,9 @@ meta_wayland_tablet_tool_notify_details (MetaWaylandTabletTool *tool,
                                              (uint32_t) (id & G_MAXUINT32));
 
   meta_wayland_tablet_tool_notify_capabilities (tool, resource);
+  name = clutter_input_device_tool_get_name (tool->device_tool);
+  if (name && wl_resource_get_version (resource) >= ZWP_TABLET_TOOL_V2_NAME_SINCE_VERSION)
+    zwp_tablet_tool_v2_send_name (resource, name);
 
   zwp_tablet_tool_v2_send_done (resource);
 }

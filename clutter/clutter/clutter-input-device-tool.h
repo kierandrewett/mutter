@@ -49,6 +49,9 @@ CLUTTER_EXPORT
 guint64                    clutter_input_device_tool_get_serial    (ClutterInputDeviceTool *tool);
 
 CLUTTER_EXPORT
+const char*                clutter_input_device_tool_get_name    (ClutterInputDeviceTool *tool);
+
+CLUTTER_EXPORT
 ClutterInputDeviceToolType clutter_input_device_tool_get_tool_type (ClutterInputDeviceTool *tool);
 
 CLUTTER_EXPORT

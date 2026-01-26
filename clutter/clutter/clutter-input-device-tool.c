@@ -32,6 +32,8 @@ typedef struct _ClutterInputDeviceToolPrivate
   guint64 serial;
   guint64 id;
   ClutterInputAxisFlags axes;
+  gboolean has_eraser_button;
+  char *name;
 } ClutterInputDeviceToolPrivate;
 
 enum
@@ -41,6 +43,7 @@ enum
   PROP_SERIAL,
   PROP_ID,
   PROP_AXES,
+  PROP_NAME,
   PROP_LAST
 };
 
@@ -73,6 +76,9 @@ clutter_input_device_tool_set_property (GObject      *object,
     case PROP_AXES:
       priv->axes = g_value_get_flags (value);
       break;
+    case PROP_NAME:
+      priv->name = g_strdup (g_value_get_string (value));
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
@@ -103,9 +109,24 @@ clutter_input_device_tool_get_property (GObject    *object,
     case PROP_AXES:
       g_value_set_flags (value, priv->axes);
       break;
+    case PROP_NAME:
+      g_value_set_string (value, priv->name);
+      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
     }
+}
+
+static void
+clutter_input_device_tool_finalize (GObject *object)
+{
+  ClutterInputDeviceTool *tool = CLUTTER_INPUT_DEVICE_TOOL (object);
+  ClutterInputDeviceToolPrivate *priv;
+
+  priv = clutter_input_device_tool_get_instance_private (tool);
+  g_clear_pointer (&priv->name, g_free);
+
+  G_OBJECT_CLASS (clutter_input_device_tool_parent_class)->finalize (object);
 }
 
 static void
@@ -115,6 +136,7 @@ clutter_input_device_tool_class_init (ClutterInputDeviceToolClass *klass)
 
   gobject_class->set_property = clutter_input_device_tool_set_property;
   gobject_class->get_property = clutter_input_device_tool_get_property;
+  gobject_class->finalize = clutter_input_device_tool_finalize;
 
   props[PROP_TYPE] =
     g_param_spec_enum ("type", NULL, NULL,
@@ -139,6 +161,11 @@ clutter_input_device_tool_class_init (ClutterInputDeviceToolClass *klass)
     g_param_spec_flags ("axes", NULL, NULL,
                         CLUTTER_TYPE_INPUT_AXIS_FLAGS,
                         CLUTTER_INPUT_AXIS_FLAG_NONE,
+                        G_PARAM_READWRITE |
+                        G_PARAM_STATIC_STRINGS |
+                        G_PARAM_CONSTRUCT_ONLY);
+  props[PROP_NAME] =
+    g_param_spec_string ("name", NULL, NULL, NULL,
                         G_PARAM_READWRITE |
                         G_PARAM_STATIC_STRINGS |
                         G_PARAM_CONSTRUCT_ONLY);
@@ -172,6 +199,26 @@ clutter_input_device_tool_get_serial (ClutterInputDeviceTool *tool)
   return priv->serial;
 }
 
+/**
+ * clutter_input_device_tool_get_name:
+ * @tool: a #ClutterInputDeviceTool
+ *
+ * Gets the name of this tool (if any). This value can be displayed
+ * to the user.
+ *
+ * Returns (nullable): The tool name or %NULL if not available
+ **/
+const char *
+clutter_input_device_tool_get_name (ClutterInputDeviceTool *tool)
+{
+  ClutterInputDeviceToolPrivate *priv;
+
+  g_return_val_if_fail (CLUTTER_IS_INPUT_DEVICE_TOOL (tool), NULL);
+
+  priv = clutter_input_device_tool_get_instance_private (tool);
+
+  return priv->name;
+}
 
 /**
  * clutter_input_device_tool_get_tool_type:

@@ -142,6 +142,11 @@ SCRIPTS_DIR="$(dirname $0)"
 #      1.44
 #fi
 
+./$SCRIPTS_DIR/install-meson-project.sh \
+  "${OPTIONS[@]}" \
+  https://gitlab.freedesktop.org/whot/wayland-protocols.git \
+  wip/tablet-tool-name
+
  if ! gjs_require_symbol Gtk 4.0 Application.support_save
  then
     ./$SCRIPTS_DIR/install-meson-project.sh \
@@ -157,4 +162,13 @@ then
       "${OPTIONS[@]}" \
       https://gitlab.gnome.org/GNOME/gsettings-desktop-schemas \
       50.alpha
+fi
+
+# For libinput_tablet_tool_get_name
+if ! pkgconf --atleast-version 1.31 libinput
+then
+  ./$SCRIPTS_DIR/install-meson-project.sh \
+      "${OPTIONS[@]}" \
+      https://gitlab.freedesktop.org/libinput/libinput \
+      main
 fi
