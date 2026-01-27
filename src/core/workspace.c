@@ -661,8 +661,12 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
       
       if (old_workspace == workspace)
         {
+          /* Workspace already active - just focus the window if requested.
+           * Use meta_window_focus() instead of meta_window_activate() to avoid
+           * infinite recursion (meta_window_activate calls back to this function).
+           */
           if (focus_this)
-            meta_window_activate (focus_this, timestamp);
+            meta_window_focus (focus_this, timestamp);
           return;
         }
 
