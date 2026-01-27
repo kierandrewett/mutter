@@ -398,6 +398,10 @@ meta_workspace_manager_setup_per_monitor_workspaces (MetaWorkspaceManager *works
       
       monitor_number = meta_logical_monitor_get_number (monitor);
       
+      meta_topic (META_DEBUG_WORKSPACES,
+                  "Creating workspaces for monitor %d (pointer=%p)",
+                  monitor_number, monitor);
+      
       state = g_new0 (MetaMonitorWorkspaceState, 1);
       state->workspaces = NULL;
       state->active_workspace = NULL;
@@ -417,14 +421,21 @@ meta_workspace_manager_setup_per_monitor_workspaces (MetaWorkspaceManager *works
           state->workspaces = g_list_append (state->workspaces, workspace);
           
           meta_topic (META_DEBUG_WORKSPACES,
-                      "Created workspace %d for monitor %d (global index %d)",
-                      i, meta_logical_monitor_get_number (monitor),
-                      g_list_length (workspace_manager->workspaces) - 1);
+                      "Created workspace monitor_index=%d global_index=%d for monitor_num=%d (pointer=%p)",
+                      i, g_list_length (workspace_manager->workspaces) - 1,
+                      meta_logical_monitor_get_number (monitor), monitor);
         }
       
       /* Activate first workspace on each monitor */
       if (state->workspaces)
-        state->active_workspace = state->workspaces->data;
+        {
+          state->active_workspace = state->workspaces->data;
+          meta_topic (META_DEBUG_WORKSPACES,
+                      "Activated workspace for monitor %d: monitor_index=%d, global_index=%d",
+                      meta_logical_monitor_get_number (monitor),
+                      state->active_workspace->monitor_index,
+                      g_list_length (workspace_manager->workspaces) - 1);
+        }
     }
   
   /* Set global active workspace to first monitor's first workspace */
@@ -436,7 +447,13 @@ meta_workspace_manager_setup_per_monitor_workspaces (MetaWorkspaceManager *works
                             first_monitor);
       
       if (state && state->active_workspace)
-        workspace_manager->active_workspace = state->active_workspace;
+        {
+          workspace_manager->active_workspace = state->active_workspace;
+          meta_topic (META_DEBUG_WORKSPACES,
+                      "Set global active workspace to: monitor_index=%d, global_index=%d",
+                      state->active_workspace->monitor_index,
+                      meta_workspace_index (state->active_workspace));
+        }
     }
   
   meta_topic (META_DEBUG_WORKSPACES,
@@ -1470,6 +1487,10 @@ meta_workspace_manager_get_workspaces_for_monitor (MetaWorkspaceManager *workspa
       g_warning ("Invalid monitor index %d", monitor_index);
       return NULL;
     }
+  
+  meta_topic (META_DEBUG_WORKSPACES,
+              "Looking up workspaces for monitor index %d (pointer=%p)",
+              monitor_index, monitor);
   
   state = g_hash_table_lookup (workspace_manager->monitor_workspace_states,
                                monitor);
