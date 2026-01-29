@@ -592,7 +592,7 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
       int monitor_number;
       GHashTableIter iter;
       gpointer key, value;
-      
+
       /* Determine which monitor this workspace belongs to */
       if (workspace->visible_on_monitor)
         {
@@ -615,7 +615,7 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
                   MetaMonitorManager *monitor_manager = meta_backend_get_monitor_manager (backend);
                   GList *logical_monitors = meta_monitor_manager_get_logical_monitors (monitor_manager);
                   GList *l;
-                  
+
                   for (l = logical_monitors; l; l = l->next)
                     {
                       MetaLogicalMonitor *lm = l->data;
@@ -629,7 +629,7 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
                 }
             }
         }
-      
+
       if (!monitor)
         {
           /* Workspace not found in any monitor's list - shouldn't happen, but fall back to global mode */
@@ -637,7 +637,7 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
                       meta_workspace_index (workspace));
           goto global_activation;
         }
-      
+
       monitor_number = meta_logical_monitor_get_number (monitor);
       state = g_hash_table_lookup (workspace->manager->monitor_workspace_states,
                                    monitor);
@@ -649,16 +649,16 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
                      workspace->visible_on_monitor);
           return;
         }
-      
+
       old_workspace = state->active_workspace;
-      
+
       g_printerr ("WORKSPACES: Activation check: old_workspace=%p (global=%d), workspace=%p (global=%d), equal=%s\n",
-                  old_workspace, 
+                  old_workspace,
                   old_workspace ? meta_workspace_index (old_workspace) : -1,
                   workspace,
                   meta_workspace_index (workspace),
                   (old_workspace == workspace) ? "YES" : "NO");
-      
+
       if (old_workspace == workspace)
         {
           /* Workspace already active - just focus the window if requested.
@@ -670,42 +670,43 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
           return;
         }
 
+
       meta_topic (META_DEBUG_WORKSPACES,
                   "Per-monitor: Switching monitor %d from workspace %d to %d",
                   meta_logical_monitor_get_number (monitor),
                   old_workspace ? meta_workspace_index (old_workspace) : -1,
                   meta_workspace_index (workspace));
-      
+
       /* Handle window being moved during workspace switch */
       window_drag_local =
         meta_compositor_get_current_window_drag (workspace->display->compositor);
-      
+
       move_window_local = NULL;
       if (window_drag_local &&
           meta_grab_op_is_moving (meta_window_drag_get_grab_op (window_drag_local)))
         move_window_local = meta_window_drag_get_window (window_drag_local);
-      
+
       if (move_window_local != NULL)
         {
           if (!meta_window_located_on_workspace (move_window_local, workspace))
             meta_window_change_workspace (move_window_local, workspace);
         }
-      
+
       /* Update monitor workspace state */
       state->active_workspace = workspace;
-      
+
       g_object_notify_by_pspec (G_OBJECT (workspace), obj_props[PROP_ACTIVE]);
       if (old_workspace)
         g_object_notify_by_pspec (G_OBJECT (old_workspace), obj_props[PROP_ACTIVE]);
-      
+
       /* Update window visibility for this monitor */
       if (old_workspace)
         meta_workspace_queue_calc_showing (old_workspace);
       meta_workspace_queue_calc_showing (workspace);
-      
+
       /* TODO: Implement per-monitor compositor switch animation */
       /* For now, skip compositor animation - will implement in future commit */
-      
+
       /* Handle focus */
       if (focus_this)
         meta_window_activate (focus_this, timestamp);
@@ -716,18 +717,18 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
           meta_topic (META_DEBUG_FOCUS, "Focusing default window on new workspace (per-monitor)");
           meta_workspace_focus_default_window (workspace, NULL, timestamp);
         }
-      
+
       /* Calculate direction for animation */
       direction = META_MOTION_RIGHT;  /* Default */
       current_space = old_workspace ? old_workspace->monitor_index : 0;
       new_space = workspace->monitor_index;
       num_workspaces = g_list_length (state->workspaces);
-      
+
       meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
                                                     current_space, &layout1);
       meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
                                                     new_space, &layout2);
-      
+
       if (clutter_get_text_direction () == CLUTTER_TEXT_DIRECTION_RTL)
         {
           if (layout1.current_col > layout2.current_col)
@@ -742,10 +743,10 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
           else if (layout1.current_col > layout2.current_col)
             direction = META_MOTION_LEFT;
         }
-      
+
       meta_workspace_manager_free_workspace_layout (&layout1);
       meta_workspace_manager_free_workspace_layout (&layout2);
-      
+
       /* Notify compositor for animation */
       comp = meta_display_get_compositor (workspace->display);
       meta_topic (META_DEBUG_WORKSPACES,
@@ -754,13 +755,13 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
                   meta_workspace_index (workspace),
                   direction);
       meta_compositor_switch_workspace (comp, old_workspace, workspace, direction);
-      
+
       /* Emit workspace-switched signal with monitor information */
       meta_workspace_manager_workspace_switched (workspace->manager,
                                                  old_workspace ? meta_workspace_index (old_workspace) : -1,
                                                  meta_workspace_index (workspace),
                                                  direction);
-      
+
       return;
     }
 
@@ -834,41 +835,56 @@ global_activation:
    */
   comp = meta_display_get_compositor (workspace->display);
   direction = 0;
+  /*
+   * Notify the compositor that the active workspace is changing.
+   */
+  comp = meta_display_get_compositor (workspace->display);
+  direction = 0;
 
-   /* In per-monitor mode, use monitor-specific indices and counts.
-    * In classic mode, use global indices and counts. */
-   if (meta_prefs_get_per_monitor_workspaces () &&
-       workspace->visible_on_monitor != NULL &&
-       old->visible_on_monitor == workspace->visible_on_monitor)
-     {
-       /* Both workspaces on same monitor - use per-monitor indices */
-       current_space = old->monitor_index;
-       new_space = workspace->monitor_index;
-       
-       /* Get number of workspaces on this monitor */
-       GList *workspaces_on_monitor = 
-         meta_workspace_manager_get_workspaces_for_logical_monitor (
-           workspace->manager, workspace->visible_on_monitor);
-       num_workspaces = g_list_length (workspaces_on_monitor);
-       
-       meta_topic (META_DEBUG_WORKSPACES,
-                   "Per-monitor workspace switch on monitor %p: workspace %d -> %d (of %d total)",
-                   workspace->visible_on_monitor, current_space, new_space, num_workspaces);
-     }
-   else
-     {
-       /* Classic mode or cross-monitor switch - use global indices */
-       current_space = meta_workspace_index (old);
-       new_space = meta_workspace_index (workspace);
-       num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
-     }
-   
-   meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
-                                                 current_space, &layout1);
+  /* In per-monitor mode, use monitor-specific indices and counts.
+   * In classic mode, use global indices and counts. */
+  if (meta_prefs_get_per_monitor_workspaces () &&
+      workspace->visible_on_monitor != NULL &&
+      old->visible_on_monitor == workspace->visible_on_monitor)
+    {
+      /* Both workspaces on same monitor - use per-monitor indices */
+      current_space = old->monitor_index;
+      new_space = workspace->monitor_index;
+
+      /* Get number of workspaces on this monitor */
+      GList *workspaces_on_monitor =
+        meta_workspace_manager_get_workspaces_for_logical_monitor (
+          workspace->manager, workspace->visible_on_monitor);
+      num_workspaces = g_list_length (workspaces_on_monitor);
+
+      meta_topic (META_DEBUG_WORKSPACES,
+                  "Per-monitor workspace switch on monitor %p: workspace %d -> %d (of %d total)",
+                  workspace->visible_on_monitor, current_space, new_space, num_workspaces);
+    }
+  else
+    {
+      /* Classic mode or cross-monitor switch - use global indices */
+      current_space = meta_workspace_index (old);
+      new_space = meta_workspace_index (workspace);
+      num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
+    }
+
+  meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
+                                                current_space, &layout1);
 
   meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
                                                 new_space, &layout2);
+  meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
+                                                new_space, &layout2);
 
+  if (clutter_get_text_direction () == CLUTTER_TEXT_DIRECTION_RTL)
+    {
+      if (layout1.current_col > layout2.current_col)
+        direction = META_MOTION_RIGHT;
+      else if (layout1.current_col < layout2.current_col)
+        direction = META_MOTION_LEFT;
+    }
+  else
   if (clutter_get_text_direction () == CLUTTER_TEXT_DIRECTION_RTL)
     {
       if (layout1.current_col > layout2.current_col)
@@ -882,8 +898,21 @@ global_activation:
         direction = META_MOTION_RIGHT;
       else if (layout1.current_col > layout2.current_col)
         direction = META_MOTION_LEFT;
+      if (layout1.current_col < layout2.current_col)
+        direction = META_MOTION_RIGHT;
+      else if (layout1.current_col > layout2.current_col)
+        direction = META_MOTION_LEFT;
     }
 
+  if (layout1.current_row < layout2.current_row)
+    {
+      if (!direction)
+        direction = META_MOTION_DOWN;
+      else if (direction == META_MOTION_RIGHT)
+        direction = META_MOTION_DOWN_RIGHT;
+      else
+        direction = META_MOTION_DOWN_LEFT;
+    }
   if (layout1.current_row < layout2.current_row)
     {
       if (!direction)
@@ -903,17 +932,28 @@ global_activation:
       else
         direction = META_MOTION_UP_LEFT;
     }
+  if (layout1.current_row > layout2.current_row)
+    {
+      if (!direction)
+        direction = META_MOTION_UP;
+      else if (direction == META_MOTION_RIGHT)
+        direction = META_MOTION_UP_RIGHT;
+      else
+        direction = META_MOTION_UP_LEFT;
+    }
 
   meta_workspace_manager_free_workspace_layout (&layout1);
   meta_workspace_manager_free_workspace_layout (&layout2);
+  meta_workspace_manager_free_workspace_layout (&layout1);
+  meta_workspace_manager_free_workspace_layout (&layout2);
 
-   meta_topic (META_DEBUG_WORKSPACES,
-               "Calling meta_compositor_switch_workspace: old=%d, new=%d, direction=%d",
-               old ? meta_workspace_index (old) : -1,
-               meta_workspace_index (workspace),
-               direction);
+  meta_topic (META_DEBUG_WORKSPACES,
+              "Calling meta_compositor_switch_workspace: old=%d, new=%d, direction=%d",
+              old ? meta_workspace_index (old) : -1,
+              meta_workspace_index (workspace),
+              direction);
 
-   meta_compositor_switch_workspace (comp, old, workspace, direction);
+  meta_compositor_switch_workspace (comp, old, workspace, direction);
 
   /* This needs to be done after telling the compositor we are switching
    * workspaces since focusing a window will cause it to be immediately
@@ -935,6 +975,8 @@ global_activation:
       meta_workspace_focus_default_window (workspace, NULL, timestamp);
     }
 
+  meta_workspace_manager_workspace_switched (workspace->manager, current_space,
+                                             new_space, direction);
   meta_workspace_manager_workspace_switched (workspace->manager, current_space,
                                              new_space, direction);
 }
@@ -1514,17 +1556,17 @@ meta_workspace_get_neighbor (MetaWorkspace      *workspace,
     {
       /* Per-monitor mode: use monitor-specific index and count */
       current_space = workspace->monitor_index;
-      
-      workspaces_on_monitor = 
+
+      workspaces_on_monitor =
         meta_workspace_manager_get_workspaces_for_logical_monitor (
           workspace->manager, workspace->visible_on_monitor);
       num_workspaces = g_list_length (workspaces_on_monitor);
-      
+
       meta_topic (META_DEBUG_WORKSPACES,
                   "Per-monitor neighbor search: workspace %d of %d on monitor %p (global index %d)",
                   current_space, num_workspaces, workspace->visible_on_monitor,
                   meta_workspace_index (workspace));
-      
+
       /* Debug: Log the monitor pointers in the returned list */
       g_printerr ("WORKSPACES: List returned for monitor %p:\n", workspace->visible_on_monitor);
       for (GList *l = workspaces_on_monitor; l != NULL; l = l->next)
@@ -1540,7 +1582,7 @@ meta_workspace_get_neighbor (MetaWorkspace      *workspace,
       current_space = meta_workspace_index (workspace);
       num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
     }
-  
+
   meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
                                                 current_space, &layout);
 
@@ -1607,20 +1649,20 @@ meta_workspace_get_neighbor (MetaWorkspace      *workspace,
                       "  - monitor_index %d, global index %d",
                       ws->monitor_index, meta_workspace_index (ws));
         }
-      
+
       MetaWorkspace *neighbor = g_list_nth_data (workspaces_on_monitor, i);
-      
+
       if (neighbor == NULL)
         {
           g_warning ("Failed to find neighbor workspace at index %d on monitor %p",
                      i, workspace->visible_on_monitor);
           return workspace;
         }
-      
+
       meta_topic (META_DEBUG_WORKSPACES,
                   "Returning neighbor: monitor_index %d, global index %d",
                   neighbor->monitor_index, meta_workspace_index (neighbor));
-      
+
       return neighbor;
     }
   else

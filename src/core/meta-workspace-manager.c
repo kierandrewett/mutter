@@ -275,14 +275,14 @@ meta_workspace_manager_new (MetaDisplay *display)
 
       workspace_manager->monitor_workspace_states =
         g_hash_table_new_full (g_direct_hash,
-                              g_direct_equal,
-                              NULL,
-                              free_monitor_workspace_state);
+                               g_direct_equal,
+                               NULL,
+                               free_monitor_workspace_state);
 
       /* Connect to monitors-changed signal to setup workspaces when monitors are configured */
       g_signal_connect (monitor_manager, "monitors-changed",
-                       G_CALLBACK (on_monitors_changed),
-                       workspace_manager);
+                        G_CALLBACK (on_monitors_changed),
+                        workspace_manager);
     }
 
   /* This is the default layout extracted from default
@@ -408,7 +408,7 @@ meta_workspace_manager_setup_per_monitor_workspaces (MetaWorkspaceManager *works
 
       /* Use monitor pointer as hash key to match lookup in internal APIs */
       g_hash_table_insert (workspace_manager->monitor_workspace_states,
-                          monitor, state);
+                           monitor, state);
 
       /* Create initial workspaces for this monitor */
       for (i = 0; i < num_workspaces; i++)
@@ -444,7 +444,7 @@ meta_workspace_manager_setup_per_monitor_workspaces (MetaWorkspaceManager *works
       MetaLogicalMonitor *first_monitor = logical_monitors->data;
       MetaMonitorWorkspaceState *state =
         g_hash_table_lookup (workspace_manager->monitor_workspace_states,
-                            first_monitor);
+                             first_monitor);
 
       if (state && state->active_workspace)
         {
@@ -1446,7 +1446,7 @@ meta_workspace_manager_append_new_workspace_for_logical_monitor (
 /* Internal helper - gets monitor by index */
 static MetaLogicalMonitor *
 get_monitor_by_index (MetaWorkspaceManager *workspace_manager,
-                     int                   monitor_index)
+                      int                   monitor_index)
 {
   MetaBackend *backend;
   MetaMonitorManager *monitor_manager;
@@ -1561,9 +1561,9 @@ meta_workspace_manager_get_active_workspace_for_monitor (MetaWorkspaceManager *w
  */
 MetaWorkspace *
 meta_workspace_manager_append_new_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
-                                                        int                   monitor_index,
-                                                        gboolean              activate,
-                                                        guint32               timestamp)
+                                                         int                   monitor_index,
+                                                         gboolean              activate,
+                                                         guint32               timestamp)
 {
   MetaLogicalMonitor *monitor;
   MetaMonitorWorkspaceState *state;
@@ -1608,8 +1608,8 @@ meta_workspace_manager_append_new_workspace_for_monitor (MetaWorkspaceManager *w
 
   /* Emit workspace-added signal */
   g_signal_emit (workspace_manager,
-                workspace_manager_signals[WORKSPACE_ADDED], 0,
-                meta_workspace_index (workspace));
+                 workspace_manager_signals[WORKSPACE_ADDED], 0,
+                 meta_workspace_index (workspace));
 
   if (activate)
     meta_workspace_activate (workspace, timestamp);
@@ -1667,9 +1667,9 @@ meta_workspace_manager_move_workspace_to_monitor (MetaWorkspaceManager *workspac
     return;
 
   source_state = g_hash_table_lookup (workspace_manager->monitor_workspace_states,
-                                     source_monitor);
+                                      source_monitor);
   target_state = g_hash_table_lookup (workspace_manager->monitor_workspace_states,
-                                     target_monitor);
+                                      target_monitor);
 
   if (!source_state || !target_state)
     {
@@ -1735,7 +1735,7 @@ meta_workspace_manager_move_workspace_to_monitor (MetaWorkspaceManager *workspac
 
   /* Emit signal for UI updates */
   g_signal_emit (workspace_manager,
-                workspace_manager_signals[WORKSPACES_REORDERED], 0);
+                 workspace_manager_signals[WORKSPACES_REORDERED], 0);
 
   meta_topic (META_DEBUG_WORKSPACES,
               "Workspace %d moved to monitor %d successfully",
