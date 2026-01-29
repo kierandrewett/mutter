@@ -1331,7 +1331,7 @@ meta_workspace_manager_get_workspaces_for_logical_monitor (MetaWorkspaceManager 
   g_return_val_if_fail (META_IS_WORKSPACE_MANAGER (workspace_manager), NULL);
 
   if (!is_per_monitor_mode (workspace_manager))
-    return NULL;
+    return meta_workspace_manager_get_workspaces (workspace_manager);
 
   g_return_val_if_fail (monitor != NULL, NULL);
 
@@ -1381,7 +1381,7 @@ meta_workspace_manager_get_active_workspace_for_logical_monitor (
  * @timestamp: Timestamp for the activation
  *
  * Internal function: Creates a new workspace and associates it with the given monitor.
- * Only works in per-monitor workspace mode.
+ * if per-monitor workspace mode is not enabled, behaves like meta_workspace_manager_append_new_workspace.
  *
  * Returns: (transfer none) (nullable): The newly created workspace, or NULL
  */
@@ -1400,8 +1400,10 @@ meta_workspace_manager_append_new_workspace_for_logical_monitor (
 
   if (!is_per_monitor_mode (workspace_manager))
     {
-      g_warning ("Cannot create per-monitor workspace when per-monitor mode is disabled");
-      return NULL;
+      workspace = meta_workspace_manager_append_new_workspace (workspace_manager,
+                                                  activate,
+                                                  timestamp);
+      return workspace;
     }
 
   g_return_val_if_fail (monitor != NULL, NULL);
