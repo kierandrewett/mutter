@@ -52,6 +52,8 @@ struct _MetaKmsUpdate
 
   gboolean needs_modeset;
 
+  gboolean async_enabled;
+
   MetaKmsImplDevice *impl_device;
 
   int sync_fd;
@@ -1225,6 +1227,7 @@ meta_kms_update_merge_from (MetaKmsUpdate *update,
   merge_result_listeners_from (update, other_update);
 
   meta_kms_update_set_sync_fd (update, g_steal_fd (&other_update->sync_fd));
+  meta_kms_update_set_async (update, other_update->async_enabled);
   update->target_presentation_time_us =
     MAX (update->target_presentation_time_us,
          other_update->target_presentation_time_us);
@@ -1324,6 +1327,19 @@ meta_kms_update_set_sync_fd (MetaKmsUpdate *update,
 
   g_clear_fd (&update->sync_fd, NULL);
   update->sync_fd = sync_fd;
+}
+
+gboolean
+meta_kms_update_get_async (MetaKmsUpdate *update)
+{
+  return update->async_enabled;
+}
+
+void
+meta_kms_update_set_async (MetaKmsUpdate *update,
+                           gboolean       async_enabled)
+{
+  update->async_enabled = async_enabled;
 }
 
 gboolean

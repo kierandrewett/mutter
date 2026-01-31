@@ -81,7 +81,17 @@ static void
 on_fullscreen_actor_destroyed (MetaSurfaceActor         *surface_actor,
                                MetaCompositorViewNative *view_native)
 {
+  MetaCompositorView *compositor_view = META_COMPOSITOR_VIEW (view_native);
+  ClutterStageView *stage_view = meta_compositor_view_get_stage_view (compositor_view);
+  CoglFramebuffer *framebuffer = clutter_stage_view_get_onscreen (stage_view);
+
   update_fullscreen_actor (view_native, NULL);
+
+  if (!META_IS_ONSCREEN_NATIVE (framebuffer))
+    return;
+
+  meta_onscreen_native_request_tearing (META_ONSCREEN_NATIVE (framebuffer),
+                                        FALSE);
 }
 
 static void
@@ -412,6 +422,9 @@ update_fullscreen_actor (MetaCompositorViewNative *view_native,
     META_COMPOSITOR_VIEW (view_native);
   ClutterStageView *stage_view;
   CoglFramebuffer *framebuffer;
+  MetaSurfaceActorWayland *surface_actor_wayland;
+  MetaWaylandSurface *surface;
+  gboolean tearing_enabled;
 
   g_clear_signal_handler (&view_native->fullscreen_surface_repaint_scheduled_id,
                           view_native->fullscreen_actor);
@@ -446,6 +459,35 @@ update_fullscreen_actor (MetaCompositorViewNative *view_native,
 
   meta_onscreen_native_allow_vrr (META_ONSCREEN_NATIVE (framebuffer),
                                   surface_actor != NULL);
+
+  if (!surface_actor)
+    {
+      meta_onscreen_native_request_tearing (META_ONSCREEN_NATIVE (framebuffer),
+                                            FALSE);
+      return;
+    }
+
+  if (!META_IS_SURFACE_ACTOR_WAYLAND (surface_actor))
+    {
+      meta_onscreen_native_request_tearing (META_ONSCREEN_NATIVE (framebuffer),
+                                            FALSE);
+      return;
+    }
+
+  surface_actor_wayland = META_SURFACE_ACTOR_WAYLAND (surface_actor);
+  surface = meta_surface_actor_wayland_get_surface (surface_actor_wayland);
+  if (!surface)
+    {
+      meta_onscreen_native_request_tearing (META_ONSCREEN_NATIVE (framebuffer),
+                                            FALSE);
+      return;
+    }
+
+  tearing_enabled = meta_wayland_surface_get_is_tearing_enabled (surface);
+  if (tearing_enabled !=
+      meta_onscreen_native_is_tearing_enabled (META_ONSCREEN_NATIVE (framebuffer)))
+    meta_onscreen_native_request_tearing (META_ONSCREEN_NATIVE (framebuffer),
+                                          tearing_enabled);
 }
 
 void

@@ -155,6 +155,8 @@ struct _MetaOnscreenNative
 
   gboolean is_tearing_allowed;
 
+  gboolean tearing_enabled;
+
   MetaRendererView *view;
 
   GSource *render_source;
@@ -490,10 +492,17 @@ page_flip_feedback_flipped (MetaKmsCrtc  *kms_crtc,
                             gpointer      user_data)
 {
   MetaRendererView *view = user_data;
+  CoglFramebuffer *framebuffer =
+    clutter_stage_view_get_onscreen (CLUTTER_STAGE_VIEW (view));
+  CoglOnscreen *onscreen = COGL_ONSCREEN (framebuffer);
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
   struct timeval page_flip_time;
   MetaKmsDevice *kms_device;
   int64_t presentation_time_us;
-  CoglFrameInfoFlag flags = COGL_FRAME_INFO_FLAG_VSYNC;
+  CoglFrameInfoFlag flags = COGL_FRAME_INFO_FLAG_NONE;
+
+  if (!meta_onscreen_native_is_tearing_enabled (onscreen_native))
+    flags |= COGL_FRAME_INFO_FLAG_VSYNC;
 
   page_flip_time = (struct timeval) {
     .tv_sec = tv_sec,
@@ -2092,6 +2101,9 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
                                                     frame->expected_presentation_time_us);
     }
 
+  meta_kms_update_set_async (kms_update,
+                             onscreen_native->tearing_enabled);
+
   meta_kms_device_post_update (kms_device, kms_update,
                                META_KMS_UPDATE_FLAG_NONE);
 
@@ -2128,6 +2140,9 @@ meta_onscreen_native_is_buffer_scanout_compatible (CoglOnscreen *onscreen,
 
   cogl_scanout_get_src_rect (scanout, &src_rect);
   cogl_scanout_get_dst_rect (scanout, &dst_rect);
+
+  meta_kms_update_set_async (test_update,
+                             onscreen_native->tearing_enabled);
 
   buffer = META_DRM_BUFFER (cogl_scanout_get_buffer (scanout));
   assign_primary_plane (crtc_kms,
@@ -2280,6 +2295,25 @@ meta_onscreen_native_allow_vrr (MetaOnscreenNative *onscreen_native,
   onscreen_native->vrr_allowed = allowed;
 }
 
+void
+meta_onscreen_native_request_tearing (MetaOnscreenNative *onscreen_native,
+                                      gboolean            tearing_requested)
+{
+  MetaCrtcKms *crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+  MetaKmsCrtc *kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
+  MetaKmsDevice *kms_device = meta_kms_crtc_get_device (kms_crtc);
+
+  if (onscreen_native->is_tearing_allowed &&
+      meta_kms_device_supports_async_page_flip (kms_device))
+    onscreen_native->tearing_enabled = tearing_requested;
+}
+
+gboolean
+meta_onscreen_native_is_tearing_enabled (MetaOnscreenNative *onscreen_native)
+{
+  return onscreen_native->tearing_enabled;
+}
+
 static void
 maybe_update_vrr (MetaOnscreenNative *onscreen_native,
                   ClutterFrame       *frame)
@@ -2294,7 +2328,6 @@ maybe_update_vrr (MetaOnscreenNative *onscreen_native,
   ClutterFrameClock *frame_clock =
     clutter_stage_view_get_frame_clock (stage_view);
   ClutterFrameClockMode frame_clock_mode;
-  MetaKmsUpdate *kms_update;
   gboolean vrr_enabled = FALSE;
 
   if (meta_output_is_vrr_enabled (onscreen_native->output))
@@ -2302,18 +2335,23 @@ maybe_update_vrr (MetaOnscreenNative *onscreen_native,
 
   if (vrr_enabled != onscreen_native->vrr_enabled)
     {
-      frame_clock_mode = vrr_enabled ? CLUTTER_FRAME_CLOCK_MODE_VARIABLE :
-                         CLUTTER_FRAME_CLOCK_MODE_FIXED;
-      clutter_frame_clock_set_mode (frame_clock, frame_clock_mode);
       onscreen_native->vrr_enabled = vrr_enabled;
     }
 
   if (crtc_state->vrr.supported &&
       vrr_enabled != crtc_state->vrr.enabled)
     {
+      MetaKmsUpdate *kms_update;
+
       kms_update = meta_frame_native_ensure_kms_update (frame_native, kms_device);
       meta_kms_update_set_vrr (kms_update, kms_crtc, vrr_enabled);
     }
+
+  frame_clock_mode =
+    (onscreen_native->vrr_enabled || onscreen_native->tearing_enabled) ?
+    CLUTTER_FRAME_CLOCK_MODE_VARIABLE :
+    CLUTTER_FRAME_CLOCK_MODE_FIXED;
+  clutter_frame_clock_set_mode (frame_clock, frame_clock_mode);
 }
 
 void

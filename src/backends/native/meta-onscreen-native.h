@@ -68,3 +68,8 @@ void meta_onscreen_native_detach (MetaOnscreenNative *onscreen_native);
 
 void meta_onscreen_native_allow_vrr (MetaOnscreenNative *onscreen_native,
                                      gboolean            allowed);
+
+void meta_onscreen_native_request_tearing (MetaOnscreenNative *onscreen_native,
+                                           gboolean            enabled);
+
+gboolean meta_onscreen_native_is_tearing_enabled (MetaOnscreenNative *onscreen_native);
