@@ -2357,10 +2357,12 @@ maybe_update_vrr (MetaOnscreenNative *onscreen_native,
       meta_kms_update_set_vrr (kms_update, kms_crtc, vrr_enabled);
     }
 
-  frame_clock_mode =
-    (onscreen_native->vrr_enabled || onscreen_native->tearing_enabled) ?
-    CLUTTER_FRAME_CLOCK_MODE_VARIABLE :
-    CLUTTER_FRAME_CLOCK_MODE_FIXED;
+  if (onscreen_native->tearing_enabled)
+    frame_clock_mode = CLUTTER_FRAME_CLOCK_MODE_UNLOCKED;
+  else if (onscreen_native->vrr_enabled)
+    frame_clock_mode = CLUTTER_FRAME_CLOCK_MODE_VARIABLE;
+  else
+    frame_clock_mode = CLUTTER_FRAME_CLOCK_MODE_FIXED;
   clutter_frame_clock_set_mode (frame_clock, frame_clock_mode);
 }
 
