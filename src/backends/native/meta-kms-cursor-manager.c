@@ -462,6 +462,21 @@ update_filter_cb (MetaKmsImpl       *impl,
   MetaThreadImpl *thread_impl = META_THREAD_IMPL (impl);
   MetaKmsCursorManagerImpl *cursor_manager_impl = user_data;
 
+  /* GHOST CURSOR FIX: The Linux kernel rejects async (tearing) commits that
+   * modify anything other than the primary plane's FB_ID. When tearing is
+   * enabled and we try to clear/update the cursor sprite, this causes
+   * undefined behavior including ghost cursors.
+   *
+   * Solution: Block ALL cursor plane updates when in async mode. The cursor
+   * plane keeps its last state, and software cursor rendering handles display.
+   * This matches KWin's approach and the kernel's documented behavior.
+   *
+   * Reference: KWin drm_output.cpp shouldDisableNonPrimaryPlanes() */
+  if (update && meta_kms_update_get_async (update))
+    {
+      return update;
+    }
+
   if (flags & META_KMS_UPDATE_FLAG_TEST_ONLY)
     return update;
 
