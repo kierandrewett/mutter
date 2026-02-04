@@ -765,220 +765,179 @@ meta_workspace_activate_with_focus (MetaWorkspace *workspace,
       return;
     }
 
-global_activation:
-  /* Classic global workspace mode continues below... */
+global_activation :
+/* Classic global workspace mode continues below... */
 
-  if (workspace->manager->active_workspace == workspace)
-    {
-      if (focus_this)
-        meta_window_activate (focus_this, timestamp);
-      return;
-    }
-
-  window_drag =
-    meta_compositor_get_current_window_drag (workspace->display->compositor);
-
-  /* Free any cached pointers to the workspaces's edges from
-   * a current resize or move operation */
-  if (window_drag)
-    meta_window_drag_update_edges (window_drag);
-
-  if (workspace->manager->active_workspace)
-    workspace_switch_sound (workspace->manager->active_workspace, workspace);
-
-  /* Note that old can be NULL; e.g. when starting up */
-  old = workspace->manager->active_workspace;
-
-  workspace->manager->active_workspace = workspace;
-
-  g_signal_emit_by_name (workspace->manager, "active-workspace-changed");
-
-  g_object_notify_by_pspec (G_OBJECT (workspace), obj_props[PROP_ACTIVE]);
-
-  workspace_a11y_notification (workspace);
-
-  if (old == NULL)
+if (workspace->manager->active_workspace == workspace)
+  {
+    if (focus_this)
+      meta_window_activate (focus_this, timestamp);
     return;
+  }
 
-  g_object_notify_by_pspec (G_OBJECT (old), obj_props[PROP_ACTIVE]);
+window_drag =
+  meta_compositor_get_current_window_drag (workspace->display->compositor);
 
-  /* If the "show desktop" mode is active for either the old workspace
+/* Free any cached pointers to the workspaces's edges from
+   * a current resize or move operation */
+if (window_drag)
+  meta_window_drag_update_edges (window_drag);
+
+if (workspace->manager->active_workspace)
+  workspace_switch_sound (workspace->manager->active_workspace, workspace);
+
+/* Note that old can be NULL; e.g. when starting up */
+old = workspace->manager->active_workspace;
+
+workspace->manager->active_workspace = workspace;
+
+g_signal_emit_by_name (workspace->manager, "active-workspace-changed");
+
+g_object_notify_by_pspec (G_OBJECT (workspace), obj_props[PROP_ACTIVE]);
+
+workspace_a11y_notification (workspace);
+
+if (old == NULL)
+  return;
+
+g_object_notify_by_pspec (G_OBJECT (old), obj_props[PROP_ACTIVE]);
+
+/* If the "show desktop" mode is active for either the old workspace
    * or the new one *but not both*, then update the
    * _net_showing_desktop hint
    */
-  if (old->showing_desktop != workspace->showing_desktop)
-    g_signal_emit_by_name (workspace->manager, "showing-desktop-changed");
+if (old->showing_desktop != workspace->showing_desktop)
+  g_signal_emit_by_name (workspace->manager, "showing-desktop-changed");
 
-  move_window = NULL;
-  if (window_drag &&
-      meta_grab_op_is_moving (meta_window_drag_get_grab_op (window_drag)))
-    move_window = meta_window_drag_get_window (window_drag);
+move_window = NULL;
+if (window_drag &&
+    meta_grab_op_is_moving (meta_window_drag_get_grab_op (window_drag)))
+  move_window = meta_window_drag_get_window (window_drag);
 
-  if (move_window != NULL)
-    {
-      /* We put the window on the new workspace, flip spaces,
-       * then remove from old workspace, so the window
-       * never gets unmapped and we maintain the button grab
-       * on it.
-       *
-       * \bug  This comment appears to be the reverse of what happens
-       */
-      if (!meta_window_located_on_workspace (move_window, workspace))
-        meta_window_change_workspace (move_window, workspace);
-    }
+if (move_window != NULL)
+  {
+    /* We put the window on the new workspace, flip spaces,
+     * then remove from old workspace, so the window
+     * never gets unmapped and we maintain the button grab
+     * on it.
+     *
+     * \bug  This comment appears to be the reverse of what happens
+     */
+    if (!meta_window_located_on_workspace (move_window, workspace))
+      meta_window_change_workspace (move_window, workspace);
+  }
 
-  meta_workspace_queue_calc_showing (old);
-  meta_workspace_queue_calc_showing (workspace);
+meta_workspace_queue_calc_showing (old);
+meta_workspace_queue_calc_showing (workspace);
 
-  /*
+/*
    * Notify the compositor that the active workspace is changing.
    */
-  comp = meta_display_get_compositor (workspace->display);
-  direction = 0;
-  /*
-   * Notify the compositor that the active workspace is changing.
-   */
-  comp = meta_display_get_compositor (workspace->display);
-  direction = 0;
+comp = meta_display_get_compositor (workspace->display);
+direction = 0;
 
-  /* In per-monitor mode, use monitor-specific indices and counts.
+/* In per-monitor mode, use monitor-specific indices and counts.
    * In classic mode, use global indices and counts. */
-  if (meta_prefs_get_per_monitor_workspaces () &&
-      workspace->visible_on_monitor != NULL &&
-      old->visible_on_monitor == workspace->visible_on_monitor)
-    {
-      /* Both workspaces on same monitor - use per-monitor indices */
-      current_space = old->monitor_index;
-      new_space = workspace->monitor_index;
+if (meta_prefs_get_per_monitor_workspaces () &&
+    workspace->visible_on_monitor != NULL &&
+    old->visible_on_monitor == workspace->visible_on_monitor)
+  {
+    /* Both workspaces on same monitor - use per-monitor indices */
+    current_space = old->monitor_index;
+    new_space = workspace->monitor_index;
 
-      /* Get number of workspaces on this monitor */
-      GList *workspaces_on_monitor =
-        meta_workspace_manager_get_workspaces_for_logical_monitor (
-          workspace->manager, workspace->visible_on_monitor);
-      num_workspaces = g_list_length (workspaces_on_monitor);
+    /* Get number of workspaces on this monitor */
+    GList *workspaces_on_monitor =
+      meta_workspace_manager_get_workspaces_for_logical_monitor (
+        workspace->manager, workspace->visible_on_monitor);
+    num_workspaces = g_list_length (workspaces_on_monitor);
 
-      meta_topic (META_DEBUG_WORKSPACES,
-                  "Per-monitor workspace switch on monitor %p: workspace %d -> %d (of %d total)",
-                  workspace->visible_on_monitor, current_space, new_space, num_workspaces);
-    }
-  else
-    {
-      /* Classic mode or cross-monitor switch - use global indices */
-      current_space = meta_workspace_index (old);
-      new_space = meta_workspace_index (workspace);
-      num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
-    }
+    meta_topic (META_DEBUG_WORKSPACES,
+                "Per-monitor workspace switch on monitor %p: workspace %d -> %d (of %d total)",
+                workspace->visible_on_monitor, current_space, new_space, num_workspaces);
+  }
+else
+  {
+    /* Classic mode or cross-monitor switch - use global indices */
+    current_space = meta_workspace_index (old);
+    new_space = meta_workspace_index (workspace);
+    num_workspaces = meta_workspace_manager_get_n_workspaces (workspace->manager);
+  }
 
-  meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
-                                                current_space, &layout1);
+meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
+                                              current_space, &layout1);
 
-  meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
-                                                new_space, &layout2);
-  meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
-                                                new_space, &layout2);
+meta_workspace_manager_calc_workspace_layout (workspace->manager, num_workspaces,
+                                              new_space, &layout2);
 
-  if (clutter_get_text_direction () == CLUTTER_TEXT_DIRECTION_RTL)
-    {
-      if (layout1.current_col > layout2.current_col)
-        direction = META_MOTION_RIGHT;
-      else if (layout1.current_col < layout2.current_col)
-        direction = META_MOTION_LEFT;
-    }
-  else
-  if (clutter_get_text_direction () == CLUTTER_TEXT_DIRECTION_RTL)
-    {
-      if (layout1.current_col > layout2.current_col)
-        direction = META_MOTION_RIGHT;
-      else if (layout1.current_col < layout2.current_col)
-        direction = META_MOTION_LEFT;
-    }
-  else
-    {
-      if (layout1.current_col < layout2.current_col)
-        direction = META_MOTION_RIGHT;
-      else if (layout1.current_col > layout2.current_col)
-        direction = META_MOTION_LEFT;
-      if (layout1.current_col < layout2.current_col)
-        direction = META_MOTION_RIGHT;
-      else if (layout1.current_col > layout2.current_col)
-        direction = META_MOTION_LEFT;
-    }
+if (clutter_get_text_direction () == CLUTTER_TEXT_DIRECTION_RTL)
+  {
+    if (layout1.current_col > layout2.current_col)
+      direction = META_MOTION_RIGHT;
+    else if (layout1.current_col < layout2.current_col)
+      direction = META_MOTION_LEFT;
+  }
+else
+  {
+    if (layout1.current_col < layout2.current_col)
+      direction = META_MOTION_RIGHT;
+    else if (layout1.current_col > layout2.current_col)
+      direction = META_MOTION_LEFT;
+  }
 
-  if (layout1.current_row < layout2.current_row)
-    {
-      if (!direction)
-        direction = META_MOTION_DOWN;
-      else if (direction == META_MOTION_RIGHT)
-        direction = META_MOTION_DOWN_RIGHT;
-      else
-        direction = META_MOTION_DOWN_LEFT;
-    }
-  if (layout1.current_row < layout2.current_row)
-    {
-      if (!direction)
-        direction = META_MOTION_DOWN;
-      else if (direction == META_MOTION_RIGHT)
-        direction = META_MOTION_DOWN_RIGHT;
-      else
-        direction = META_MOTION_DOWN_LEFT;
-    }
+if (layout1.current_row < layout2.current_row)
+  {
+    if (!direction)
+      direction = META_MOTION_DOWN;
+    else if (direction == META_MOTION_RIGHT)
+      direction = META_MOTION_DOWN_RIGHT;
+    else
+      direction = META_MOTION_DOWN_LEFT;
+  }
 
-  if (layout1.current_row > layout2.current_row)
-    {
-      if (!direction)
-        direction = META_MOTION_UP;
-      else if (direction == META_MOTION_RIGHT)
-        direction = META_MOTION_UP_RIGHT;
-      else
-        direction = META_MOTION_UP_LEFT;
-    }
-  if (layout1.current_row > layout2.current_row)
-    {
-      if (!direction)
-        direction = META_MOTION_UP;
-      else if (direction == META_MOTION_RIGHT)
-        direction = META_MOTION_UP_RIGHT;
-      else
-        direction = META_MOTION_UP_LEFT;
-    }
+if (layout1.current_row > layout2.current_row)
+  {
+    if (!direction)
+      direction = META_MOTION_UP;
+    else if (direction == META_MOTION_RIGHT)
+      direction = META_MOTION_UP_RIGHT;
+    else
+      direction = META_MOTION_UP_LEFT;
+  }
 
-  meta_workspace_manager_free_workspace_layout (&layout1);
-  meta_workspace_manager_free_workspace_layout (&layout2);
-  meta_workspace_manager_free_workspace_layout (&layout1);
-  meta_workspace_manager_free_workspace_layout (&layout2);
+meta_workspace_manager_free_workspace_layout (&layout1);
+meta_workspace_manager_free_workspace_layout (&layout2);
 
-  meta_topic (META_DEBUG_WORKSPACES,
-              "Calling meta_compositor_switch_workspace: old=%d, new=%d, direction=%d",
-              old ? meta_workspace_index (old) : -1,
-              meta_workspace_index (workspace),
-              direction);
+meta_topic (META_DEBUG_WORKSPACES,
+            "Calling meta_compositor_switch_workspace: old=%d, new=%d, direction=%d",
+            old ? meta_workspace_index (old) : -1,
+            meta_workspace_index (workspace),
+            direction);
 
-  meta_compositor_switch_workspace (comp, old, workspace, direction);
+meta_compositor_switch_workspace (comp, old, workspace, direction);
 
-  /* This needs to be done after telling the compositor we are switching
+/* This needs to be done after telling the compositor we are switching
    * workspaces since focusing a window will cause it to be immediately
    * shown and that would confuse the compositor if it didn't know we
    * were in a workspace switch.
    */
-  if (focus_this)
-    {
-      meta_window_activate (focus_this, timestamp);
-      update_workspace_default_focus (workspace, focus_this);
-    }
-  else if (move_window)
-    {
-      meta_window_raise (move_window);
-    }
-  else
-    {
-      meta_topic (META_DEBUG_FOCUS, "Focusing default window on new workspace");
-      meta_workspace_focus_default_window (workspace, NULL, timestamp);
-    }
+if (focus_this)
+  {
+    meta_window_activate (focus_this, timestamp);
+    update_workspace_default_focus (workspace, focus_this);
+  }
+else if (move_window)
+  {
+    meta_window_raise (move_window);
+  }
+else
+  {
+    meta_topic (META_DEBUG_FOCUS, "Focusing default window on new workspace");
+    meta_workspace_focus_default_window (workspace, NULL, timestamp);
+  }
 
-  meta_workspace_manager_workspace_switched (workspace->manager, current_space,
-                                             new_space, direction);
-  meta_workspace_manager_workspace_switched (workspace->manager, current_space,
-                                             new_space, direction);
+meta_workspace_manager_workspace_switched (workspace->manager, current_space,
+                                           new_space, direction);
 }
 
 void

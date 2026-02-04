@@ -112,7 +112,7 @@ void meta_workspace_manager_workspace_switched (MetaWorkspaceManager *workspace_
 META_EXPORT_TEST
 void meta_workspace_manager_update_num_workspaces (MetaWorkspaceManager *workspace_manager,
                                                    guint32               timestamp,
-int new_num);
+                                                   int                   new_num);
 
 /* Internal per-monitor workspaces API - uses MetaLogicalMonitor directly */
 GList * meta_workspace_manager_get_workspaces_for_logical_monitor (MetaWorkspaceManager *workspace_manager,
