@@ -306,6 +306,10 @@ meta_workspace_remove (MetaWorkspace *workspace)
 
   assert_workspace_empty (workspace);
 
+  /* Remove from per-monitor state BEFORE removing from global list
+   * to avoid orphaned references that cause meta_workspace_index() to fail */
+  meta_workspace_manager_remove_from_monitor_state (manager, workspace);
+
   manager->workspaces =
     g_list_remove (manager->workspaces, workspace);
 

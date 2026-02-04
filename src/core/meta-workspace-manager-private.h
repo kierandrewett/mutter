@@ -127,3 +127,7 @@ MetaWorkspace * meta_workspace_manager_append_new_workspace_for_logical_monitor 
   MetaLogicalMonitor   *monitor,
   gboolean              activate,
   guint32               timestamp);
+
+/* Remove workspace from per-monitor state (must be called before freeing workspace) */
+void meta_workspace_manager_remove_from_monitor_state (MetaWorkspaceManager *workspace_manager,
+                                                       MetaWorkspace        *workspace);
