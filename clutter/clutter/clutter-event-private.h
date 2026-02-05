@@ -180,6 +180,13 @@ ClutterEvent * clutter_event_im_new (ClutterEventType         type,
                                      uint32_t                 len,
                                      ClutterPreeditResetMode  mode);
 
+CLUTTER_EXPORT
+ClutterEvent * clutter_event_warp_new (ClutterEventFlags   flags,
+                                       int64_t             timestamp_us,
+                                       ClutterInputDevice *source_device,
+                                       graphene_point_t    coords,
+                                       ClutterActor       *source);
+
 /* Reinjecting queued events for processing */
 CLUTTER_EXPORT
 void            clutter_stage_process_event             (ClutterStage *stage,

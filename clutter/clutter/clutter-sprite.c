@@ -64,6 +64,8 @@ struct _ClutterSpritePrivate
   ClutterEventSequence *sequence;
   graphene_point_t coords;
   ClutterActor *current_actor;
+  gboolean has_actor_relative_coords;
+  graphene_point_t relative_coords;
   MtkRegion *clear_area;
 
   GPtrArray *cur_event_actors;
@@ -540,6 +542,7 @@ clutter_sprite_set_current_actor (ClutterFocus       *focus,
 
   old_actor = priv->current_actor;
   priv->current_actor = actor;
+  priv->has_actor_relative_coords = FALSE;
 
   if (actor)
     _clutter_actor_set_has_pointer (actor, TRUE);
@@ -859,6 +862,7 @@ clutter_sprite_propagate_event (ClutterFocus       *focus,
     case CLUTTER_TOUCH_END:
     case CLUTTER_PROXIMITY_IN:
     case CLUTTER_PROXIMITY_OUT:
+    case CLUTTER_WARP:
       {
         float x, y;
 
@@ -1234,4 +1238,39 @@ clutter_sprite_get_cursor (ClutterSprite *sprite)
   ClutterSpritePrivate *priv = clutter_sprite_get_instance_private (sprite);
 
   return priv->cursor;
+}
+
+void
+clutter_sprite_update_relative (ClutterSprite          *sprite,
+                                const graphene_point_t *point)
+{
+  ClutterSpritePrivate *priv = clutter_sprite_get_instance_private (sprite);
+  graphene_point_t new_relative_coords;
+  ClutterEvent *warp_event;
+
+  if (!priv->current_actor)
+    return;
+
+  if (!clutter_actor_transform_stage_point (priv->current_actor,
+                                            point->x, point->y,
+                                            &new_relative_coords.x,
+                                            &new_relative_coords.y))
+    return;
+
+  if (priv->has_actor_relative_coords &&
+      new_relative_coords.x == priv->relative_coords.x &&
+      new_relative_coords.y == priv->relative_coords.y)
+    return;
+
+  priv->has_actor_relative_coords = TRUE;
+  priv->relative_coords.x = new_relative_coords.x;
+  priv->relative_coords.y = new_relative_coords.y;
+
+  warp_event = clutter_event_warp_new (CLUTTER_EVENT_NONE,
+                                       CLUTTER_CURRENT_TIME,
+                                       get_source_device_for_crossing (sprite),
+                                       priv->coords,
+                                       priv->current_actor);
+  clutter_event_put (warp_event);
+  clutter_event_free (warp_event);
 }

@@ -160,7 +160,8 @@ static void clutter_stage_pick_and_update_sprite (ClutterStage             *stag
                                                   ClutterInputDevice       *source_device,
                                                   ClutterDeviceUpdateFlags  flags,
                                                   graphene_point_t          point,
-                                                  uint32_t                  time_ms);
+                                                  uint32_t                  time_ms,
+                                                  const ClutterEvent       *event);
 
 G_DEFINE_TYPE_WITH_PRIVATE (ClutterStage, clutter_stage, CLUTTER_TYPE_ACTOR)
 
@@ -1188,7 +1189,8 @@ on_seat_unfocus_inhibited_changed (ClutterStage *stage,
       clutter_stage_pick_and_update_sprite (stage, sprite, NULL,
                                             CLUTTER_DEVICE_UPDATE_IGNORE_CACHE,
                                             point,
-                                            CLUTTER_CURRENT_TIME);
+                                            CLUTTER_CURRENT_TIME,
+                                            NULL);
     }
   else
     {
@@ -2914,7 +2916,8 @@ invalidate_focus_foreach_cb (ClutterStage  *self,
                                             NULL,
                                             CLUTTER_DEVICE_UPDATE_IGNORE_CACHE,
                                             coords,
-                                            CLUTTER_CURRENT_TIME);
+                                            CLUTTER_CURRENT_TIME,
+                                            NULL);
     }
 
   return TRUE;
@@ -2951,7 +2954,8 @@ clutter_stage_pick_and_update_sprite (ClutterStage             *stage,
                                       ClutterInputDevice       *source_device,
                                       ClutterDeviceUpdateFlags  flags,
                                       graphene_point_t          point,
-                                      uint32_t                  time_ms)
+                                      uint32_t                  time_ms,
+                                      const ClutterEvent       *event)
 {
   ClutterContext *context =
     clutter_actor_get_context (CLUTTER_ACTOR (stage));
@@ -2987,6 +2991,8 @@ clutter_stage_pick_and_update_sprite (ClutterStage             *stage,
   clutter_sprite_update (sprite, point, clear_area);
   clutter_focus_set_current_actor (CLUTTER_FOCUS (sprite), new_actor,
                                    source_device, time_ms);
+  if (!event || clutter_event_type (event) != CLUTTER_MOTION)
+    clutter_sprite_update_relative (sprite, &point);
 
   g_clear_pointer (&clear_area, mtk_region_unref);
 }
@@ -3330,6 +3336,7 @@ clutter_stage_get_event_actor (ClutterStage       *stage,
     case CLUTTER_TOUCHPAD_HOLD:
     case CLUTTER_PROXIMITY_IN:
     case CLUTTER_PROXIMITY_OUT:
+    case CLUTTER_WARP:
       {
         ClutterContext *context =
           clutter_actor_get_context (CLUTTER_ACTOR (stage));
@@ -3389,6 +3396,7 @@ is_pointing_event (const ClutterEvent *event)
     case CLUTTER_TOUCHPAD_HOLD:
     case CLUTTER_PROXIMITY_IN:
     case CLUTTER_PROXIMITY_OUT:
+    case CLUTTER_WARP:
       return TRUE;
     case CLUTTER_DEVICE_ADDED:
     case CLUTTER_DEVICE_REMOVED:
@@ -3540,7 +3548,8 @@ clutter_stage_update_device_for_event (ClutterStage *stage,
                                             source_device,
                                             CLUTTER_DEVICE_UPDATE_NONE,
                                             point,
-                                            time_ms);
+                                            time_ms,
+                                            event);
 
       clutter_focus_update_from_event (CLUTTER_FOCUS (sprite), event);
     }
@@ -3569,7 +3578,8 @@ update_devices_in_view_foreach_cb (ClutterStage  *stage,
                                             NULL,
                                             CLUTTER_DEVICE_UPDATE_IGNORE_CACHE,
                                             coords,
-                                            CLUTTER_CURRENT_TIME);
+                                            CLUTTER_CURRENT_TIME,
+                                            NULL);
     }
 
   return TRUE;

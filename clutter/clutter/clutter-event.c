@@ -119,6 +119,18 @@ struct _ClutterMotionEvent
   double dy_constrained;
 };
 
+struct _ClutterWarpEvent
+{
+  ClutterEventType type;
+  int64_t time_us;
+  ClutterEventFlags flags;
+  ClutterInputDevice *source_device;
+
+  float x;
+  float y;
+  ClutterActor *source;
+};
+
 struct _ClutterScrollEvent
 {
   ClutterEventType type;
@@ -286,6 +298,7 @@ union _ClutterEvent
   ClutterButtonEvent button;
   ClutterKeyEvent key;
   ClutterMotionEvent motion;
+  ClutterWarpEvent warp;
   ClutterScrollEvent scroll;
   ClutterCrossingEvent crossing;
   ClutterTouchEvent touch;
@@ -482,6 +495,10 @@ clutter_event_get_position (const ClutterEvent *event,
 
     case CLUTTER_MOTION:
       graphene_point_init (position, event->motion.x, event->motion.y);
+      break;
+
+    case CLUTTER_WARP:
+      graphene_point_init (position, event->warp.x, event->warp.y);
       break;
 
     case CLUTTER_TOUCH_BEGIN:
@@ -1083,6 +1100,7 @@ clutter_event_get_axes (const ClutterEvent *event,
     case CLUTTER_PROXIMITY_OUT:
     case CLUTTER_DEVICE_ADDED:
     case CLUTTER_DEVICE_REMOVED:
+    case CLUTTER_WARP:
       break;
 
     case CLUTTER_SCROLL:
@@ -1824,6 +1842,8 @@ clutter_event_get_name (const ClutterEvent *event)
       return "im-delete";
     case CLUTTER_IM_PREEDIT:
       return "im-preedit";
+    case CLUTTER_WARP:
+      return "warp";
     case CLUTTER_NOTHING:
     case CLUTTER_EVENT_LAST:
       break;
@@ -2051,6 +2071,29 @@ clutter_event_crossing_new (ClutterEventType      type,
   event->crossing.source = source;
   event->crossing.related = related;
   g_set_object (&event->crossing.source_device, source_device);
+
+  return event;
+}
+
+ClutterEvent *
+clutter_event_warp_new (ClutterEventFlags     flags,
+                        int64_t               timestamp_us,
+                        ClutterInputDevice   *source_device,
+                        graphene_point_t      coords,
+                        ClutterActor         *source)
+{
+  ClutterEvent *event;
+
+  g_return_val_if_fail (CLUTTER_IS_INPUT_DEVICE (source_device), NULL);
+
+  event = clutter_event_new (CLUTTER_WARP);
+
+  event->warp.time_us = timestamp_us;
+  event->warp.flags = flags;
+  event->warp.x = coords.x;
+  event->warp.y = coords.y;
+  event->warp.source = source;
+  g_set_object (&event->warp.source_device, source_device);
 
   return event;
 }

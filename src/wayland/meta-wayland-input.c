@@ -243,6 +243,7 @@ meta_wayland_event_handler_handle_event (MetaWaylandEventHandler *handler,
     case CLUTTER_IM_PREEDIT:
     case CLUTTER_DEVICE_ADDED:
     case CLUTTER_DEVICE_REMOVED:
+    case CLUTTER_WARP:
     case CLUTTER_NOTHING:
     case CLUTTER_EVENT_LAST:
       if (!handler->iface->other)
