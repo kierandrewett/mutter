@@ -1017,6 +1017,9 @@ meta_wayland_pointer_send_enter (MetaWaylandPointer *pointer,
                          serial,
                          surface->resource,
                          sx, sy);
+
+  pointer->last_rel_x = sx;
+  pointer->last_rel_y = sy;
 }
 
 static void
