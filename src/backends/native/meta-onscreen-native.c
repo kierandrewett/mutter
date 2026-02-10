@@ -182,6 +182,9 @@ post_nonprimary_plane_update (MetaOnscreenNative *onscreen_native,
                               MetaKmsUpdate      *kms_update);
 
 static gboolean
+should_use_async_page_flip (MetaOnscreenNative *onscreen_native);
+
+static gboolean
 init_secondary_gpu_state (MetaRendererNative  *renderer_native,
                           CoglOnscreen        *onscreen,
                           GError             **error);
@@ -2102,7 +2105,7 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
     }
 
   meta_kms_update_set_async (kms_update,
-                             onscreen_native->tearing_enabled);
+                             should_use_async_page_flip (onscreen_native));
 
   meta_kms_device_post_update (kms_device, kms_update,
                                META_KMS_UPDATE_FLAG_NONE);
@@ -2113,6 +2116,29 @@ post_failed:
   frame_info = cogl_onscreen_peek_head_frame_info (onscreen);
   frame_info->flags |= COGL_FRAME_INFO_FLAG_SYMBOLIC;
   meta_onscreen_native_notify_frame_complete (onscreen);
+}
+
+static gboolean
+should_use_async_page_flip (MetaOnscreenNative *onscreen_native)
+{
+  MetaCrtcKms *crtc_kms;
+  MetaKmsCrtc *kms_crtc;
+  const MetaKmsCrtcState *crtc_state;
+
+  if (!onscreen_native->tearing_enabled)
+    return FALSE;
+
+  crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+  kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
+  crtc_state = meta_kms_crtc_get_current_state (kms_crtc);
+
+  /* Async commits are restricted to primary FB updates; if VRR needs to be
+   * toggled this frame, force a synchronous transition commit. */
+  if (crtc_state->vrr.supported &&
+      onscreen_native->vrr_enabled != crtc_state->vrr.enabled)
+    return FALSE;
+
+  return TRUE;
 }
 
 gboolean
@@ -2142,7 +2168,7 @@ meta_onscreen_native_is_buffer_scanout_compatible (CoglOnscreen *onscreen,
   cogl_scanout_get_dst_rect (scanout, &dst_rect);
 
   meta_kms_update_set_async (test_update,
-                             onscreen_native->tearing_enabled);
+                             should_use_async_page_flip (onscreen_native));
 
   buffer = META_DRM_BUFFER (cogl_scanout_get_buffer (scanout));
   assign_primary_plane (crtc_kms,

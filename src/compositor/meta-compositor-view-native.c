@@ -429,30 +429,33 @@ update_fullscreen_actor (MetaCompositorViewNative *view_native,
   MetaWaylandSurface *surface;
   gboolean tearing_enabled;
 
-  g_clear_signal_handler (&view_native->fullscreen_surface_repaint_scheduled_id,
-                          view_native->fullscreen_actor);
-  g_clear_signal_handler (&view_native->fullscreen_surface_update_scheduled_id,
-                          view_native->fullscreen_actor);
-  g_clear_signal_handler (&view_native->fullscreen_actor_destroy_id,
-                          view_native->fullscreen_actor);
-
-  if (surface_actor)
+  if (surface_actor != view_native->fullscreen_actor)
     {
-      view_native->fullscreen_surface_repaint_scheduled_id =
-        g_signal_connect (surface_actor, "repaint-scheduled",
-                          G_CALLBACK (maybe_set_fullscreen_update_time),
-                          view_native);
-      view_native->fullscreen_surface_update_scheduled_id =
-        g_signal_connect (surface_actor, "update-scheduled",
-                          G_CALLBACK (maybe_set_fullscreen_update_time),
-                          view_native);
-      view_native->fullscreen_actor_destroy_id =
-        g_signal_connect (surface_actor, "destroy",
-                          G_CALLBACK (on_fullscreen_actor_destroyed),
-                          view_native);
-    }
+      g_clear_signal_handler (&view_native->fullscreen_surface_repaint_scheduled_id,
+                              view_native->fullscreen_actor);
+      g_clear_signal_handler (&view_native->fullscreen_surface_update_scheduled_id,
+                              view_native->fullscreen_actor);
+      g_clear_signal_handler (&view_native->fullscreen_actor_destroy_id,
+                              view_native->fullscreen_actor);
 
-  view_native->fullscreen_actor = surface_actor;
+      if (surface_actor)
+        {
+          view_native->fullscreen_surface_repaint_scheduled_id =
+            g_signal_connect (surface_actor, "repaint-scheduled",
+                              G_CALLBACK (maybe_set_fullscreen_update_time),
+                              view_native);
+          view_native->fullscreen_surface_update_scheduled_id =
+            g_signal_connect (surface_actor, "update-scheduled",
+                              G_CALLBACK (maybe_set_fullscreen_update_time),
+                              view_native);
+          view_native->fullscreen_actor_destroy_id =
+            g_signal_connect (surface_actor, "destroy",
+                              G_CALLBACK (on_fullscreen_actor_destroyed),
+                              view_native);
+        }
+
+      view_native->fullscreen_actor = surface_actor;
+    }
 
   stage_view = meta_compositor_view_get_stage_view (compositor_view);
 
@@ -501,9 +504,6 @@ meta_compositor_view_native_maybe_update_fullscreen_actor (MetaCompositorViewNat
   MetaSurfaceActor *fullscreen_actor;
 
   fullscreen_actor = find_fullscreen_candidate (compositor_view, compositor);
-
-  if (G_LIKELY (fullscreen_actor == view_native->fullscreen_actor))
-    return;
 
   update_fullscreen_actor (view_native, fullscreen_actor);
 }
