@@ -2238,20 +2238,9 @@ meta_onscreen_native_get_window_handles (CoglOnscreen *onscreen,
   CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
   CoglContext *cogl_context = cogl_framebuffer_get_context (framebuffer);
   CoglDisplayEGL *cogl_display_egl = cogl_context->display->winsys;
-  gpointer window = NULL;
-
-  if (onscreen_native->gbm.surface)
-    window = onscreen_native->gbm.surface;
-#ifdef HAVE_EGL_DEVICE
-  else if (onscreen_native->egl.stream)
-    window = onscreen_native->egl.stream;
-#endif
-
-  if (!window)
-    return FALSE;
 
   *device_out = cogl_display_egl->egl_context;
-  *window_out = window;
+  *window_out = onscreen_native;
   return TRUE;
 }
 
