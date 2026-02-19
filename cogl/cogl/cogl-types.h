@@ -290,6 +290,8 @@ typedef enum
   COGL_SHADER_TYPE_FRAGMENT
 } CoglShaderType;
 
+typedef enum _CoglFramebufferState CoglFramebufferState;
+
 typedef struct _CoglAttribute CoglAttribute;
 typedef struct _CoglAttributeBuffer CoglAttributeBuffer;
 typedef struct _CoglAtlas CoglAtlas;
