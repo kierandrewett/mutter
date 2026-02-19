@@ -142,6 +142,15 @@ SCRIPTS_DIR="$(dirname $0)"
 #      1.44
 #fi
 
+ if ! pkgconf --atleast-version 1.31 libinput
+ then
+    ./$SCRIPTS_DIR/install-meson-project.sh \
+      "${OPTIONS[@]}" \
+      -Dmtdev=false \
+      https://gitlab.freedesktop.org/libinput/libinput.git \
+      1.31.0
+ fi
+
  if ! gjs_require_symbol Gtk 4.0 Application.support_save
  then
     ./$SCRIPTS_DIR/install-meson-project.sh \
