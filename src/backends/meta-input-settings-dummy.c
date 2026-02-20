@@ -165,21 +165,24 @@ meta_input_settings_dummy_set_tablet_area (MetaInputSettings  *settings,
 static void
 meta_input_settings_dummy_set_mouse_accel_profile (MetaInputSettings           *settings,
                                                    ClutterInputDevice          *device,
-                                                   GDesktopPointerAccelProfile  profile)
+                                                   GDesktopPointerAccelProfile  profile,
+                                                   MetaCustomAccelConfig       *accel_config)
 {
 }
 
 static void
 meta_input_settings_dummy_set_touchpad_accel_profile (MetaInputSettings           *settings,
                                                       ClutterInputDevice          *device,
-                                                      GDesktopPointerAccelProfile  profile)
+                                                      GDesktopPointerAccelProfile  profile,
+                                                      MetaCustomAccelConfig       *accel_config)
 {
 }
 
 static void
 meta_input_settings_dummy_set_trackball_accel_profile (MetaInputSettings           *settings,
                                                        ClutterInputDevice          *device,
-                                                       GDesktopPointerAccelProfile  profile)
+                                                       GDesktopPointerAccelProfile  profile,
+                                                       MetaCustomAccelConfig       *accel_config)
 {
 }
 
@@ -235,7 +238,8 @@ meta_input_settings_dummy_set_pointing_stick_scroll_method (MetaInputSettings   
 static void
 meta_input_settings_dummy_set_pointing_stick_accel_profile (MetaInputSettings           *settings,
                                                             ClutterInputDevice          *device,
-                                                            GDesktopPointerAccelProfile  profile)
+                                                            GDesktopPointerAccelProfile  profile,
+                                                            MetaCustomAccelConfig       *accel_config)
 {
 }
 

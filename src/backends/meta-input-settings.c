@@ -377,7 +377,8 @@ static void
 do_update_pointer_accel_profile (MetaInputSettings          *input_settings,
                                  GSettings                  *settings,
                                  ClutterInputDevice         *device,
-                                 GDesktopPointerAccelProfile profile)
+                                 GDesktopPointerAccelProfile profile,
+                                 MetaCustomAccelConfig      *accel_config)
 {
   MetaInputSettingsPrivate *priv =
     meta_input_settings_get_instance_private (input_settings);
@@ -387,34 +388,87 @@ do_update_pointer_accel_profile (MetaInputSettings          *input_settings,
   if (settings == priv->mouse_settings)
     input_settings_class->set_mouse_accel_profile (input_settings,
                                                    device,
-                                                   profile);
+                                                   profile,
+                                                   accel_config);
   else if (settings == priv->touchpad_settings)
     input_settings_class->set_touchpad_accel_profile (input_settings,
                                                       device,
-                                                      profile);
+                                                      profile,
+                                                      accel_config);
   else if (settings == priv->trackball_settings)
     input_settings_class->set_trackball_accel_profile (input_settings,
                                                        device,
-                                                       profile);
+                                                       profile,
+                                                       accel_config);
   else if (settings == priv->pointing_stick_settings)
     input_settings_class->set_pointing_stick_accel_profile (input_settings,
                                                             device,
-                                                            profile);
+                                                            profile,
+                                                            accel_config);
 }
 
 static void
-update_pointer_accel_profile (MetaInputSettings  *input_settings,
-                              GSettings          *settings,
-                              ClutterInputDevice *device)
+update_pointer_accel_profile (MetaInputSettings     *input_settings,
+                              GSettings             *settings,
+                              ClutterInputDevice    *device)
 {
   GDesktopPointerAccelProfile profile;
+  MetaCustomAccelConfig pointer_accel_config;
+
+  static double default_points[2] = { 0.0, 1.0 };
+  MetaCustomAccelConfig fallback_accel_config = {
+    .step = 1.0,
+    .points = default_points,
+    .points_len = G_N_ELEMENTS (default_points)
+  };
+  gboolean use_fallback = FALSE;
+
+  /* placeholders, to get the underlying types from the variant */
+  g_autoptr (GVariant) custom_accel_config_variant = NULL;
+  g_autoptr (GVariant) custom_accel_config_pointer_step = NULL;
+  g_autoptr (GVariant) custom_accel_config_pointer_speeds = NULL;
 
   profile = g_settings_get_enum (settings, "accel-profile");
+
+  custom_accel_config_variant = g_settings_get_value (settings, "custom-accel-config");
+  custom_accel_config_pointer_step = g_variant_lookup_value (custom_accel_config_variant, "pointer-step", G_VARIANT_TYPE_DOUBLE);
+  custom_accel_config_pointer_speeds = g_variant_lookup_value (custom_accel_config_variant, "pointer-speeds", G_VARIANT_TYPE ("ad"));
+
+  if (!custom_accel_config_pointer_step || !custom_accel_config_pointer_speeds)
+    {
+      g_warning ("Failed to find entries for either pointer-step of type d, or pointer-speeds of type ad.");
+      use_fallback = TRUE;
+    }
+
+  if (!use_fallback && g_variant_get_double (custom_accel_config_pointer_step) <= 0.0)
+    {
+      g_warning ("Invalid step set for custom pointer acceleration, the step needs to be higher than 0.");
+      use_fallback = TRUE;
+    }
+
+  if (!use_fallback && g_variant_n_children (custom_accel_config_pointer_speeds) < 2)
+    {
+      g_warning ("Failed to find required minimum of 2 custom pointer acceleration points.");
+      use_fallback = TRUE;
+    }
+
+  if (use_fallback)
+    {
+      g_warning ("Falling back to default step of 1.0 and speeds [0.0, 1.0]");
+      pointer_accel_config = fallback_accel_config;
+    }
+  else
+    {
+      pointer_accel_config.step = g_variant_get_double (custom_accel_config_pointer_step);
+      pointer_accel_config.points = g_variant_get_fixed_array (custom_accel_config_pointer_speeds,
+                                                               &pointer_accel_config.points_len,
+                                                               sizeof (gdouble));
+    }
 
   if (device)
     {
       do_update_pointer_accel_profile (input_settings, settings,
-                                       device, profile);
+                                       device, profile, &pointer_accel_config);
     }
   else
     {
@@ -427,7 +481,7 @@ update_pointer_accel_profile (MetaInputSettings  *input_settings,
           device = l->data;
 
           do_update_pointer_accel_profile (input_settings, settings,
-                                           device, profile);
+                                           device, profile, &pointer_accel_config);
         }
     }
 }
@@ -1192,6 +1246,8 @@ meta_input_settings_changed_cb (GSettings  *settings,
         update_device_natural_scroll (input_settings, NULL);
       else if (strcmp (key, "accel-profile") == 0)
         update_pointer_accel_profile (input_settings, settings, NULL);
+      else if (strcmp (key, "custom-accel-config") == 0)
+        update_pointer_accel_profile (input_settings, settings, NULL);
       else if (strcmp (key, "middle-click-emulation") == 0)
         update_middle_click_emulation (input_settings, settings, NULL);
     }
@@ -1204,6 +1260,8 @@ meta_input_settings_changed_cb (GSettings  *settings,
       else if (strcmp (key, "natural-scroll") == 0)
         update_device_natural_scroll (input_settings, NULL);
       else if (strcmp (key, "accel-profile") == 0)
+        update_pointer_accel_profile (input_settings, settings, NULL);
+      else if (strcmp (key, "custom-accel-config") == 0)
         update_pointer_accel_profile (input_settings, settings, NULL);
       else if (strcmp (key, "tap-to-click") == 0)
         update_touchpad_tap_enabled (input_settings, NULL);
@@ -1233,6 +1291,8 @@ meta_input_settings_changed_cb (GSettings  *settings,
         update_trackball_scroll_button (input_settings, NULL);
       else if (strcmp (key, "accel-profile") == 0)
         update_pointer_accel_profile (input_settings, settings, NULL);
+      else if (strcmp (key, "custom-accel-config") == 0)
+        update_pointer_accel_profile (input_settings, settings, NULL);
       else if (strcmp (key, "middle-click-emulation") == 0)
         update_middle_click_emulation (input_settings, settings, NULL);
     }
@@ -1241,6 +1301,8 @@ meta_input_settings_changed_cb (GSettings  *settings,
       if (strcmp (key, "speed") == 0)
         update_device_speed (input_settings, NULL);
       else if (strcmp (key, "accel-profile") == 0)
+        update_pointer_accel_profile (input_settings, settings, NULL);
+      else if (strcmp (key, "custom-accel-config") == 0)
         update_pointer_accel_profile (input_settings, settings, NULL);
       else if (strcmp (key, "scroll-method") == 0)
         update_pointing_stick_scroll_method (input_settings, settings, NULL);
@@ -2058,3 +2120,4 @@ meta_input_settings_get_tool_button_action (MetaInputSettings       *input_setti
 
   return action;
 }
+
