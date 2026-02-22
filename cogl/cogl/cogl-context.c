@@ -252,7 +252,6 @@ cogl_context_new (CoglDisplay *display,
 
   context->current_draw_buffer_changes = COGL_FRAMEBUFFER_STATE_ALL;
 
-  _cogl_list_init (&context->onscreen_events_queue);
   _cogl_list_init (&context->onscreen_dirty_queue);
 
   context->journal_flush_attributes_array =
