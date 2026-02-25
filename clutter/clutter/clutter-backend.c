@@ -183,12 +183,15 @@ clutter_backend_do_real_create_context (ClutterBackend  *backend,
     goto error;
 
   CLUTTER_NOTE (BACKEND, "Connecting the renderer");
-  cogl_renderer_set_driver (backend->cogl_renderer, driver_id);
+  cogl_renderer_set_driver_id (backend->cogl_renderer, driver_id);
   if (!cogl_renderer_connect (backend->cogl_renderer, error))
     goto error;
 
   CLUTTER_NOTE (BACKEND, "Creating Cogl display");
-  backend->cogl_display = cogl_display_new (backend->cogl_renderer);
+  if (klass->get_display)
+    backend->cogl_display = klass->get_display (backend, backend->cogl_renderer, error);
+  else
+    backend->cogl_display = cogl_display_new (backend->cogl_renderer);
 
   if (backend->cogl_display == NULL)
     goto error;

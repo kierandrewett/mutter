@@ -35,7 +35,6 @@
 #include "cogl/cogl-profile.h"
 #include "cogl/cogl-util.h"
 #include "cogl/cogl-context-private.h"
-#include "cogl/cogl-display-private.h"
 #include "cogl/cogl-renderer-private.h"
 #include "cogl/cogl-journal-private.h"
 #include "cogl/cogl-texture-private.h"
@@ -164,6 +163,7 @@ cogl_context_new (CoglDisplay *display,
                   GError **error)
 {
   CoglDriver *driver;
+  CoglRenderer *renderer;
   CoglWinsys *winsys;
   CoglWinsysClass *winsys_class;
 
@@ -197,10 +197,9 @@ cogl_context_new (CoglDisplay *display,
   memset (context->winsys_features, 0, sizeof (context->winsys_features));
 
   context->display = g_object_ref (display);
-  /* Keep a backpointer to the context */
-  display->context = context;
 
-  winsys = cogl_renderer_get_winsys (display->renderer);
+  renderer = cogl_display_get_renderer (display);;
+  winsys = cogl_renderer_get_winsys (renderer);
   winsys_class = COGL_WINSYS_GET_CLASS (winsys);
   if (!winsys_class->context_init (winsys, context, error))
     {
@@ -209,7 +208,7 @@ cogl_context_new (CoglDisplay *display,
       return NULL;
     }
 
-  driver = cogl_renderer_get_driver (display->renderer);
+  driver = cogl_renderer_get_driver (renderer);
   if (COGL_DRIVER_GET_CLASS (driver)->context_init &&
       !COGL_DRIVER_GET_CLASS (driver)->context_init (driver, context))
     {
@@ -315,7 +314,9 @@ cogl_context_get_display (CoglContext *context)
 CoglRenderer *
 cogl_context_get_renderer (CoglContext *context)
 {
-  return context->display->renderer;
+  CoglDisplay *display = cogl_context_get_display (context);
+
+  return cogl_display_get_renderer (display);
 }
 
 void
@@ -341,27 +342,25 @@ _cogl_context_set_current_modelview_entry (CoglContext *context,
 void
 _cogl_context_update_sync (CoglContext *context)
 {
-  CoglWinsys *winsys =
-    cogl_renderer_get_winsys (context->display->renderer);
-  CoglWinsysClass *winsys_class = COGL_WINSYS_GET_CLASS (winsys);
+  CoglRenderer *renderer = cogl_context_get_renderer (context);
+  CoglRendererClass *class = COGL_RENDERER_GET_CLASS (renderer);
 
-  if (!winsys_class->update_sync)
+  if (!class->update_sync)
     return;
 
-  winsys_class->update_sync (winsys, context);
+  class->update_sync (renderer);
 }
 
 int
 cogl_context_get_latest_sync_fd (CoglContext *context)
 {
-  CoglWinsys *winsys =
-    cogl_renderer_get_winsys (context->display->renderer);
-  CoglWinsysClass *winsys_class = COGL_WINSYS_GET_CLASS (winsys);
+  CoglRenderer *renderer = cogl_context_get_renderer (context);
+  CoglRendererClass *class = COGL_RENDERER_GET_CLASS (renderer);
 
-  if (!winsys_class->get_sync_fd)
+  if (!class->get_sync_fd)
     return -1;
 
-  return winsys_class->get_sync_fd (winsys, context);
+  return class->get_sync_fd (renderer);
 }
 
 void

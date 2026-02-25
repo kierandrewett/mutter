@@ -35,6 +35,7 @@
 #include "cogl/cogl-types.h"
 #include "cogl/cogl-pixel-format.h"
 #include "cogl/winsys/cogl-winsys.h"
+#include "cogl/cogl-driver.h"
 
 #include <glib-object.h>
 
@@ -76,14 +77,72 @@ G_BEGIN_DECLS
 COGL_EXPORT uint32_t
 cogl_renderer_error_quark (void);
 
+/**
+ * CoglDriverId:
+ * @COGL_DRIVER_ID_ANY: Implies no preference for which driver is used
+ * @COGL_DRIVER_ID_NOP: A No-Op driver.
+ * @COGL_DRIVER_ID_GL3: An OpenGL driver using the core GL 3.1 profile
+ * @COGL_DRIVER_ID_GLES2: An OpenGL ES 2.0 driver.
+ *
+ * Identifiers for underlying hardware drivers that may be used by
+ * Cogl for rendering.
+ */
+typedef enum
+{
+  COGL_DRIVER_ID_ANY,
+  COGL_DRIVER_ID_NOP,
+  COGL_DRIVER_ID_GL3,
+  COGL_DRIVER_ID_GLES2,
+} CoglDriverId;
+
+
 #define COGL_TYPE_RENDERER (cogl_renderer_get_type ())
 
+struct _CoglRendererClass
+{
+  GObjectClass parent_class;
+
+  void (*bind_api) (CoglRenderer *renderer);
+
+  gboolean (* load_driver) (CoglRenderer  *renderer,
+                            CoglDriverId   driver_id,
+                            GError       **error);
+
+  GCallback (*get_proc_address) (CoglRenderer *renderer,
+                                 const char   *name);
+
+  gboolean (*connect) (CoglRenderer *renderer,
+                       GError      **error);
+
+  GArray * (* query_drm_modifiers) (CoglRenderer           *renderer,
+                                    CoglPixelFormat         format,
+                                    CoglDrmModifierFilter   filter,
+                                    GError                **error);
+
+  uint64_t (* get_implicit_drm_modifier) (CoglRenderer *renderer);
+
+
+  CoglDmaBufHandle * (*create_dma_buf) (CoglRenderer     *renderer,
+                                        CoglPixelFormat   format,
+                                        uint64_t         *modifiers,
+                                        int               n_modifiers,
+                                        int               width,
+                                        int               height,
+                                        GError          **error);
+
+  gboolean (*is_dma_buf_supported) (CoglRenderer *renderer);
+
+  void (*update_sync) (CoglRenderer *renderer);
+
+  int (*get_sync_fd) (CoglRenderer *renderer);
+};
+
 COGL_EXPORT
-G_DECLARE_FINAL_TYPE (CoglRenderer,
-                      cogl_renderer,
-                      COGL,
-                      RENDERER,
-                      GObject)
+G_DECLARE_DERIVABLE_TYPE (CoglRenderer,
+                          cogl_renderer,
+                          COGL,
+                          RENDERER,
+                          GObject)
 
 
 /**
@@ -133,25 +192,7 @@ COGL_EXPORT gboolean
 cogl_renderer_connect (CoglRenderer *renderer, GError **error);
 
 /**
- * CoglDriverId:
- * @COGL_DRIVER_ID_ANY: Implies no preference for which driver is used
- * @COGL_DRIVER_ID_NOP: A No-Op driver.
- * @COGL_DRIVER_ID_GL3: An OpenGL driver using the core GL 3.1 profile
- * @COGL_DRIVER_ID_GLES2: An OpenGL ES 2.0 driver.
- *
- * Identifiers for underlying hardware drivers that may be used by
- * Cogl for rendering.
- */
-typedef enum
-{
-  COGL_DRIVER_ID_ANY,
-  COGL_DRIVER_ID_NOP,
-  COGL_DRIVER_ID_GL3,
-  COGL_DRIVER_ID_GLES2,
-} CoglDriverId;
-
-/**
- * cogl_renderer_set_driver:
+ * cogl_renderer_set_driver_id:
  * @renderer: An unconnected #CoglRenderer
  *
  * Requests that Cogl should try to use a specific underlying driver
@@ -165,8 +206,8 @@ typedef enum
  * This may only be called on an un-connected #CoglRenderer.
  */
 COGL_EXPORT void
-cogl_renderer_set_driver (CoglRenderer *renderer,
-                          CoglDriverId  driver);
+cogl_renderer_set_driver_id (CoglRenderer *renderer,
+                             CoglDriverId  driver);
 
 /**
  * cogl_renderer_get_driver_id:

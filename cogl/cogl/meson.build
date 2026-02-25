@@ -57,6 +57,13 @@ cogl_headers = [
   'cogl-trace.h',
 ]
 
+if have_egl
+  cogl_headers += [
+    'cogl-display-egl.h',
+    'cogl-renderer-egl.h',
+  ]
+endif
+
 cogl_winsys_headers = [
   'winsys/cogl-winsys.h',
   'winsys/cogl-winsys-egl.h',
@@ -186,7 +193,6 @@ cogl_sources = [
   'cogl-debug.h',
   'cogl-depth-state-private.h',
   'cogl-depth-state.c',
-  'cogl-display-private.h',
   'cogl-display.c',
   'cogl-display.h',
   'cogl-dma-buf-handle.c',
@@ -258,7 +264,6 @@ cogl_sources = [
   'cogl-rectangle-map.h',
   'cogl-renderer-private.h',
   'cogl-renderer.c',
-  'cogl-renderer.h',
   'cogl-sampler-cache-private.h',
   'cogl-sampler-cache.c',
   'cogl-scanout.c',
@@ -291,6 +296,10 @@ cogl_sources = [
 
 if have_egl
   cogl_sources += [
+    'cogl-display-egl.c',
+    'cogl-display-egl-private.h',
+    'cogl-renderer-egl.c',
+    'cogl-renderer-egl-private.h',
     'winsys/cogl-onscreen-egl.c',
     'winsys/cogl-onscreen-egl.h',
     'winsys/cogl-winsys-egl-feature-functions.h',
