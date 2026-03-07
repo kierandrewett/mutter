@@ -197,7 +197,10 @@ meta_wayland_tablet_pad_group_notify (MetaWaylandTabletPadGroup *group,
   n_modes = clutter_input_device_get_group_n_modes (group->pad->device,
                                                     n_group);
 
-  zwp_tablet_pad_group_v2_send_modes (resource, n_modes);
+  /* According to the spec: This event is only sent when more than one mode is available. */
+  if (n_modes > 1)
+    zwp_tablet_pad_group_v2_send_modes (resource, n_modes);
+
   zwp_tablet_pad_group_v2_send_done (resource);
 }
 
