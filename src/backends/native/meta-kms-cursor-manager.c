@@ -15,6 +15,9 @@
  * along with this program; if not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "backends/native/meta-kms-device.h"
+#include "backends/native/meta-kms-impl-device.h"
+#include "backends/native/meta-kms-types.h"
 #include "config.h"
 
 #include "backends/native/meta-kms-cursor-manager.h"
@@ -265,6 +268,8 @@ calculate_cursor_rect (CrtcStateImpl          *crtc_state_impl,
                        float                   y,
                        graphene_rect_t        *out_cursor_rect)
 {
+  MetaKmsCrtc *crtc = crtc_state_impl->crtc;
+  MetaKmsDevice *device = meta_kms_crtc_get_device (crtc);
   int crtc_x, crtc_y, crtc_width, crtc_height;
   int buffer_width, buffer_height;
   graphene_rect_t cursor_rect;
@@ -293,10 +298,18 @@ calculate_cursor_rect (CrtcStateImpl          *crtc_state_impl,
       .height = buffer_height,
     },
   };
-  if (cursor_rect.origin.x + cursor_rect.size.width > 0.0 &&
-      cursor_rect.origin.y + cursor_rect.size.height > 0.0 &&
-      cursor_rect.origin.x < crtc_width &&
-      cursor_rect.origin.y < crtc_height)
+
+  int padding = 0;
+  if (meta_kms_device_get_flags (device) & META_KMS_DEVICE_FLAG_PADDED_CURSOR_ON_OVERLAY)
+    {
+      /* TODO get padding from caps */
+      padding = 32;
+    }
+
+  if (cursor_rect.origin.x + cursor_rect.size.width - padding > 0.0 &&
+      cursor_rect.origin.y + cursor_rect.size.height - padding > 0.0 &&
+      cursor_rect.origin.x + padding < crtc_width &&
+      cursor_rect.origin.y + padding < crtc_height)
     {
       if (out_cursor_rect)
         *out_cursor_rect = cursor_rect;

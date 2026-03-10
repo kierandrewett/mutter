@@ -53,6 +53,7 @@
 #include "common/meta-cogl-drm-formats.h"
 #include "common/meta-drm-format-helpers.h"
 #include "core/boxes-private.h"
+#include "glib.h"
 #include "meta/boxes.h"
 #include "meta/meta-backend.h"
 #include "meta/util.h"
@@ -99,6 +100,8 @@ typedef struct _MetaCursorRendererNativeGpuData
   CoglPixelFormat cogl_format;
   uint64_t cursor_width;
   uint64_t cursor_height;
+  gboolean use_overlay;
+  uint32_t overlay_padding;
 } MetaCursorRendererNativeGpuData;
 
 typedef struct _KmsCursorData
@@ -675,6 +678,14 @@ get_optimal_cursor_size (MetaCrtcKms *crtc_kms,
   if (!kms_plane)
     return FALSE;
 
+  if (cursor_renderer_gpu_data->use_overlay)
+    {
+      // TODO check min size
+      *out_cursor_width = required_width;
+      *out_cursor_height = required_height;
+      return TRUE;
+    }
+
   size_hints = meta_kms_plane_get_cursor_size_hints (kms_plane);
 
   for (i = 0; i < size_hints->num_of_size_hints; i++)
@@ -827,6 +838,10 @@ scale_and_transform_cursor_sprite_cpu (MetaCursorRendererNative *cursor_renderer
                                        CoglPixelFormat           dst_format,
                                        int                       dst_width,
                                        int                       dst_height,
+                                       int                       cursor_x,
+                                       int                       cursor_y,
+                                       int                       cursor_width,
+                                       int                       cursor_height,
                                        GError                  **error)
 {
   MetaCursorRendererNativePrivate *priv =
@@ -839,6 +854,7 @@ scale_and_transform_cursor_sprite_cpu (MetaCursorRendererNative *cursor_renderer
   g_autoptr (CoglOffscreen) offscreen = NULL;
   g_autoptr (CoglPipeline) pipeline = NULL;
   ClutterColorState *color_state;
+  float dst_x0, dst_y0, dst_x1, dst_y1;
 
   src_texture = cogl_texture_2d_new_from_data (cogl_context,
                                                width, height,
@@ -849,13 +865,19 @@ scale_and_transform_cursor_sprite_cpu (MetaCursorRendererNative *cursor_renderer
   if (!src_texture)
     return NULL;
 
-  if (dst_width < 1 || dst_height < 1)
+  if (dst_width < 32 || dst_height < 32)
     {
       g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
                    "Invalid size for cursor texture %d x %d",
                    dst_width, dst_height);
       return NULL;
     }
+
+  /* Calcualte target coordinates for cursor */
+  dst_x0 = 2 * cursor_x / (float)(dst_width) - 1;
+  dst_y0 = 2 * cursor_y / (float)(dst_height) - 1;
+  dst_x1 = 2 * (cursor_x + cursor_width) / (float)(dst_width) - 1;
+  dst_y1 = 2 * (cursor_y + cursor_height) / (float)(dst_height) - 1;
 
   dst_texture = cogl_texture_2d_new_with_format (cogl_context,
                                                  dst_width,
@@ -886,10 +908,10 @@ scale_and_transform_cursor_sprite_cpu (MetaCursorRendererNative *cursor_renderer
                             0.0f, 0.0f, 0.0f, 0.0f);
   cogl_framebuffer_draw_textured_rectangle (COGL_FRAMEBUFFER (offscreen),
                                             pipeline,
-                                            -1.0f, -1.0f,
-                                            1.0f, 1.0f,
-                                            0.0f, 1.0f,
-                                            1.0f, 0.0f);
+                                            dst_x0, -dst_y0,
+                                            dst_x1, -dst_y1,
+                                            0.0f, 0.0,
+                                            1.0, 1.0f);
 
   return COGL_TEXTURE (g_steal_pointer (&dst_texture));
 }
@@ -1015,11 +1037,33 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
                                          &hot_x, &hot_y);
   hotspot = GRAPHENE_POINT_INIT (hot_x, hot_y);
 
-  if (width != crtc_dst_width || height != crtc_dst_height ||
+  const int crtc_cursor_padding = cursor_renderer_gpu_data->overlay_padding;
+
+  if (crtc_cursor_padding > 0 || width != crtc_dst_width || height != crtc_dst_height ||
       !graphene_matrix_is_identity (&matrix) ||
       gbm_format != cursor_renderer_gpu_data->drm_format ||
       clutter_color_state_needs_mapping (cursor_color_state, target_color_state))
     {
+      int crtc_cursor_x, crtc_cursor_y;
+      int crtc_cursor_width;
+      int crtc_cursor_height;
+
+      /* shift the target rectangle into the middle of the extended rectangle */
+      crtc_cursor_x = crtc_cursor_padding;
+      crtc_cursor_y = crtc_cursor_padding;
+      crtc_cursor_width = crtc_dst_width;
+      crtc_cursor_height = crtc_dst_height;
+
+      /* also shift the hotspot */
+      hot_x += crtc_cursor_padding;
+      hot_y += crtc_cursor_padding;
+
+      /* add padding to the cursors surface */
+      crtc_dst_width += 2 * crtc_cursor_padding;
+      crtc_dst_height += 2 * crtc_cursor_padding;
+
+      hotspot = GRAPHENE_POINT_INIT (hot_x, hot_y);
+
       const MetaFormatInfo *format_info;
       g_autoptr (GError) error = NULL;
       g_autoptr (CoglTexture) texture = NULL;
@@ -1043,6 +1087,10 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
                                                        cursor_renderer_gpu_data->cogl_format,
                                                        crtc_dst_width,
                                                        crtc_dst_height,
+                                                       crtc_cursor_x,
+                                                       crtc_cursor_y,
+                                                       crtc_cursor_width,
+                                                       crtc_cursor_height,
                                                        &error);
       if (!texture)
         {
@@ -1330,13 +1378,20 @@ cursor_planes_support_format (MetaKmsDevice  *kms_device,
                               const uint32_t  format)
 {
   gboolean supported = FALSE;
+  gboolean use_overlays;
   GList *l;
+
+  use_overlays = meta_kms_device_get_flags (kms_device) &
+                 META_KMS_DEVICE_FLAG_PADDED_CURSOR_ON_OVERLAY;
 
   for (l = meta_kms_device_get_planes (kms_device); l; l = l->next)
     {
       MetaKmsPlane *plane = l->data;
+      MetaKmsPlaneType plane_type = meta_kms_plane_get_plane_type (plane);
+      gboolean is_cursor_plane = plane_type == META_KMS_PLANE_TYPE_CURSOR
+                                 || (use_overlays && plane_type == META_KMS_PLANE_TYPE_OVERLAY);
 
-      if (meta_kms_plane_get_plane_type (plane) != META_KMS_PLANE_TYPE_CURSOR)
+      if (!is_cursor_plane)
         continue;
 
       if (!meta_kms_plane_is_format_supported (plane, format))
@@ -1422,6 +1477,13 @@ init_hw_cursor_support_for_gpu (MetaGpuKms *gpu_kms)
   cursor_renderer_gpu_data->use_gbm = gbm_device != NULL;
   cursor_renderer_gpu_data->drm_format = format_info->drm_format;
   cursor_renderer_gpu_data->cogl_format = format_info->cogl_format;
+
+  if (meta_kms_device_get_flags (kms_device) &
+      META_KMS_DEVICE_FLAG_PADDED_CURSOR_ON_OVERLAY)
+    {
+      cursor_renderer_gpu_data->use_overlay = true;
+      cursor_renderer_gpu_data->overlay_padding = 32;
+    }
 
   meta_topic (META_DEBUG_KMS,
               "Using cursor plane format %s (0x%x) for %s, use_gbm=%d",
