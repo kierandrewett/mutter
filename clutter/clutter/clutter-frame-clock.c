@@ -1689,9 +1689,12 @@ clutter_frame_clock_dispatch (ClutterFrameClock *frame_clock,
   frame->has_frame_deadline = frame_clock->has_next_frame_deadline;
   frame->frame_deadline_us = frame_clock->next_frame_deadline_us;
 
-  CLUTTER_NOTE (FRAME_CLOCK, "Dispatching frame %ld for %s",
+  CLUTTER_NOTE (FRAME_CLOCK,
+                "Dispatching frame %ld for %s; time since last dispatch: %"
+                G_GINT64_FORMAT "µs",
                 frame->frame_count,
-                frame_clock->output_name);
+                frame_clock->output_name,
+                prev_dispatch_time_us ? time_us - prev_dispatch_time_us : -1);
 
   COGL_TRACE_BEGIN_SCOPED (ClutterFrameClockEvents, "Clutter::FrameListener::before_frame()");
   if (iface->before_frame)
