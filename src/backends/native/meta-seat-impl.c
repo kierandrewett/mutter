@@ -32,10 +32,13 @@
 #include <libinput.h>
 #include <linux/input.h>
 #include <math.h>
+#include <stdlib.h>
+#include <gio/gio.h>
 
 #include "backends/meta-cursor-tracker-private.h"
 #include "backends/meta-fd-source.h"
 #include "backends/meta-keymap-description-private.h"
+#include "backends/meta-input-settings-private.h"
 #include "backends/native/meta-backend-native-private.h"
 #include "backends/native/meta-barrier-native.h"
 #include "backends/native/meta-device-pool.h"
@@ -1111,7 +1114,6 @@ seat_impl_from_device (ClutterInputDevice *device)
 
   return META_SEAT_NATIVE (seat)->impl;
 }
-
 static void
 notify_scroll (ClutterInputDevice       *input_device,
                uint64_t                  time_us,
@@ -1132,6 +1134,17 @@ notify_scroll (ClutterInputDevice       *input_device,
 
   seat_impl = seat_impl_from_device (input_device);
   priv = meta_seat_impl_get_instance_private (seat_impl);
+
+  if (scroll_source == CLUTTER_SCROLL_SOURCE_FINGER)
+    {
+      double factor;
+
+      factor =
+        meta_input_settings_get_touchpad_scroll_speed (seat_impl->input_settings);
+
+      dx *= factor;
+      dy *= factor;
+    }
 
   /* libinput pointer axis events are in pointer motion coordinate space.
    * To convert to Xi2 discrete step coordinate space, multiply the factor
@@ -4326,3 +4339,4 @@ meta_seat_impl_get_virtual_source_pointer (MetaSeatImpl *seat_impl)
 {
   return seat_impl->virtual_source_pointer;
 }
+
