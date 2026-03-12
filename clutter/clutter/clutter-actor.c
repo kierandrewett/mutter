@@ -7708,7 +7708,7 @@ _clutter_actor_queue_redraw_full (ClutterActor             *self,
 
           priv->needs_redraw = TRUE;
 
-          clutter_stage_schedule_update (CLUTTER_STAGE (stage));
+          clutter_stage_schedule_update_with_damage (CLUTTER_STAGE (stage));
 
           while (iter && !iter->priv->needs_finish_layout)
             {

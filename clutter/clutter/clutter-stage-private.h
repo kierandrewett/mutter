@@ -150,4 +150,6 @@ void clutter_stage_update_device_for_event (ClutterStage *stage,
 void clutter_stage_update_devices_in_view (ClutterStage     *stage,
                                            ClutterStageView *view);
 
+void clutter_stage_schedule_update_with_damage (ClutterStage *stage);
+
 G_END_DECLS

@@ -17,7 +17,7 @@
 
 #include "config.h"
 
-#include "clutter/clutter-frame-clock.h"
+#include "clutter/clutter-frame-clock-private.h"
 
 #include <glib/gstdio.h>
 
@@ -32,6 +32,13 @@
 #include "clutter/clutter-private.h"
 #include "clutter/clutter-timeline-private.h"
 #include "cogl/cogl-trace.h"
+
+typedef enum _ClutterScheduleUpdateFlags
+{
+  CLUTTER_SCHEDULE_UPDATE_FLAG_INVALID = 0,
+  CLUTTER_SCHEDULE_UPDATE_FLAG_EMPTY = 1 << 0,
+  CLUTTER_SCHEDULE_UPDATE_FLAG_WITH_DAMAGE = 1 << 1,
+} ClutterScheduleUpdateFlags;
 
 enum
 {
@@ -151,6 +158,7 @@ struct _ClutterFrameClock
 
   gboolean pending_reschedule;
   gboolean pending_reschedule_now;
+  ClutterScheduleUpdateFlags pending_reschedule_flags;
 
   int inhibit_count;
 
@@ -165,10 +173,15 @@ struct _ClutterFrameClock
   char *output_name;
 
   GQueue *deferred_times;
+
+  ClutterScheduleUpdateFlags pending_schedule_update_flags;
 };
 
 G_DEFINE_TYPE (ClutterFrameClock, clutter_frame_clock,
                G_TYPE_OBJECT)
+
+static void do_schedule_update (ClutterFrameClock          *frame_clock,
+                                ClutterScheduleUpdateFlags  flags);
 
 static void
 clutter_frame_clock_schedule_update_later (ClutterFrameClock *frame_clock,
@@ -385,7 +398,11 @@ maybe_reschedule_update (ClutterFrameClock *frame_clock)
   if (frame_clock->pending_reschedule ||
       frame_clock->timelines)
     {
+      ClutterScheduleUpdateFlags flags = frame_clock->pending_reschedule_flags;
+
       frame_clock->pending_reschedule = FALSE;
+      frame_clock->pending_reschedule_flags =
+        CLUTTER_SCHEDULE_UPDATE_FLAG_INVALID;
 
       if (frame_clock->pending_reschedule_now)
         {
@@ -394,7 +411,7 @@ maybe_reschedule_update (ClutterFrameClock *frame_clock)
         }
       else
         {
-          clutter_frame_clock_schedule_update (frame_clock);
+          do_schedule_update (frame_clock, flags);
         }
       return;
     }
@@ -832,10 +849,14 @@ clutter_frame_clock_estimate_max_update_time_us (ClutterFrameClock *frame_clock,
 }
 
 static gboolean
-should_update_now (ClutterFrameClock *frame_clock,
-                   int64_t            next_presentation_time_us,
-                   int64_t            next_smooth_presentation_time_us)
+should_update_now (ClutterFrameClock          *frame_clock,
+                   ClutterScheduleUpdateFlags  flags,
+                   int64_t                     next_presentation_time_us,
+                   int64_t                     next_smooth_presentation_time_us)
 {
+  if (flags & CLUTTER_SCHEDULE_UPDATE_FLAG_EMPTY)
+    return FALSE;
+
   /* There's no "idle period" if a frame was dispatched but not presented yet */
   if (frame_clock->state >= CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_ONE)
     return FALSE;
@@ -860,11 +881,12 @@ should_update_now (ClutterFrameClock *frame_clock,
 }
 
 static void
-calculate_next_update_time_us (ClutterFrameClock *frame_clock,
-                               int64_t           *out_next_update_time_us,
-                               int64_t           *out_next_presentation_time_us,
-                               gboolean          *out_is_target_presentation_time,
-                               int64_t           *out_next_frame_deadline_us)
+calculate_next_update_time_us (ClutterFrameClock          *frame_clock,
+                               ClutterScheduleUpdateFlags  flags,
+                               int64_t                    *out_next_update_time_us,
+                               int64_t                    *out_next_presentation_time_us,
+                               gboolean                   *out_is_target_presentation_time,
+                               int64_t                    *out_next_frame_deadline_us)
 {
   const Frame *last_presentation = frame_clock->prev_presentation;
   int64_t last_presentation_time_us;
@@ -985,6 +1007,7 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
                                             refresh_interval_us);
 
   if (should_update_now (frame_clock,
+                         flags,
                          next_presentation_time_us,
                          next_smooth_presentation_time_us))
     {
@@ -1013,7 +1036,19 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
 
       next_update_time_us = next_presentation_time_us - max_update_time_estimate_us;
       if (next_update_time_us < now_us)
-        next_update_time_us = now_us;
+        {
+          if (flags & CLUTTER_SCHEDULE_UPDATE_FLAG_WITH_DAMAGE)
+            {
+              next_update_time_us = now_us;
+            }
+          else
+            {
+              next_update_time_us =
+                mtk_extrapolate_next_interval_boundary (next_update_time_us,
+                                                        now_us,
+                                                        refresh_interval_us);
+            }
+        }
 
       *out_next_update_time_us = next_update_time_us;
       *out_next_presentation_time_us = next_presentation_time_us;
@@ -1232,14 +1267,19 @@ clutter_frame_clock_schedule_update_now (ClutterFrameClock *frame_clock)
     }
 }
 
-void
-clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
+static void
+do_schedule_update (ClutterFrameClock          *frame_clock,
+                    ClutterScheduleUpdateFlags  flags)
 {
   int64_t next_update_time_us = -1;
+
+  if (frame_clock->pending_schedule_update_flags == flags)
+    return;
 
   if (frame_clock->inhibit_count > 0)
     {
       frame_clock->pending_reschedule = TRUE;
+      frame_clock->pending_reschedule_flags = flags;
       return;
     }
 
@@ -1270,7 +1310,9 @@ clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
     case CLUTTER_FRAME_CLOCK_STATE_SCHEDULED_NOW:
     case CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_ONE_AND_SCHEDULED:
     case CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_ONE_AND_SCHEDULED_NOW:
-      return;
+      if (frame_clock->pending_schedule_update_flags == flags)
+        return;
+      break;
     case CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_ONE:
     case CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_ONE_AND_SCHEDULED_LATER:
       if (want_triple_buffering (frame_clock))
@@ -1282,6 +1324,7 @@ clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
       G_GNUC_FALLTHROUGH;
     case CLUTTER_FRAME_CLOCK_STATE_DISPATCHED_TWO:
       frame_clock->pending_reschedule = TRUE;
+      frame_clock->pending_reschedule_flags = flags;
       return;
     }
 
@@ -1289,6 +1332,7 @@ clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
     {
     case CLUTTER_FRAME_CLOCK_MODE_FIXED:
       calculate_next_update_time_us (frame_clock,
+                                     flags,
                                      &next_update_time_us,
                                      &frame_clock->next_presentation_time_us,
                                      &frame_clock->is_target_presentation_time,
@@ -1318,6 +1362,18 @@ clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
 
   frame_clock->next_update_time_us = next_update_time_us;
   g_source_set_ready_time (frame_clock->source, next_update_time_us);
+}
+
+void
+clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
+{
+  do_schedule_update (frame_clock, CLUTTER_SCHEDULE_UPDATE_FLAG_EMPTY);
+}
+
+void
+clutter_frame_clock_schedule_update_with_damage (ClutterFrameClock *frame_clock)
+{
+  do_schedule_update (frame_clock, CLUTTER_SCHEDULE_UPDATE_FLAG_WITH_DAMAGE);
 }
 
 static void
@@ -1380,6 +1436,7 @@ clutter_frame_clock_schedule_update_later (ClutterFrameClock *frame_clock,
     {
     case CLUTTER_FRAME_CLOCK_MODE_FIXED:
       calculate_next_update_time_us (frame_clock,
+                                     CLUTTER_SCHEDULE_UPDATE_FLAG_EMPTY,
                                      &next_update_time_us,
                                      &next_presentation_time_us,
                                      NULL,
@@ -1570,6 +1627,8 @@ clutter_frame_clock_dispatch (ClutterFrameClock *frame_clock,
 
   COGL_TRACE_BEGIN_SCOPED (ClutterFrameClockDispatch, "Clutter::FrameClock::dispatch()");
   COGL_TRACE_DESCRIBE (ClutterFrameClockDispatch, frame_clock->output_name);
+
+  frame_clock->pending_schedule_update_flags = CLUTTER_SCHEDULE_UPDATE_FLAG_INVALID;
 
   if (frame_clock->source)
     this_dispatch_ready_time_us = g_source_get_ready_time (frame_clock->source);
