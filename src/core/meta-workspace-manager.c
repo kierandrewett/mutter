@@ -1683,6 +1683,7 @@ meta_workspace_manager_append_new_workspace_for_monitor (MetaWorkspaceManager *w
   g_signal_emit (workspace_manager,
                  workspace_manager_signals[WORKSPACE_ADDED], 0,
                  meta_workspace_index (workspace));
+  g_object_notify (G_OBJECT (workspace_manager), "n-workspaces");
 
   if (activate)
     meta_workspace_activate (workspace, timestamp);
