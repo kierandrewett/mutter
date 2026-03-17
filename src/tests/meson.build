@@ -1032,6 +1032,19 @@ wayland_test_cases = [
     ],
   },
   {
+    'name': 'wayland-xdg-session-management',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-xdg-session-management-tests.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('xdg-session-management'),
+      test_client_executables.get('xdg-session-management-replace'),
+      test_client_executables.get('xdg-session-management-restore'),
+    ],
+  },
+  {
     'name': 'window-config',
     'suite': 'wayland',
     'sources': [
@@ -1087,8 +1100,6 @@ wayland_test_cases = [
       test_client_executables.get('kms-cursor-hotplug-helper'),
       test_client_executables.get('service-client'),
       test_client_executables.get('xdg-foreign'),
-      test_client_executables.get('xdg-session-management'),
-      test_client_executables.get('xdg-session-management-replace'),
       test_client_executables.get('xdg-toplevel-tag'),
     ],
   },
