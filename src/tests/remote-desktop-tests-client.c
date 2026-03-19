@@ -166,6 +166,82 @@ keyboard_layout_test (void)
 }
 
 static void
+gestures_test (void)
+{
+  struct ei_swipe *swipe;
+  struct ei_pinch *pinch;
+  struct ei_hold *hold;
+
+  g_debug ("Binding pointer capability");
+  session_add_seat_capability (session, EI_DEVICE_CAP_POINTER);
+  while (!session->pointer)
+    g_main_context_iteration (NULL, TRUE);
+
+  g_debug ("Swipe gesture");
+  swipe = ei_device_swipe_new (session->pointer, 3);
+  g_assert_nonnull (swipe);
+  ei_swipe_begin (swipe);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_swipe_update (swipe, 10.0, 20.0);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_swipe_end (swipe);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_swipe_unref (swipe);
+
+  g_debug ("Pinch gesture");
+  pinch = ei_device_pinch_new (session->pointer, 2);
+  g_assert_nonnull (pinch);
+  ei_pinch_begin (pinch);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_pinch_update (pinch, 5.0, 5.0, 1.5, 45.0);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_pinch_end (pinch);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_pinch_unref (pinch);
+
+  g_debug ("Hold gesture");
+  hold = ei_device_hold_new (session->pointer, 4);
+  g_assert_nonnull (hold);
+  ei_hold_begin (hold);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_hold_end (hold);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_hold_unref (hold);
+
+  g_debug ("Cancelled swipe gesture");
+  swipe = ei_device_swipe_new (session->pointer, 3);
+  g_assert_nonnull (swipe);
+  ei_swipe_begin (swipe);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_swipe_update (swipe, 1.0, 2.0);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_swipe_cancel (swipe);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_swipe_unref (swipe);
+
+  g_debug ("Cancelled pinch gesture");
+  pinch = ei_device_pinch_new (session->pointer, 2);
+  g_assert_nonnull (pinch);
+  ei_pinch_begin (pinch);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_pinch_cancel (pinch);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_pinch_unref (pinch);
+
+  g_debug ("Cancelled hold gesture");
+  hold = ei_device_hold_new (session->pointer, 3);
+  g_assert_nonnull (hold);
+  ei_hold_begin (hold);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_hold_cancel (hold);
+  ei_device_frame (session->pointer, g_get_monotonic_time ());
+  ei_hold_unref (hold);
+
+  session_ei_roundtrip (session);
+  send_command ("flush_input", NULL);
+}
+
+static void
 change_viewport_test (void)
 {
   struct ei_device *old_pointer;
@@ -203,6 +279,8 @@ run_test (int    argc,
     emit_after_unbind_test ();
   else if (strcmp (argv[1], "keyboard-layout") == 0)
     keyboard_layout_test ();
+  else if (strcmp (argv[1], "gestures") == 0)
+    gestures_test ();
   else if (strcmp (argv[1], "change-viewport") == 0)
     change_viewport_test ();
   else

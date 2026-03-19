@@ -105,6 +105,27 @@ struct _ClutterVirtualInputDeviceClass
   void (*notify_touch_up) (ClutterVirtualInputDevice *virtual_device,
                            uint64_t                   time_us,
                            int                        slot);
+
+  void (*notify_swipe_gesture) (ClutterVirtualInputDevice  *virtual_device,
+                                uint64_t                    time_us,
+                                ClutterTouchpadGesturePhase phase,
+                                uint32_t                    n_fingers,
+                                double                      dx,
+                                double                      dy);
+
+  void (*notify_pinch_gesture) (ClutterVirtualInputDevice  *virtual_device,
+                                uint64_t                    time_us,
+                                ClutterTouchpadGesturePhase phase,
+                                uint32_t                    n_fingers,
+                                double                      dx,
+                                double                      dy,
+                                double                      scale,
+                                double                      angle_delta);
+
+  void (*notify_hold_gesture) (ClutterVirtualInputDevice  *virtual_device,
+                               uint64_t                    time_us,
+                               ClutterTouchpadGesturePhase phase,
+                               uint32_t                    n_fingers);
 };
 
 CLUTTER_EXPORT
@@ -169,6 +190,30 @@ CLUTTER_EXPORT
 void clutter_virtual_input_device_notify_touch_up (ClutterVirtualInputDevice *virtual_device,
                                                    uint64_t                   time_us,
                                                    int                        slot);
+
+CLUTTER_EXPORT
+void clutter_virtual_input_device_notify_swipe_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                        uint64_t                    time_us,
+                                                        ClutterTouchpadGesturePhase phase,
+                                                        uint32_t                    n_fingers,
+                                                        double                      dx,
+                                                        double                      dy);
+
+CLUTTER_EXPORT
+void clutter_virtual_input_device_notify_pinch_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                        uint64_t                    time_us,
+                                                        ClutterTouchpadGesturePhase phase,
+                                                        uint32_t                    n_fingers,
+                                                        double                      dx,
+                                                        double                      dy,
+                                                        double                      scale,
+                                                        double                      angle_delta);
+
+CLUTTER_EXPORT
+void clutter_virtual_input_device_notify_hold_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                       uint64_t                    time_us,
+                                                       ClutterTouchpadGesturePhase phase,
+                                                       uint32_t                    n_fingers);
 
 CLUTTER_EXPORT
 int clutter_virtual_input_device_get_device_type (ClutterVirtualInputDevice *virtual_device);

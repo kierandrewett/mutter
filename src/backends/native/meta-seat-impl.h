@@ -176,6 +176,30 @@ void meta_seat_impl_notify_touch_event_in_impl (MetaSeatImpl       *seat_impl,
                                                 float               x,
                                                 float               y);
 
+void meta_seat_impl_notify_swipe_gesture_in_impl (MetaSeatImpl                *seat_impl,
+                                                  ClutterInputDevice          *input_device,
+                                                  ClutterTouchpadGesturePhase  phase,
+                                                  uint64_t                     time_us,
+                                                  uint32_t                     n_fingers,
+                                                  double                       dx,
+                                                  double                       dy);
+
+void meta_seat_impl_notify_pinch_gesture_in_impl (MetaSeatImpl                *seat_impl,
+                                                  ClutterInputDevice          *input_device,
+                                                  ClutterTouchpadGesturePhase  phase,
+                                                  uint64_t                     time_us,
+                                                  uint32_t                     n_fingers,
+                                                  double                       dx,
+                                                  double                       dy,
+                                                  double                       angle_delta,
+                                                  double                       scale);
+
+void meta_seat_impl_notify_hold_gesture_in_impl (MetaSeatImpl                *seat_impl,
+                                                 ClutterInputDevice          *input_device,
+                                                 ClutterTouchpadGesturePhase  phase,
+                                                 uint64_t                     time_us,
+                                                 uint32_t                     n_fingers);
+
 void meta_seat_impl_sync_leds_in_impl (MetaSeatImpl *seat_impl);
 
 void meta_seat_impl_update_xkb_state_in_impl (MetaSeatImpl *seat_impl);

@@ -207,6 +207,59 @@ clutter_virtual_input_device_notify_touch_up (ClutterVirtualInputDevice *virtual
                           slot);
 }
 
+void
+clutter_virtual_input_device_notify_swipe_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                   uint64_t                    time_us,
+                                                   ClutterTouchpadGesturePhase phase,
+                                                   uint32_t                    n_fingers,
+                                                   double                      dx,
+                                                   double                      dy)
+{
+  ClutterVirtualInputDeviceClass *klass;
+
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+
+  klass->notify_swipe_gesture (virtual_device, time_us, phase,
+                               n_fingers, dx, dy);
+}
+
+void
+clutter_virtual_input_device_notify_pinch_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                   uint64_t                    time_us,
+                                                   ClutterTouchpadGesturePhase phase,
+                                                   uint32_t                    n_fingers,
+                                                   double                      dx,
+                                                   double                      dy,
+                                                   double                      scale,
+                                                   double                      angle_delta)
+{
+  ClutterVirtualInputDeviceClass *klass;
+
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+
+  klass->notify_pinch_gesture (virtual_device, time_us, phase,
+                               n_fingers, dx, dy, scale, angle_delta);
+}
+
+void
+clutter_virtual_input_device_notify_hold_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                  uint64_t                    time_us,
+                                                  ClutterTouchpadGesturePhase phase,
+                                                  uint32_t                    n_fingers)
+{
+  ClutterVirtualInputDeviceClass *klass;
+
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+
+  klass->notify_hold_gesture (virtual_device, time_us, phase, n_fingers);
+}
+
 int
 clutter_virtual_input_device_get_device_type (ClutterVirtualInputDevice *virtual_device)
 {
