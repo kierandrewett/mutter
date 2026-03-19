@@ -3310,19 +3310,10 @@ meta_window_tile_internal (MetaWindow   *window,
     }
   else
     {
-      MetaBackend *backend = backend_from_window (window);
-      MetaMonitorManager *monitor_manager =
-        meta_backend_get_monitor_manager (backend);
       int number;
-      MetaLogicalMonitor *logical_monitor;
 
-      number =
-        meta_window_config_get_tile_monitor_number (window->config);
-      logical_monitor =
-        meta_monitor_manager_get_logical_monitor_from_number (monitor_manager,
-                                                              number);
-
-      g_set_object (&window->target_monitor, logical_monitor);
+      number = meta_window_config_get_tile_monitor_number (window->config);
+      meta_window_set_target_monitor_from_number (window, number);
     }
 
   if (tile_mode == META_TILE_MAXIMIZED)
@@ -4444,7 +4435,7 @@ meta_window_move_resize_internal (MetaWindow          *window,
     }
 
   if (old_monitor != window->monitor)
-    g_set_object (&window->target_monitor, window->monitor);
+    meta_window_set_target_monitor (window, window->monitor);
 
   meta_window_foreach_transient (window, maybe_move_attached_window, NULL);
 
@@ -4603,16 +4594,9 @@ meta_window_move_to_monitor_internal (MetaWindow          *window,
                                       MetaMoveResizeFlags  flags,
                                       int                  monitor)
 {
-  MetaBackend *backend = backend_from_window (window);
-  MetaMonitorManager *monitor_manager = meta_backend_get_monitor_manager (backend);
-  MetaLogicalMonitor *logical_monitor =
-    meta_monitor_manager_get_logical_monitor_from_number (monitor_manager,
-                                                          monitor);
   MtkRectangle old_area, new_area;
 
-  g_return_if_fail (logical_monitor);
-
-  g_set_object (&window->target_monitor, logical_monitor);
+  meta_window_set_target_monitor_from_number (window, monitor);
 
   if (meta_window_config_get_tile_mode (window->config) != META_TILE_NONE)
     meta_window_config_set_tile_monitor_number (window->config, monitor);
@@ -8966,4 +8950,27 @@ meta_window_get_max_size (MetaWindow *window,
 
       return FALSE;
     }
+}
+
+void
+meta_window_set_target_monitor (MetaWindow         *window,
+                                MetaLogicalMonitor *logical_monitor)
+{
+  g_return_if_fail (logical_monitor);
+  g_set_object (&window->target_monitor, logical_monitor);
+}
+
+void
+meta_window_set_target_monitor_from_number (MetaWindow *window,
+                                            int         number)
+{
+  MetaBackend *backend = backend_from_window (window);
+  MetaMonitorManager *monitor_manager =
+    meta_backend_get_monitor_manager (backend);
+  MetaLogicalMonitor *logical_monitor;
+
+  logical_monitor =
+    meta_monitor_manager_get_logical_monitor_from_number (monitor_manager,
+                                                          number);
+  meta_window_set_target_monitor (window, logical_monitor);
 }

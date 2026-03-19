@@ -953,3 +953,9 @@ void meta_window_set_a11y_properties (MetaWindow *window,
 gboolean meta_window_get_a11y_properties (MetaWindow  *window,
                                           const char **a11y_dbus_name,
                                           const char **toplevel_object_path);
+
+void meta_window_set_target_monitor (MetaWindow         *window,
+                                     MetaLogicalMonitor *logical_monitor);
+
+void meta_window_set_target_monitor_from_number (MetaWindow *window,
+                                                 int         number);
