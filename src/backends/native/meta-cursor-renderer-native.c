@@ -468,7 +468,8 @@ meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
                                                      kms_crtc,
                                                      NULL,
                                                      MTK_MONITOR_TRANSFORM_NORMAL,
-                                                     NULL);
+                                                     NULL,
+                                                     0);
             }
         }
 
@@ -768,7 +769,8 @@ load_cursor_sprite_gbm_buffer_for_crtc (MetaCursorRendererNative *native,
                                         int                       rowstride,
                                         graphene_point_t         *hotspot,
                                         MtkMonitorTransform       transform,
-                                        uint32_t                  gbm_format)
+                                        uint32_t                  gbm_format,
+                                        int                       padding)
 {
   MetaCursorRendererNativePrivate *priv =
     meta_cursor_renderer_native_get_instance_private (native);
@@ -825,7 +827,8 @@ load_cursor_sprite_gbm_buffer_for_crtc (MetaCursorRendererNative *native,
                                          kms_crtc,
                                          buffer,
                                          transform,
-                                         hotspot);
+                                         hotspot,
+                                         padding);
   return TRUE;
 }
 
@@ -1164,7 +1167,8 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
                                                 cursor_rowstride,
                                                 &hotspot,
                                                 relative_transform,
-                                                cursor_renderer_gpu_data->drm_format);
+                                                cursor_renderer_gpu_data->drm_format,
+                                                crtc_cursor_padding);
     }
   else
     {
@@ -1176,7 +1180,8 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
                                                        rowstride,
                                                        &hotspot,
                                                        MTK_MONITOR_TRANSFORM_NORMAL,
-                                                       cursor_renderer_gpu_data->drm_format);
+                                                       cursor_renderer_gpu_data->drm_format,
+                                                       0);
     }
 
   return retval;
@@ -1325,7 +1330,8 @@ realize_cursor_sprite_from_wl_buffer_for_crtc (MetaCursorRenderer *renderer,
                                              kms_crtc,
                                              META_DRM_BUFFER (buffer_gbm),
                                              MTK_MONITOR_TRANSFORM_NORMAL,
-                                             &GRAPHENE_POINT_INIT (hot_x, hot_y));
+                                             &GRAPHENE_POINT_INIT (hot_x, hot_y),
+                                             0);
 
       return TRUE;
     }
