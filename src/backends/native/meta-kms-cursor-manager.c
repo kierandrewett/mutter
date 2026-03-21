@@ -270,6 +270,7 @@ calculate_cursor_rect (CrtcStateImpl          *crtc_state_impl,
 {
   MetaKmsCrtc *crtc = crtc_state_impl->crtc;
   MetaKmsDevice *device = meta_kms_crtc_get_device (crtc);
+  MetaKmsDeviceFlag device_flags = meta_kms_device_get_flags (device);
   int crtc_x, crtc_y, crtc_width, crtc_height;
   int buffer_width, buffer_height;
   graphene_rect_t cursor_rect;
@@ -300,9 +301,9 @@ calculate_cursor_rect (CrtcStateImpl          *crtc_state_impl,
   };
 
   int padding = 0;
-  if (meta_kms_device_get_flags (device) & META_KMS_DEVICE_FLAG_PADDED_CURSOR_ON_OVERLAY)
+  if (device_flags & META_KMS_DEVICE_FLAG_PADDED_CURSOR_ON_OVERLAY)
     {
-      /* TODO get padding from caps */
+      /* need to have at least 32px visible on the screen at all times */
       padding = 32;
     }
 
