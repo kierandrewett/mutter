@@ -249,6 +249,13 @@ meta_wayland_popup_grab_has_popups (MetaWaylandPopupGrab *grab)
   return !wl_list_empty (&grab->all_popups);
 }
 
+gboolean
+meta_wayland_popup_grab_matches_client (MetaWaylandPopupGrab *grab,
+                                        MetaWaylandSurface   *surface)
+{
+  return grab->grab_client == meta_wayland_surface_get_client (surface);
+}
+
 MetaWaylandSurface *
 meta_wayland_popup_grab_get_top_popup (MetaWaylandPopupGrab *grab)
 {
@@ -313,7 +320,7 @@ meta_wayland_popup_create (MetaWaylandPopupSurface *popup_surface,
   MetaWaylandPopup *popup;
 
   /* Don't allow creating popups if the grab has a different client. */
-  if (grab->grab_client != meta_wayland_surface_get_client (surface))
+  if (!meta_wayland_popup_grab_matches_client (grab, surface))
     return NULL;
 
   popup = g_new0 (MetaWaylandPopup, 1);

@@ -48,6 +48,9 @@ void meta_wayland_popup_grab_destroy (MetaWaylandPopupGrab *grab);
 
 gboolean meta_wayland_popup_grab_has_popups (MetaWaylandPopupGrab *grab);
 
+gboolean meta_wayland_popup_grab_matches_client (MetaWaylandPopupGrab *grab,
+                                                 MetaWaylandSurface   *surface);
+
 MetaWaylandSurface *meta_wayland_popup_grab_get_top_popup (MetaWaylandPopupGrab *grab);
 
 MetaWaylandPopup *meta_wayland_popup_create (MetaWaylandPopupSurface *surface,
