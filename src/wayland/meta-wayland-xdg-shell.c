@@ -134,6 +134,7 @@ struct _MetaWaylandXdgPopup
 
   uint32_t pending_reposition_token;
   gboolean pending_repositioned;
+  gboolean is_grabbing;
 
   MetaWaylandPopup *popup;
 
@@ -1345,6 +1346,7 @@ finish_popup_setup (MetaWaylandXdgPopup *xdg_popup)
         }
     }
 
+  xdg_popup->is_grabbing = seat != NULL;
   xdg_popup->parent_surface = parent_surface;
 
   if (xdg_popup->resource)
@@ -1748,6 +1750,14 @@ meta_wayland_xdg_popup_get_surface (MetaWaylandPopupSurface *popup_surface)
   return meta_wayland_surface_role_get_surface (surface_role);
 }
 
+static gboolean
+meta_wayland_xdg_popup_is_grabbing (MetaWaylandPopupSurface *popup_surface)
+{
+  MetaWaylandXdgPopup *xdg_popup = META_WAYLAND_XDG_POPUP (popup_surface);
+
+  return xdg_popup->is_grabbing;
+}
+
 static void
 popup_surface_iface_init (MetaWaylandPopupSurfaceInterface *iface)
 {
@@ -1755,6 +1765,7 @@ popup_surface_iface_init (MetaWaylandPopupSurfaceInterface *iface)
   iface->dismiss = meta_wayland_xdg_popup_dismiss;
   iface->finish = meta_wayland_xdg_popup_finish;
   iface->get_surface = meta_wayland_xdg_popup_get_surface;
+  iface->is_grabbing = meta_wayland_xdg_popup_is_grabbing;
 }
 
 static void

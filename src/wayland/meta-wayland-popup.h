@@ -39,6 +39,7 @@ struct _MetaWaylandPopupSurfaceInterface
   void (*dismiss) (MetaWaylandPopupSurface *popup_surface);
   gboolean (*finish) (MetaWaylandPopupSurface *popup_surface);
   MetaWaylandSurface *(*get_surface) (MetaWaylandPopupSurface *popup_surface);
+  gboolean (*is_grabbing) (MetaWaylandPopupSurface *popup_surface);
 };
 
 MetaWaylandPopupGrab *meta_wayland_popup_grab_create (MetaWaylandSeat         *seat,
