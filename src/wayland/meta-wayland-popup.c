@@ -325,13 +325,7 @@ MetaWaylandPopup *
 meta_wayland_popup_create (MetaWaylandPopupSurface *popup_surface,
                            MetaWaylandPopupGrab    *grab)
 {
-  MetaWaylandSurface *surface =
-    meta_wayland_popup_surface_get_surface (popup_surface);
   MetaWaylandPopup *popup;
-
-  /* Don't allow creating popups if the grab has a different client. */
-  if (!meta_wayland_popup_grab_matches_client (grab, surface))
-    return NULL;
 
   popup = g_new0 (MetaWaylandPopup, 1);
   popup->grab = grab;
