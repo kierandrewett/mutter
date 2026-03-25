@@ -301,8 +301,8 @@ calculate_cursor_rect (CrtcStateImpl          *crtc_state_impl,
 
   cursor_padding = crtc_state_impl->cursor_padding;
 
-  if (cursor_rect.origin.x + cursor_rect.size.width - cursor_padding > 0.0 &&
-      cursor_rect.origin.y + cursor_rect.size.height - cursor_padding > 0.0 &&
+  if (cursor_rect.origin.x + cursor_rect.size.width - cursor_padding >= 0.0 &&
+      cursor_rect.origin.y + cursor_rect.size.height - cursor_padding >= 0.0 &&
       cursor_rect.origin.x + cursor_padding < crtc_width &&
       cursor_rect.origin.y + cursor_padding < crtc_height)
     {
