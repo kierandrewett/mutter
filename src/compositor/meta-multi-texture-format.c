@@ -265,6 +265,20 @@ static const char y_vu_shader[] =
   "  return yuva;\n"
   "}\n";
 
+/* Shader for NV12 with UBWC and similar compressed modifiers via GL_TEXTURE_2D:
+ * single RGBA texture where the driver packs Y=R, U=G, V=B. Used when per-plane
+ * EGLImages are not supported. */
+static const char y_uv_shader_single[] =
+  "vec4 sample_y_uv_single(vec4 unused)\n"
+  "{\n"
+  "  vec4 yuva;\n"
+  "  vec4 sample = texture2D(cogl_sampler0, cogl_tex_coord0_in.st);\n"
+  "  yuva.a = 1.0;\n"
+  "  yuva.x = sample.r;\n"
+  "  yuva.yz = sample.gb;\n"
+  "  return yuva;\n"
+  "}\n";
+
 /* Shader for 1 Y-plane, 1 U-plane and 1 V-plane */
 static const char y_u_v_shader[] =
   "vec4 sample_y_u_v(vec4 unused)\n"
@@ -735,6 +749,22 @@ static MetaMultiTextureFormatFullInfo multi_format_table[] = {
       .plane_indices = { 0, 1, 2 },
       .hsub = { 1, 1, 1 },
       .vsub = { 1, 1, 1 },
+    },
+  },
+  /* NV12 with UBWC and similar compressed modifiers: single RGBA GL_TEXTURE_2D
+   * where driver packs Y=R, U=G, V=B. Used when per-plane EGLImages are not supported. */
+  [META_MULTI_TEXTURE_FORMAT_NV12_UBWC] = {
+    .name = "NV12_UBWC",
+    .snippet = {
+      .source = y_uv_shader_single,
+      .name = "sample_y_uv_single",
+    },
+    .info = {
+      .n_planes = 1,
+      .subformats = { COGL_PIXEL_FORMAT_RGBA_8888 },
+      .plane_indices = { 0 },
+      .hsub = { 1 },
+      .vsub = { 1 },
     },
   },
 };
