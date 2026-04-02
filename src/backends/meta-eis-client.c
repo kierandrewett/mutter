@@ -22,11 +22,10 @@
 
 #include "backends/meta-eis-client.h"
 
-#include <xkbcommon/xkbcommon.h>
-
 #include "backends/meta-backend-private.h"
 #include "backends/meta-monitor-manager-private.h"
 #include "backends/native/meta-keymap-native.h"
+#include "clutter/clutter-event-private.h"
 #include "clutter/clutter-mutter.h"
 #include "mtk/mtk.h"
 
@@ -715,46 +714,24 @@ static void
 handle_text_utf8 (MetaEisClient    *client,
                   struct eis_event *event)
 {
-  struct eis_device *eis_device = eis_event_get_device (event);
-  MetaEisDevice *device = eis_device_get_user_data (eis_device);
+  MetaBackend *backend = meta_eis_get_backend (client->eis);
+  ClutterSeat *seat = meta_backend_get_default_seat (backend);
+  ClutterEvent *clutter_event;
   const char *text;
-  const char *p;
-  size_t i;
-  g_autoptr (GArray) keysyms = NULL;
 
   text = eis_event_text_get_utf8 (event);
   if (!text)
     return;
 
-  keysyms = g_array_sized_new (FALSE, FALSE, sizeof (xkb_keysym_t), 256);
-  for (p = text; *p; p = g_utf8_next_char (p))
-    {
-      gunichar ch;
-      xkb_keysym_t keysym;
-
-      ch = g_utf8_get_char_validated (p, -1);
-      if (ch == (gunichar) -1 || ch == (gunichar) -2)
-        {
-          g_warning ("Invalid UTF-8 sequence in text event, ignoring the text");
-          return;
-        }
-
-      keysym = xkb_utf32_to_keysym (ch);
-      if (keysym == XKB_KEY_NoSymbol)
-        {
-          g_warning ("Unknown keysym in text event, ignoring the text");
-          return;
-        }
-
-      g_array_append_val (keysyms, keysym);
-    }
-
-  for (i = 0; i < keysyms->len; i++)
-    {
-      xkb_keysym_t keysym = g_array_index (keysyms, xkb_keysym_t, i);
-      notify_keyval (device, keysym, TRUE);
-      notify_keyval (device, keysym, FALSE);
-    }
+  clutter_event = clutter_event_im_new (CLUTTER_IM_COMMIT,
+                                        CLUTTER_EVENT_FLAG_INPUT_METHOD,
+                                        CLUTTER_CURRENT_TIME,
+                                        seat,
+                                        text,
+                                        0, 0, 0,
+                                        CLUTTER_PREEDIT_RESET_CLEAR);
+  clutter_event_put (clutter_event);
+  clutter_event_free (clutter_event);
 }
 
 static int
