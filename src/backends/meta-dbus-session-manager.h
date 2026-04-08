@@ -43,7 +43,7 @@ MetaDbusSession * meta_dbus_session_manager_create_session (MetaDbusSessionManag
 
 META_EXPORT_TEST
 MetaDbusSession * meta_dbus_session_manager_get_session (MetaDbusSessionManager *session_manager,
-                                                         const char             *session_id);
+                                                         const char             *session_path);
 
 void meta_dbus_session_manager_inhibit (MetaDbusSessionManager *session_manager);
 

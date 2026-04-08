@@ -78,7 +78,6 @@ struct _MetaInputCaptureSession
   GDBusConnection *connection;
   char *peer_name;
 
-  char *session_id;
   char *object_path;
 
   InputCaptureState state;
@@ -1250,7 +1249,6 @@ meta_input_capture_session_finalize (GObject *object)
 
   g_clear_object (&session->handle);
   g_free (session->peer_name);
-  g_free (session->session_id);
   g_free (session->object_path);
   g_clear_object (&session->viewports);
   g_clear_pointer (&session->keymap_file, mtk_anonymous_file_free);
@@ -1370,9 +1368,6 @@ meta_input_capture_session_set_property (GObject      *object,
     case N_PROPS + META_DBUS_SESSION_PROP_PEER_NAME:
       session->peer_name = g_value_dup_string (value);
       break;
-    case N_PROPS + META_DBUS_SESSION_PROP_ID:
-      session->session_id = g_value_dup_string (value);
-      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -1394,9 +1389,6 @@ meta_input_capture_session_get_property (GObject    *object,
       break;
     case N_PROPS + META_DBUS_SESSION_PROP_PEER_NAME:
       g_value_set_string (value, session->peer_name);
-      break;
-    case N_PROPS + META_DBUS_SESSION_PROP_ID:
-      g_value_set_string (value, session->session_id);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);

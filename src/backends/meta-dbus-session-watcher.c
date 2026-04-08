@@ -196,9 +196,6 @@ meta_dbus_session_install_properties (GObjectClass *object_class,
   g_object_class_override_property (object_class,
                                     first_prop + META_DBUS_SESSION_PROP_PEER_NAME,
                                     "peer-name");
-  g_object_class_override_property (object_class,
-                                    first_prop + META_DBUS_SESSION_PROP_ID,
-                                    "id");
 }
 
 static void
@@ -214,13 +211,6 @@ meta_dbus_session_default_init (MetaDbusSessionInterface *iface)
   g_object_interface_install_property (
     iface,
     g_param_spec_string ("peer-name", NULL, NULL,
-                         NULL,
-                         G_PARAM_READWRITE |
-                         G_PARAM_CONSTRUCT_ONLY |
-                         G_PARAM_STATIC_STRINGS));
-  g_object_interface_install_property (
-    iface,
-    g_param_spec_string ("id", NULL, NULL,
                          NULL,
                          G_PARAM_READWRITE |
                          G_PARAM_CONSTRUCT_ONLY |
@@ -335,14 +325,4 @@ meta_dbus_session_get_peer_name (MetaDbusSession *session)
   g_object_get (session, "peer-name", &peer_name, NULL);
 
   return peer_name;
-}
-
-char *
-meta_dbus_session_get_id (MetaDbusSession *session)
-{
-  char *id;
-
-  g_object_get (session, "id", &id, NULL);
-
-  return id;
 }

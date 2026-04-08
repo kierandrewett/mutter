@@ -88,7 +88,6 @@ struct _MetaRemoteDesktopSession
   GDBusConnection *connection;
   char *peer_name;
 
-  char *session_id;
   char *object_path;
 
   MetaScreenCastSession *screen_cast_session;
@@ -1633,7 +1632,7 @@ meta_remote_desktop_session_initable_init (GInitable     *initable,
   MetaDBusRemoteDesktopSession *skeleton =
     META_DBUS_REMOTE_DESKTOP_SESSION (interface_skeleton);
 
-  meta_dbus_remote_desktop_session_set_session_id (skeleton, session->session_id);
+  meta_dbus_remote_desktop_session_set_session_id (skeleton, session->object_path);
 
   session->eis = meta_eis_new (backend);
 
@@ -1735,7 +1734,6 @@ meta_remote_desktop_session_finalize (GObject *object)
 
   g_clear_object (&session->handle);
   g_free (session->peer_name);
-  g_free (session->session_id);
   g_free (session->object_path);
 
   G_OBJECT_CLASS (meta_remote_desktop_session_parent_class)->finalize (object);
@@ -1756,9 +1754,6 @@ meta_remote_desktop_session_set_property (GObject      *object,
       break;
     case N_PROPS + META_DBUS_SESSION_PROP_PEER_NAME:
       session->peer_name = g_value_dup_string (value);
-      break;
-    case N_PROPS + META_DBUS_SESSION_PROP_ID:
-      session->session_id = g_value_dup_string (value);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1781,9 +1776,6 @@ meta_remote_desktop_session_get_property (GObject    *object,
       break;
     case N_PROPS + META_DBUS_SESSION_PROP_PEER_NAME:
       g_value_set_string (value, session->peer_name);
-      break;
-    case N_PROPS + META_DBUS_SESSION_PROP_ID:
-      g_value_set_string (value, session->session_id);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
