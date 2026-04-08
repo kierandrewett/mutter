@@ -43,8 +43,6 @@ G_DECLARE_FINAL_TYPE (MetaScreenCastSessionHandle,
                       META, SCREEN_CAST_SESSION_HANDLE,
                       MetaRemoteAccessHandle)
 
-char * meta_screen_cast_session_get_object_path (MetaScreenCastSession *session);
-
 char * meta_screen_cast_session_get_peer_name (MetaScreenCastSession *session);
 
 MetaScreenCastSessionType meta_screen_cast_session_get_session_type (MetaScreenCastSession *session);

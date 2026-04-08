@@ -174,6 +174,14 @@ dispose_stream (MetaScreenCastStream  *screen_cast_stream,
   g_object_run_dispose (G_OBJECT (screen_cast_stream));
 }
 
+static const char *
+meta_screen_cast_session_get_object_path (MetaDbusSession *dbus_session)
+{
+  MetaScreenCastSession *session = META_SCREEN_CAST_SESSION (dbus_session);
+
+  return session->object_path;
+}
+
 static void
 meta_screen_cast_session_close (MetaDbusSession *dbus_session)
 {
@@ -244,12 +252,6 @@ meta_screen_cast_session_set_disable_animations (MetaScreenCastSession *session,
                                                  gboolean               disable_animations)
 {
   session->disable_animations = disable_animations;
-}
-
-char *
-meta_screen_cast_session_get_object_path (MetaScreenCastSession *session)
-{
-  return session->object_path;
 }
 
 char *
@@ -946,6 +948,7 @@ meta_screen_cast_session_init_iface (MetaDBusScreenCastSessionIface *iface)
 static void
 meta_dbus_session_init_iface (MetaDbusSessionInterface *iface)
 {
+  iface->get_object_path = meta_screen_cast_session_get_object_path;
   iface->close = meta_screen_cast_session_close;
 }
 

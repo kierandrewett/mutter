@@ -40,6 +40,7 @@ struct _MetaDbusSessionInterface
 {
   GTypeInterface parent_iface;
 
+  const char * (* get_object_path) (MetaDbusSession *session);
   void (* close) (MetaDbusSession *session);
 };
 
@@ -57,6 +58,8 @@ void meta_dbus_session_install_properties (GObjectClass *object_class,
                                            unsigned int  first_prop);
 
 void meta_dbus_session_notify_closed (MetaDbusSession *session);
+
+const char * meta_dbus_session_get_object_path (MetaDbusSession *session);
 
 void meta_dbus_session_close (MetaDbusSession *session);
 

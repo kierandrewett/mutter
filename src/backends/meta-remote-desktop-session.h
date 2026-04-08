@@ -37,8 +37,6 @@ G_DECLARE_FINAL_TYPE (MetaRemoteDesktopSessionHandle,
                       META, REMOTE_DESKTOP_SESSION_HANDLE,
                       MetaRemoteAccessHandle)
 
-char * meta_remote_desktop_session_get_object_path (MetaRemoteDesktopSession *session);
-
 gboolean meta_remote_desktop_session_register_screen_cast (MetaRemoteDesktopSession  *session,
                                                            MetaScreenCastSession     *screen_cast_session,
                                                            GError                   **error);

@@ -112,6 +112,15 @@ meta_color_calibration_session_initable_init (GInitable     *initable,
   return TRUE;
 }
 
+static const char *
+meta_color_calibration_session_get_object_path (MetaDbusSession *dbus_session)
+{
+  MetaColorCalibrationSession *session =
+    META_COLOR_CALIBRATION_SESSION (dbus_session);
+
+  return session->object_path;
+}
+
 static void
 meta_color_calibration_session_close (MetaDbusSession *dbus_session)
 {
@@ -188,6 +197,7 @@ meta_dbus_color_calibration_init_iface (MetaDBusColorManagerCalibrationIface *if
 static void
 meta_dbus_session_init_iface (MetaDbusSessionInterface *iface)
 {
+  iface->get_object_path = meta_color_calibration_session_get_object_path;
   iface->close = meta_color_calibration_session_close;
 }
 
@@ -306,10 +316,4 @@ meta_color_calibration_session_init (MetaColorCalibrationSession *session)
   session->object_path =
     g_strdup_printf (META_COLOR_CALIBRATION_SESSION_DBUS_PATH "/u%u",
                      ++global_session_number);
-}
-
-const char *
-meta_color_calibration_session_get_object_path (MetaColorCalibrationSession *session)
-{
-  return session->object_path;
 }

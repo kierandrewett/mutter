@@ -20,8 +20,9 @@
 
 #include "backends/meta-input-capture-private.h"
 
-#include "backends/meta-input-capture-session.h"
 #include "backends/meta-backend-private.h"
+#include "backends/meta-dbus-session-watcher.h"
+#include "backends/meta-input-capture-session.h"
 #include "backends/meta-monitor-manager-private.h"
 #include "clutter/clutter.h"
 
@@ -68,9 +69,8 @@ handle_create_session (MetaDBusInputCapture  *skeleton,
   MetaDbusSessionManager *session_manager =
     META_DBUS_SESSION_MANAGER (input_capture);
   MetaDbusSession *dbus_session;
-  MetaInputCaptureSession *session;
   g_autoptr (GError) error = NULL;
-  char *session_path;
+  const char *session_path;
 
   dbus_session =
     meta_dbus_session_manager_create_session (session_manager,
@@ -84,9 +84,8 @@ handle_create_session (MetaDBusInputCapture  *skeleton,
                                                      error->message);
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
-  session = META_INPUT_CAPTURE_SESSION (dbus_session);
 
-  session_path = meta_input_capture_session_get_object_path (session);
+  session_path = meta_dbus_session_get_object_path (dbus_session);
   meta_dbus_input_capture_complete_create_session (skeleton,
                                                    invocation,
                                                    session_path);

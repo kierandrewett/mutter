@@ -620,6 +620,15 @@ meta_input_capture_session_disable (MetaInputCaptureSession *session)
     release_remote_access_handle (session);
 }
 
+static const char *
+meta_input_capture_session_get_object_path (MetaDbusSession *dbus_session)
+{
+  MetaInputCaptureSession *session =
+    META_INPUT_CAPTURE_SESSION (dbus_session);
+
+  return session->object_path;
+}
+
 static void
 meta_input_capture_session_close (MetaDbusSession *dbus_session)
 {
@@ -1222,6 +1231,7 @@ meta_input_capture_session_init_iface (MetaDBusInputCaptureSessionIface *iface)
 static void
 meta_dbus_session_init_iface (MetaDbusSessionInterface *iface)
 {
+  iface->get_object_path = meta_input_capture_session_get_object_path;
   iface->close = meta_input_capture_session_close;
 }
 
@@ -1414,12 +1424,6 @@ meta_input_capture_session_class_init (MetaInputCaptureSessionClass *klass)
 static void
 meta_input_capture_session_init (MetaInputCaptureSession *session)
 {
-}
-
-char *
-meta_input_capture_session_get_object_path (MetaInputCaptureSession *session)
-{
-  return session->object_path;
 }
 
 static void

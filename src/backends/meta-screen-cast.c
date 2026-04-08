@@ -335,7 +335,7 @@ handle_create_session (MetaDBusScreenCast    *skeleton,
       meta_screen_cast_session_set_disable_animations (session,
                                                        disable_animations);
     }
-  session_path = meta_screen_cast_session_get_object_path (session);
+  session_path = meta_dbus_session_get_object_path (dbus_session);
   meta_dbus_screen_cast_complete_create_session (skeleton,
                                                  invocation,
                                                  session_path);

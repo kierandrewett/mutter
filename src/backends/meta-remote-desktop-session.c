@@ -312,6 +312,15 @@ meta_remote_desktop_session_start (MetaRemoteDesktopSession *session,
   return TRUE;
 }
 
+static const char *
+meta_remote_desktop_session_get_object_path (MetaDbusSession *dbus_session)
+{
+  MetaRemoteDesktopSession *session =
+    META_REMOTE_DESKTOP_SESSION (dbus_session);
+
+  return session->object_path;
+}
+
 static void
 meta_remote_desktop_session_close (MetaDbusSession *dbus_session)
 {
@@ -362,12 +371,6 @@ meta_remote_desktop_session_close (MetaDbusSession *dbus_session)
     }
 
   g_object_unref (session);
-}
-
-char *
-meta_remote_desktop_session_get_object_path (MetaRemoteDesktopSession *session)
-{
-  return session->object_path;
 }
 
 static void
@@ -1711,6 +1714,7 @@ meta_remote_desktop_session_init_iface (MetaDBusRemoteDesktopSessionIface *iface
 static void
 meta_dbus_session_init_iface (MetaDbusSessionInterface *iface)
 {
+  iface->get_object_path = meta_remote_desktop_session_get_object_path;
   iface->close = meta_remote_desktop_session_close;
 }
 

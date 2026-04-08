@@ -52,6 +52,7 @@
 #include "backends/meta-color-device.h"
 #include "backends/meta-color-store.h"
 #include "backends/meta-dbus-session-manager.h"
+#include "backends/meta-dbus-session-watcher.h"
 #include "backends/meta-monitor-manager-private.h"
 #include "backends/meta-monitor-private.h"
 
@@ -412,7 +413,6 @@ handle_calibrate_monitor (MetaDBusColorManager  *api,
   MetaDbusSessionManager *session_manager = priv->session_manager;
   MetaMonitor *monitor;
   MetaDbusSession *dbus_session;
-  MetaColorCalibrationSession *session;
   g_autoptr (GError) error = NULL;
   const char *session_path;
 
@@ -442,8 +442,7 @@ handle_calibrate_monitor (MetaDBusColorManager  *api,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  session = META_COLOR_CALIBRATION_SESSION (dbus_session);
-  session_path = meta_color_calibration_session_get_object_path (session);
+  session_path = meta_dbus_session_get_object_path (dbus_session);
   meta_dbus_color_manager_complete_calibrate_monitor (priv->api,
                                                       invocation,
                                                       session_path);

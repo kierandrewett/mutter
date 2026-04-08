@@ -263,6 +263,12 @@ meta_dbus_session_watcher_class_init (MetaDbusSessionWatcherClass *klass)
   object_class->finalize = meta_dbus_session_watcher_finalize;
 }
 
+const char *
+meta_dbus_session_get_object_path (MetaDbusSession *session)
+{
+  return META_DBUS_SESSION_GET_IFACE (session)->get_object_path (session);
+}
+
 void
 meta_dbus_session_close (MetaDbusSession *session)
 {
