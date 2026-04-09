@@ -905,7 +905,17 @@ handle_record_virtual (MetaDBusScreenCastSession *skeleton,
   if (is_platform)
     flags |= META_SCREEN_CAST_FLAG_IS_PLATFORM;
 
-  stream_virtual = meta_stream_virtual_new (backend, cursor_mode, mode_infos);
+  if (mode_infos)
+    {
+      stream_virtual = meta_stream_virtual_new_with_modes (backend,
+                                                           mode_infos,
+                                                           cursor_mode);
+    }
+  else
+    {
+      stream_virtual = meta_stream_virtual_new_dynamic (backend, cursor_mode);
+    }
+
   stream = META_STREAM (stream_virtual);
 
   screen_cast_stream = meta_screen_cast_stream_new (session,

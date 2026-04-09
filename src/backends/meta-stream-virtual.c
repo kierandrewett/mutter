@@ -30,6 +30,7 @@ struct _MetaStreamVirtual
   MetaStream parent;
 
   GList *mode_infos;
+  MetaStreamVirtualFlags flags;
 };
 
 static void meta_eis_viewport_iface_init (MetaEisViewportInterface *eis_viewport_iface);
@@ -143,6 +144,7 @@ meta_stream_virtual_create_source (MetaStream  *stream,
   source_virtual =
     meta_stream_source_virtual_new (stream_virtual,
                                     stream_virtual->mode_infos,
+                                    stream_virtual->flags,
                                     error);
   if (!source_virtual)
     return NULL;
@@ -206,9 +208,9 @@ meta_stream_virtual_init (MetaStreamVirtual *stream_virtual)
 }
 
 MetaStreamVirtual *
-meta_stream_virtual_new (MetaBackend           *backend,
-                         MetaStreamCursorMode   cursor_mode,
-                         GList                 *mode_infos)
+meta_stream_virtual_new_with_modes (MetaBackend          *backend,
+                                    GList                *mode_infos,
+                                    MetaStreamCursorMode  cursor_mode)
 {
   MetaStreamVirtual *stream_virtual;
 
@@ -219,6 +221,23 @@ meta_stream_virtual_new (MetaBackend           *backend,
 
   stream_virtual->mode_infos =
     g_list_copy_deep (mode_infos, (GCopyFunc) meta_virtual_mode_info_dup, NULL);
+  stream_virtual->flags = META_STREAM_VIRTUAL_FLAG_NONE;
+
+  return stream_virtual;
+}
+
+MetaStreamVirtual *
+meta_stream_virtual_new_dynamic (MetaBackend          *backend,
+                                 MetaStreamCursorMode  cursor_mode)
+{
+  MetaStreamVirtual *stream_virtual;
+
+  stream_virtual = g_object_new (META_TYPE_STREAM_VIRTUAL,
+                                 "backend", backend,
+                                 "cursor-mode", cursor_mode,
+                                 NULL);
+
+  stream_virtual->flags = META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE;
 
   return stream_virtual;
 }

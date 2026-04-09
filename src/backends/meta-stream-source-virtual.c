@@ -33,11 +33,14 @@
 #include "backends/meta-virtual-monitor.h"
 #include "core/boxes-private.h"
 
+#include "meta-private-enum-types.h"
+
 enum
 {
   PROP_0,
 
   PROP_MODE_INFOS,
+  PROP_STREAM_VIRTUAL_FLAGS,
 
   N_PROPS
 };
@@ -53,6 +56,8 @@ G_DECLARE_FINAL_TYPE (MetaStreamFrameClockDriver,
 struct _MetaStreamSourceVirtual
 {
   MetaStreamSource parent;
+
+  MetaStreamVirtualFlags flags;
 
   MetaVirtualMonitor *virtual_monitor;
   GList *mode_infos;
@@ -110,7 +115,7 @@ meta_stream_source_virtual_get_specs (MetaStreamSource *source,
   MetaCrtcMode *crtc_mode;
   const MetaCrtcModeInfo *crtc_mode_info;
 
-  if (!source_virtual->mode_infos)
+  if (source_virtual->flags & META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE)
     return FALSE;
 
   crtc_mode = meta_virtual_monitor_get_crtc_mode (source_virtual->virtual_monitor);
@@ -749,7 +754,7 @@ meta_stream_source_virtual_notify_params_updated (MetaStreamSource          *sou
   MetaStreamSourceVirtual *source_virtual =
     META_STREAM_SOURCE_VIRTUAL (source);
 
-  if (source_virtual->mode_infos)
+  if (!(source_virtual->flags & META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE))
     return;
 
   ensure_virtual_monitor (source_virtual, video_format);
@@ -825,7 +830,7 @@ meta_stream_source_virtual_initable_init (GInitable     *initable,
   MetaMonitorManager *monitor_manager =
     meta_backend_get_monitor_manager (backend);
 
-  if (source_virtual->mode_infos)
+  if (!(source_virtual->flags & META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE))
     {
       g_autofree char *serial = NULL;
       g_autoptr (MetaVirtualMonitorInfo) info = NULL;
@@ -879,6 +884,8 @@ meta_stream_source_virtual_set_property (GObject      *object,
         g_list_copy_deep (g_value_get_pointer (value),
                           (GCopyFunc) meta_virtual_mode_info_dup,
                           NULL);
+    case PROP_STREAM_VIRTUAL_FLAGS:
+      source_virtual->flags = g_value_get_flags (value);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -898,6 +905,8 @@ meta_stream_source_virtual_get_property (GObject    *object,
     {
     case PROP_MODE_INFOS:
       g_value_set_pointer (value, source_virtual->mode_infos);
+    case PROP_STREAM_VIRTUAL_FLAGS:
+      g_value_set_flags (value, source_virtual->flags);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -966,6 +975,13 @@ meta_stream_source_virtual_class_init (MetaStreamSourceVirtualClass *klass)
                           G_PARAM_WRITABLE |
                           G_PARAM_CONSTRUCT_ONLY |
                           G_PARAM_STATIC_STRINGS);
+  obj_props[PROP_STREAM_VIRTUAL_FLAGS] =
+    g_param_spec_flags ("stream-virtual-flags", NULL, NULL,
+                        META_TYPE_STREAM_VIRTUAL_FLAGS,
+                        META_STREAM_VIRTUAL_FLAG_NONE,
+                        G_PARAM_WRITABLE |
+                        G_PARAM_CONSTRUCT_ONLY |
+                        G_PARAM_STATIC_STRINGS);
   g_object_class_install_properties (object_class,
                                      N_PROPS,
                                      obj_props);
@@ -1003,14 +1019,16 @@ meta_stream_frame_clock_driver_init (MetaStreamFrameClockDriver *driver)
 }
 
 MetaStreamSourceVirtual *
-meta_stream_source_virtual_new (MetaStreamVirtual  *virtual_stream,
-                                GList              *mode_infos,
-                                GError            **error)
+meta_stream_source_virtual_new (MetaStreamVirtual       *virtual_stream,
+                                GList                   *mode_infos,
+                                MetaStreamVirtualFlags   flags,
+                                GError                 **error)
 {
   return g_initable_new (META_TYPE_STREAM_SOURCE_VIRTUAL, NULL, error,
                          "stream", virtual_stream,
                          "must-drive", FALSE,
                          "mode-infos", mode_infos,
+                         "stream-virtual-flags", flags,
                          NULL);
 }
 

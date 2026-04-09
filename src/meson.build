@@ -868,6 +868,7 @@ if have_remote_desktop
   mutter_private_enum_sources += [
     'backends/meta-screen-cast.h',
     'backends/meta-screen-cast-session.h',
+    'backends/meta-stream-virtual.h',
   ]
 endif
 

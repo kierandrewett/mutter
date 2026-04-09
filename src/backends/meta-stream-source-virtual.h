@@ -27,9 +27,10 @@ G_DECLARE_FINAL_TYPE (MetaStreamSourceVirtual,
                       META, STREAM_SOURCE_VIRTUAL,
                       MetaStreamSource)
 
-MetaStreamSourceVirtual * meta_stream_source_virtual_new (MetaStreamVirtual  *virtual_stream,
-                                                          GList              *mode_infos,
-                                                          GError            **error);
+MetaStreamSourceVirtual * meta_stream_source_virtual_new (MetaStreamVirtual       *virtual_stream,
+                                                          GList                   *mode_infos,
+                                                          MetaStreamVirtualFlags   flags,
+                                                          GError                 **error);
 
 ClutterStageView * meta_stream_source_virtual_get_view (MetaStreamSourceVirtual *source_virtual);
 

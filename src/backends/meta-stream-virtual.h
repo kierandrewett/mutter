@@ -20,13 +20,22 @@
 
 #include "backends/meta-stream.h"
 
+typedef enum _MetaStreamVirtualFlags
+{
+  META_STREAM_VIRTUAL_FLAG_NONE = 0,
+  META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE = 1 << 0,
+} MetaStreamVirtualFlags;
+
 #define META_TYPE_STREAM_VIRTUAL (meta_stream_virtual_get_type ())
 G_DECLARE_FINAL_TYPE (MetaStreamVirtual, meta_stream_virtual,
                       META, STREAM_VIRTUAL,
                       MetaStream)
 
-MetaStreamVirtual * meta_stream_virtual_new (MetaBackend          *backend,
-                                             MetaStreamCursorMode  cursor_mode,
-                                             GList                *mode_infos);
+MetaStreamVirtual * meta_stream_virtual_new_with_modes (MetaBackend          *backend,
+                                                        GList                *mode_infos,
+                                                        MetaStreamCursorMode  cursor_mode);
+
+MetaStreamVirtual * meta_stream_virtual_new_dynamic (MetaBackend          *backend,
+                                                     MetaStreamCursorMode  cursor_mode);
 
 MetaVirtualMonitor * meta_stream_virtual_get_virtual_monitor (MetaStreamVirtual *stream_virtual);
