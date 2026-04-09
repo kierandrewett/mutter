@@ -416,7 +416,7 @@ maybe_reattach_watches (MetaStreamSourceMonitor *source_monitor)
   ClutterStage *stage;
   GList *l;
 
-  if (!meta_stream_source_is_enabled (source))
+  if (!meta_stream_source_is_streaming (source))
     return;
 
   stream = meta_stream_source_get_stream (source);

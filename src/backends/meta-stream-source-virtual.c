@@ -273,7 +273,7 @@ setup_view (MetaStreamSourceVirtual *source_virtual,
                                         source, "layout",
                                         G_BINDING_SYNC_CREATE));
 
-  if (meta_stream_source_is_enabled (source) &&
+  if (meta_stream_source_is_streaming (source) &&
       !meta_stream_source_is_driving (source))
     make_frame_clock_passive (source_virtual, view);
 }
@@ -287,7 +287,7 @@ on_monitors_changed (MetaMonitorManager      *monitor_manager,
   MetaStream *stream = meta_stream_source_get_stream (source);
   ClutterStageView *view;
 
-  if (meta_stream_source_is_enabled (source))
+  if (meta_stream_source_is_streaming (source))
     {
       meta_stage_remove_watch (stage, source_virtual->paint_watch);
       source_virtual->paint_watch = NULL;

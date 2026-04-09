@@ -352,7 +352,7 @@ on_monitors_changed (MetaMonitorManager   *monitor_manager,
   MetaStage *stage = META_STAGE (get_stage (source_area));
   GList *l;
 
-  if (!meta_stream_source_is_enabled (source))
+  if (!meta_stream_source_is_streaming (source))
     return;
 
   for (l = source_area->watches; l; l = l->next)

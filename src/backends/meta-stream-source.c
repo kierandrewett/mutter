@@ -118,7 +118,7 @@ typedef struct _MetaStreamSourcePrivate
   GSource *pipewire_source;
   struct spa_hook pipewire_core_listener;
 
-  gboolean is_enabled;
+  gboolean is_streaming;
   gboolean emit_closed_after_dispatch;
 
   struct pw_stream *pipewire_stream;
@@ -1372,12 +1372,12 @@ meta_stream_source_maybe_record_frame_with_timestamp (MetaStreamSource     *sour
 }
 
 gboolean
-meta_stream_source_is_enabled (MetaStreamSource *source)
+meta_stream_source_is_streaming (MetaStreamSource *source)
 {
   MetaStreamSourcePrivate *priv =
     meta_stream_source_get_instance_private (source);
 
-  return priv->is_enabled;
+  return priv->is_streaming;
 }
 
 static void
@@ -1391,7 +1391,7 @@ meta_stream_source_enable (MetaStreamSource *source)
               priv->node_id,
               pw_stream_is_driving (priv->pipewire_stream) ? "yes" : "no");
 
-  priv->is_enabled = TRUE;
+  priv->is_streaming = TRUE;
 
   META_STREAM_SOURCE_GET_CLASS (source)->enable (source);
 }
@@ -1404,7 +1404,7 @@ meta_stream_source_disable (MetaStreamSource *source)
 
   META_STREAM_SOURCE_GET_CLASS (source)->disable (source);
 
-  priv->is_enabled = FALSE;
+  priv->is_streaming = FALSE;
 }
 
 void
@@ -1413,7 +1413,7 @@ meta_stream_source_close (MetaStreamSource *source)
   MetaStreamSourcePrivate *priv =
     meta_stream_source_get_instance_private (source);
 
-  if (meta_stream_source_is_enabled (source))
+  if (meta_stream_source_is_streaming (source))
     meta_stream_source_disable (source);
   priv->emit_closed_after_dispatch = TRUE;
 }
@@ -1800,7 +1800,7 @@ on_stream_state_changed (void                 *data,
   switch (state)
     {
     case PW_STREAM_STATE_ERROR:
-      if (meta_stream_source_is_enabled (source))
+      if (meta_stream_source_is_streaming (source))
         meta_stream_source_disable (source);
       break;
     case PW_STREAM_STATE_PAUSED:
@@ -1809,11 +1809,11 @@ on_stream_state_changed (void                 *data,
           priv->node_id = pw_stream_get_node_id (priv->pipewire_stream);
           g_signal_emit (source, signals[READY], 0);
         }
-      if (meta_stream_source_is_enabled (source))
+      if (meta_stream_source_is_streaming (source))
         meta_stream_source_disable (source);
       break;
     case PW_STREAM_STATE_STREAMING:
-      if (!meta_stream_source_is_enabled (source))
+      if (!meta_stream_source_is_streaming (source))
         meta_stream_source_enable (source);
       break;
     case PW_STREAM_STATE_UNCONNECTED:
@@ -2857,7 +2857,7 @@ meta_stream_source_dispose (GObject *object)
   GHashTableIter modifierIter;
   gpointer key, value;
 
-  if (meta_stream_source_is_enabled (source))
+  if (meta_stream_source_is_streaming (source))
     meta_stream_source_disable (source);
 
   g_hash_table_iter_init (&modifierIter,

@@ -163,7 +163,7 @@ meta_stream_virtual_transform_position (MetaStream *stream,
   ClutterStageView *view;
   MtkRectangle view_layout;
 
-  if (!meta_stream_source_is_enabled (source))
+  if (!meta_stream_source_is_streaming (source))
     return FALSE;
 
   view = meta_stream_source_virtual_get_view (source_virtual);

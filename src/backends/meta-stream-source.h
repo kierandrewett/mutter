@@ -115,7 +115,7 @@ struct _MetaStreamSourceClass
 
 void meta_stream_source_close (MetaStreamSource *source);
 
-gboolean meta_stream_source_is_enabled (MetaStreamSource *source);
+gboolean meta_stream_source_is_streaming (MetaStreamSource *source);
 
 void meta_stream_source_accumulate_damage (MetaStreamSource     *source,
                                            MetaStreamRecordFlag  flags,
