@@ -20,6 +20,7 @@
 
 #include "remote-desktop-utils.h"
 
+#include <gio/gio.h>
 #include <spa/param/format-utils.h>
 #include <spa/param/props.h>
 #include <spa/utils/result.h>
@@ -511,9 +512,47 @@ stream_new_monitor (const char *path,
   return stream;
 }
 
+static Stream *
+stream_new_fdo (Monitor    *monitor,
+                const char *id,
+                int         width,
+                int         height,
+                CursorMode  cursor_mode,
+                GVariant   *info)
+{
+  Stream *stream;
+  uint32_t node_id;
+
+  stream = g_new0 (Stream, 1);
+  stream->monitor = monitor;
+  stream->id = g_strdup (id);
+  stream->stream_type = STREAM_TYPE_VIRTUAL;
+  stream->cursor_mode = cursor_mode;
+  stream->virtual.target_width = width;
+  stream->virtual.target_height = height;
+
+  g_assert_true (g_variant_lookup (info, "node-id", "u", &node_id, NULL));
+  stream->pipewire_node_id = node_id;
+  stream_connect (stream);
+
+  return stream;
+}
+
 void
 stream_free (Stream *stream)
 {
+  if (stream->id)
+    {
+      GError *error = NULL;
+
+      if (!meta_dbus_fdo_remote_desktop1_monitor_call_close_pipe_wire_stream_sync (
+            stream->monitor->proxy,
+            stream->id,
+            NULL,
+            &error))
+        g_error ("Failed to close PipeWire stream: %s", error->message);
+    }
+  g_clear_pointer (&stream->id, g_free);
   g_clear_pointer (&stream->pipewire_stream, pw_stream_destroy);
   g_clear_object (&stream->proxy);
   g_free (stream);
@@ -661,7 +700,6 @@ session_connect_to_eis (Session *session)
 {
   GVariantBuilder builder;
   GVariant *options;
-  MetaDBusRemoteDesktopSession *proxy;
   g_autoptr (GVariant) fd_variant = NULL;
   g_autoptr (GUnixFDList) fd_list = NULL;
   GError *error = NULL;
@@ -672,14 +710,32 @@ session_connect_to_eis (Session *session)
   g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
   options = g_variant_builder_end (&builder);
 
-  proxy = session->remote_desktop_session_proxy;
-  if (!meta_dbus_remote_desktop_session_call_connect_to_eis_sync (proxy,
-                                                                  options,
-                                                                  NULL,
-                                                                  &fd_variant,
-                                                                  &fd_list,
-                                                                  NULL, &error))
-    g_error ("Failed to connect to EIS: %s", error->message);
+  if (session->remote_desktop_session_proxy)
+    {
+      MetaDBusRemoteDesktopSession *proxy =
+        session->remote_desktop_session_proxy;
+
+      if (!meta_dbus_remote_desktop_session_call_connect_to_eis_sync (proxy,
+                                                                      options,
+                                                                      NULL,
+                                                                      &fd_variant,
+                                                                      &fd_list,
+                                                                      NULL, &error))
+        g_error ("Failed to connect to EIS: %s", error->message);
+    }
+  else
+    {
+      MetaDBusFdoRemoteDesktop1Session *proxy =
+        session->remote_desktop1_session_proxy;
+
+      if (!meta_dbus_fdo_remote_desktop1_session_call_connect_to_eis_sync (proxy,
+                                                                       options,
+                                                                       NULL,
+                                                                       &fd_variant,
+                                                                       &fd_list,
+                                                                       NULL, &error))
+        g_error ("Failed to connect to EIS: %s", error->message);
+    }
 
   fd = g_unix_fd_list_get (fd_list, g_variant_get_handle (fd_variant), &error);
   if (fd == -1)
@@ -795,6 +851,7 @@ session_stop (Session *session)
   g_clear_pointer (&session->ei, ei_unref);
   g_clear_pointer (&session->ei_source, g_source_destroy);
   g_clear_pointer (&session->seat_caps, g_array_unref);
+  g_clear_pointer (&session->monitors, g_hash_table_unref);
 
   if (session->remote_desktop_session_proxy)
     {
@@ -804,10 +861,22 @@ session_stop (Session *session)
           &error))
         g_error ("Failed to stop session: %s", error->message);
     }
-  else
+  else if (session->screen_cast_session_proxy)
     {
       if (!meta_dbus_screen_cast_session_call_stop_sync (
           session->screen_cast_session_proxy,
+          NULL,
+          &error))
+        g_error ("Failed to stop session: %s", error->message);
+    }
+  else if (session->remote_desktop1_session_proxy)
+    {
+      GVariantBuilder options_builder;
+
+      g_variant_builder_init (&options_builder, G_VARIANT_TYPE ("a{sv}"));
+      if (!meta_dbus_fdo_remote_desktop1_session_call_destroy_sync (
+          session->remote_desktop1_session_proxy,
+          g_variant_builder_end (&options_builder),
           NULL,
           &error))
         g_error ("Failed to stop session: %s", error->message);
@@ -825,6 +894,8 @@ session_record_virtual (Session    *session,
   GError *error = NULL;
   g_autofree char *stream_path = NULL;
   Stream *stream;
+
+  g_assert_cmpint (session->type, ==, REMOTE_DESKTOP_TYPE_PRIVATE);
 
   g_variant_builder_init (&properties_builder, G_VARIANT_TYPE ("a{sv}"));
   g_variant_builder_add (&properties_builder, "{sv}",
@@ -876,25 +947,152 @@ session_record_monitor (Session    *session,
   return stream;
 }
 
-const char *
-session_get_id (Session *session)
+Monitor *
+session_create_virtual_monitor (Session *session)
 {
-  MetaDBusRemoteDesktopSession *proxy =
-    session->remote_desktop_session_proxy;
+  GVariantBuilder properties_builder;
+  GVariant *properties_variant;
+  GError *error = NULL;
+  g_autofree char *monitor_path = NULL;
+  Monitor *monitor;
 
-  return meta_dbus_remote_desktop_session_get_session_id (proxy);
+  g_assert_cmpint (session->type, ==, REMOTE_DESKTOP_TYPE_FDO);
+
+  g_variant_builder_init (&properties_builder, G_VARIANT_TYPE ("a{sv}"));
+  properties_variant = g_variant_builder_end (&properties_builder);
+
+  if (!meta_dbus_fdo_remote_desktop1_session_call_create_virtual_monitor_sync (
+        session->remote_desktop1_session_proxy,
+        properties_variant,
+        &monitor_path,
+        NULL,
+        &error))
+    g_error ("Failed to create session: %s", error->message);
+
+  while (TRUE)
+    {
+      monitor = g_hash_table_lookup (session->monitors, monitor_path);
+      if (monitor)
+        return monitor;
+
+      g_main_context_iteration (NULL, TRUE);
+    }
+
+  return monitor;
+}
+
+const char *
+session_get_object_path (Session *session)
+{
+  GDBusProxy *proxy = NULL;
+
+  if (session->remote_desktop_session_proxy)
+    proxy = G_DBUS_PROXY (session->remote_desktop_session_proxy);
+  else if (session->screen_cast_session_proxy)
+    proxy = G_DBUS_PROXY (session->screen_cast_session_proxy);
+  else if (session->remote_desktop1_session_proxy)
+    proxy = G_DBUS_PROXY (session->remote_desktop1_session_proxy);
+  else
+    g_assert_not_reached ();
+
+  return g_dbus_proxy_get_object_path (proxy);
 }
 
 Session *
-session_new (MetaDBusRemoteDesktopSession *remote_desktop_session_proxy,
-             MetaDBusScreenCastSession    *screen_cast_session_proxy)
+session_new_private (MetaDBusRemoteDesktopSession *remote_desktop_session_proxy,
+                     MetaDBusScreenCastSession    *screen_cast_session_proxy)
 {
   Session *session;
 
   session = g_new0 (Session, 1);
+  session->type = REMOTE_DESKTOP_TYPE_PRIVATE;
   session->remote_desktop_session_proxy = remote_desktop_session_proxy;
   session->screen_cast_session_proxy = screen_cast_session_proxy;
   session->seat_caps = g_array_new (FALSE, FALSE, sizeof (enum ei_device_capability));
+
+  return session;
+}
+
+static void
+monitor_added (Session     *session,
+               GDBusObject *object)
+{
+  const char *path = g_dbus_object_get_object_path (object);
+  Monitor *monitor;
+
+  g_debug ("Monitor %s added", path);
+
+  monitor = monitor_new (session, path);
+  g_hash_table_insert (session->monitors, g_strdup (path), monitor);
+}
+
+static void
+monitor_removed (Session     *session,
+                 GDBusObject *object)
+{
+  const char *path = g_dbus_object_get_object_path (object);
+  g_debug ("Monitor %s removed", path);
+
+  g_hash_table_remove (session->monitors,
+                       g_dbus_object_get_object_path (object));
+}
+
+static void
+on_session_object_added (GDBusObjectManager *object_manager,
+                         GDBusObject        *object,
+                         Session            *session)
+{
+  g_autoptr (GDBusInterface) interface = NULL;
+
+  interface =
+    g_dbus_object_get_interface (object,
+                                 "org.freedesktop.RemoteDesktop1.Monitor");
+  if (interface)
+    monitor_added (session, object);
+}
+
+static void
+on_session_object_removed (GDBusObjectManager *object_manager,
+                           GDBusObject        *object,
+                           Session            *session)
+{
+  g_autoptr (GDBusInterface) interface = NULL;
+
+  interface =
+    g_dbus_object_get_interface (object,
+                                 "org.freedesktop.RemoteDesktop1.Monitor");
+  if (interface)
+    monitor_removed (session, object);
+}
+
+Session *
+session_new_fdo (MetaDBusFdoRemoteDesktop1Session *proxy)
+{
+  Session *session;
+  GError *error = NULL;
+
+  session = g_new0 (Session, 1);
+  session->type = REMOTE_DESKTOP_TYPE_FDO;
+  session->remote_desktop1_session_proxy = proxy;
+  session->seat_caps = g_array_new (FALSE, FALSE, sizeof (enum ei_device_capability));
+
+  session->object_manager =
+    meta_dbus_fdo_object_manager_client_new_for_bus_sync (
+      G_BUS_TYPE_SESSION,
+      G_DBUS_OBJECT_MANAGER_CLIENT_FLAGS_NONE,
+      "org.freedesktop.RemoteDesktop1",
+      g_dbus_proxy_get_object_path (G_DBUS_PROXY (proxy)),
+      NULL,
+      &error);
+  if (!session->object_manager)
+    g_error ("Failed to create object manager: %s", error->message);
+
+  session->monitors = g_hash_table_new_full (g_str_hash, g_str_equal,
+                                             g_free, (GDestroyNotify) monitor_free);
+  g_signal_connect (session->object_manager, "object-added",
+                    G_CALLBACK (on_session_object_added), session);
+  g_signal_connect (session->object_manager, "object-removed",
+                    G_CALLBACK (on_session_object_removed), session);
 
   return session;
 }
@@ -903,8 +1101,11 @@ void
 session_free (Session *session)
 {
   g_assert_null (session->ei);
+  g_clear_pointer (&session->monitors, g_hash_table_unref);
   g_clear_object (&session->screen_cast_session_proxy);
   g_clear_object (&session->remote_desktop_session_proxy);
+  g_clear_object (&session->remote_desktop1_session_proxy);
+  g_clear_object (&session->object_manager);
   g_free (session);
 }
 
@@ -921,10 +1122,12 @@ screen_cast_create_session (RemoteDesktop *remote_desktop,
   const char *session_id = NULL;
   Session *session;
 
+  g_assert_cmpint (remote_desktop->type, ==, REMOTE_DESKTOP_TYPE_PRIVATE);
+
   if (remote_desktop)
     {
       if (!meta_dbus_remote_desktop_call_create_session_sync (
-          remote_desktop->proxy,
+          META_DBUS_REMOTE_DESKTOP (remote_desktop->proxy),
           &remote_desktop_session_path,
           NULL,
           &error))
@@ -974,28 +1177,47 @@ screen_cast_create_session (RemoteDesktop *remote_desktop,
   if (!screen_cast_session_proxy)
     g_error ("Failed to acquire proxy: %s", error->message);
 
-  session = session_new (remote_desktop_session_proxy,
-                         screen_cast_session_proxy);
+  session = session_new_private (remote_desktop_session_proxy,
+                                 screen_cast_session_proxy);
   g_assert_nonnull (session);
   return session;
 }
 
 RemoteDesktop *
-remote_desktop_new (void)
+remote_desktop_new (RemoteDesktopType type)
 {
   RemoteDesktop *remote_desktop;
   GError *error = NULL;
 
   remote_desktop = g_new0 (RemoteDesktop, 1);
-  remote_desktop->proxy = meta_dbus_remote_desktop_proxy_new_for_bus_sync (
-    G_BUS_TYPE_SESSION,
-    G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
-    "org.gnome.Mutter.RemoteDesktop",
-    "/org/gnome/Mutter/RemoteDesktop",
-    NULL,
-    &error);
-  if (!remote_desktop->proxy)
-    g_error ("Failed to acquire proxy: %s", error->message);
+
+  switch (type)
+    {
+    case REMOTE_DESKTOP_TYPE_PRIVATE:
+      remote_desktop->proxy = G_DBUS_PROXY (meta_dbus_remote_desktop_proxy_new_for_bus_sync (
+        G_BUS_TYPE_SESSION,
+        G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
+        "org.gnome.Mutter.RemoteDesktop",
+        "/org/gnome/Mutter/RemoteDesktop",
+        NULL,
+        &error));
+      if (!remote_desktop->proxy)
+        g_error ("Failed to acquire proxy: %s", error->message);
+      break;
+    case REMOTE_DESKTOP_TYPE_FDO:
+      remote_desktop->proxy = G_DBUS_PROXY (meta_dbus_fdo_remote_desktop1_proxy_new_for_bus_sync (
+        G_BUS_TYPE_SESSION,
+        G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
+        "org.freedesktop.RemoteDesktop1",
+        "/org/freedesktop/RemoteDesktop1",
+        NULL,
+        &error));
+      if (!remote_desktop->proxy)
+        g_error ("Failed to acquire proxy: %s", error->message);
+      break;
+    }
+
+  remote_desktop->type = type;
 
   return remote_desktop;
 }
@@ -1005,6 +1227,46 @@ remote_desktop_free (RemoteDesktop *remote_desktop)
 {
   g_clear_object (&remote_desktop->proxy);
   g_free (remote_desktop);
+}
+
+Session *
+remote_desktop_create_session (RemoteDesktop *remote_desktop)
+{
+  GError *error = NULL;
+  g_autofree char *remote_desktop_session_path = NULL;
+  MetaDBusFdoRemoteDesktop1Session *proxy = NULL;
+  Session *session;
+  GVariantBuilder options_builder;
+  GVariantBuilder session_options_builder;
+
+  g_assert_cmpint (remote_desktop->type, ==, REMOTE_DESKTOP_TYPE_FDO);
+
+  g_variant_builder_init (&options_builder, G_VARIANT_TYPE ("a{sv}"));
+  g_variant_builder_init (&session_options_builder, G_VARIANT_TYPE ("a{sv}"));
+
+  if (!meta_dbus_fdo_remote_desktop1_call_create_session_sync (
+      META_DBUS_FDO_REMOTE_DESKTOP1 (remote_desktop->proxy),
+      g_variant_builder_end (&options_builder),
+      g_variant_builder_end (&session_options_builder),
+      &remote_desktop_session_path,
+      NULL,
+      &error))
+    g_error ("Failed to create session: %s", error->message);
+
+  proxy =
+    meta_dbus_fdo_remote_desktop1_session_proxy_new_for_bus_sync (
+      G_BUS_TYPE_SESSION,
+      G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
+      "org.freedesktop.RemoteDesktop1",
+      remote_desktop_session_path,
+      NULL,
+      &error);
+  if (!proxy)
+    g_error ("Failed to acquire proxy: %s", error->message);
+
+  session = session_new_fdo (proxy);
+  g_assert_nonnull (session);
+  return session;
 }
 
 ScreenCast *
@@ -1032,4 +1294,68 @@ screen_cast_free (ScreenCast *screen_cast)
 {
   g_clear_object (&screen_cast->proxy);
   g_free (screen_cast);
+}
+
+Monitor *
+monitor_new (Session    *session,
+             const char *path)
+{
+  Monitor *monitor;
+  GError *error = NULL;
+
+  monitor = g_new0 (Monitor, 1);
+  monitor->session = session;
+  monitor->proxy =
+    meta_dbus_fdo_remote_desktop1_monitor_proxy_new_for_bus_sync (
+      G_BUS_TYPE_SESSION,
+      G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
+      "org.freedesktop.RemoteDesktop1",
+      path,
+      NULL,
+      &error);
+  if (!monitor->proxy)
+    g_error ("Failed to create monitor proxy: %s", error->message);
+
+  return monitor;
+}
+
+void
+monitor_free (Monitor *monitor)
+{
+  g_clear_object (&monitor->proxy);
+  g_free (monitor);
+}
+
+Stream *
+monitor_record_stream (Monitor    *monitor,
+                       int         width,
+                       int         height,
+                       CursorMode  cursor_mode)
+{
+  GVariantBuilder options_builder;
+  g_autofree char *id = NULL;
+  g_autoptr (GVariant) info = NULL;
+  GError *error = NULL;
+
+  g_variant_builder_init (&options_builder, G_VARIANT_TYPE ("a{sv}"));
+  if (!meta_dbus_fdo_remote_desktop1_monitor_call_open_pipe_wire_stream_sync (
+        monitor->proxy,
+        g_variant_builder_end (&options_builder),
+        &id,
+        &info,
+        NULL,
+        &error))
+    g_error ("Failed to open PipeWire stream: %s", error->message);
+
+  return stream_new_fdo (monitor, id, width, height, cursor_mode, info);
+}
+
+void
+monitor_remove (Monitor *monitor)
+{
+  GError *error = NULL;
+
+  if (!meta_dbus_fdo_remote_desktop1_monitor_call_remove_sync (monitor->proxy,
+                                                               NULL, &error))
+    g_error ("Failed to remove virtual monitor: %s", error->message);
 }

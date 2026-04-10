@@ -165,6 +165,7 @@ test_env_variables = {
   'MUTTER_GDCTL_TEST_RESULT_DIR': mutter_builddir / 'meson-logs' / 'tests' / 'gdctl',
   'GSETTINGS_SCHEMA_DIR': ':'.join([mutter_builddir / 'src' / 'tests',
                                     locally_compiled_schemas_dir]),
+  'MUTTER_DEBUG_FDO_REMOTE_DESKTOP': '1',
 }
 
 foreach name, value: test_env_variables
@@ -496,6 +497,7 @@ remote_desktop_utils = [
   'remote-desktop-utils.h',
   '../backends/meta-fd-source.c',
   '../backends/meta-fd-source.h',
+  built_dbus_sources['meta-dbus-fdo-remote-desktop'],
   built_dbus_sources['meta-dbus-remote-desktop'],
   built_dbus_sources['meta-dbus-screen-cast'],
 ]
@@ -702,7 +704,7 @@ test_cases += [
     ],
   },
   {
-    'name': 'remote-desktop-tests',
+    'name': 'remote-desktop-private-tests',
     'suite': 'backends/native',
     'sources': [
       'remote-desktop-tests.c',
@@ -710,6 +712,18 @@ test_cases += [
     'depends': [
       remote_desktop_tests_client,
     ],
+    'args': ['--mode', 'remote-desktop'],
+  },
+  {
+    'name': 'remote-desktop-fdo-tests',
+    'suite': 'backends/native',
+    'sources': [
+      'remote-desktop-tests.c',
+    ],
+    'depends': [
+      remote_desktop_tests_client,
+    ],
+    'args': ['--mode', 'remote-platform'],
   },
   {
     'name': 'keyboard-map-tests',

@@ -21,10 +21,32 @@
 #include "backends/meta-backend-private.h"
 #include "backends/meta-dbus-session-manager.h"
 #include "backends/meta-remote-desktop-session.h"
+#include "backends/meta-remote-platform-session.h"
 #include "tests/meta-test-utils.h"
 #include "tests/meta-test/meta-context-test.h"
 
+typedef enum
+{
+  TEST_MODE_REMOTE_DESKTOP,
+  TEST_MODE_REMOTE_PLATFORM,
+} TestMode;
+
 static MetaContext *test_context;
+static MetaDbusSessionManager *session_manager;
+static TestMode test_mode;
+
+static const char *
+get_test_mode_string (void)
+{
+  switch (test_mode)
+    {
+    case TEST_MODE_REMOTE_DESKTOP:
+      return "remote-desktop";
+    case TEST_MODE_REMOTE_PLATFORM:
+      return "remote-platform";
+    }
+  g_assert_not_reached ();
+}
 
 static void
 meta_test_remote_desktop_emit_after_unbind (void)
@@ -33,6 +55,7 @@ meta_test_remote_desktop_emit_after_unbind (void)
 
   subprocess = meta_launch_test_executable (G_SUBPROCESS_FLAGS_NONE,
                                             "mutter-remote-desktop-tests-client",
+                                            get_test_mode_string (),
                                             "emit-after-unbind",
                                             NULL);
   meta_wait_test_process (subprocess);
@@ -51,6 +74,33 @@ set_keymap_cb (GObject      *source_object,
   g_assert_no_error (error);
 
   *done = TRUE;
+}
+
+static MetaEis *
+eis_from_session (const char *session_path)
+{
+  MetaDbusSession *dbus_session =
+    meta_dbus_session_manager_get_session (session_manager, session_path);
+
+  switch (test_mode)
+    {
+    case TEST_MODE_REMOTE_DESKTOP:
+      {
+        MetaRemoteDesktopSession *session =
+          META_REMOTE_DESKTOP_SESSION (dbus_session);
+
+        return meta_remote_desktop_session_get_eis (session);
+      }
+    case TEST_MODE_REMOTE_PLATFORM:
+      {
+        MetaRemotePlatformSession *session =
+          META_REMOTE_PLATFORM_SESSION (dbus_session);
+
+        return meta_remote_platform_session_get_eis (session);
+      }
+    }
+
+  g_assert_not_reached ();
 }
 
 static gboolean
@@ -88,21 +138,7 @@ remote_desktop_test_client_command (int      argc,
     }
   else if (argc == 2 && strcmp (argv[0], "update_viewports") == 0)
     {
-      MetaBackend *backend = meta_context_get_backend (test_context);
-      MetaRemoteDesktop *remote_desktop =
-        meta_backend_get_remote_desktop (backend);
-      MetaDbusSessionManager *session_manager =
-        META_DBUS_SESSION_MANAGER (remote_desktop);
-      MetaDbusSession *dbus_session;
-      MetaRemoteDesktopSession *session;
-      MetaEis *eis;
-
-      dbus_session =
-        meta_dbus_session_manager_get_session (session_manager,
-                                               argv[1]);
-      session =
-        META_REMOTE_DESKTOP_SESSION (dbus_session);
-      eis = meta_remote_desktop_session_get_eis (session);
+      MetaEis *eis = eis_from_session (argv[1]);
 
       g_signal_emit_by_name (eis, "viewports-changed");
 
@@ -122,6 +158,7 @@ meta_test_remote_desktop_keyboard_layout (void)
   subprocess = meta_launch_test_executable (G_SUBPROCESS_FLAGS_STDOUT_PIPE |
                                             G_SUBPROCESS_FLAGS_STDIN_PIPE,
                                             "mutter-remote-desktop-tests-client",
+                                            get_test_mode_string (),
                                             "keyboard-layout",
                                             NULL);
   meta_test_process_watch_commands (subprocess,
@@ -134,9 +171,6 @@ static void
 meta_test_remote_desktop_change_viewport (void)
 {
   MetaBackend *backend = meta_context_get_backend (test_context);
-  MetaRemoteDesktop *remote_desktop = meta_backend_get_remote_desktop (backend);
-  MetaDbusSessionManager *session_manager =
-    META_DBUS_SESSION_MANAGER (remote_desktop);
   ClutterSeat *seat = meta_backend_get_default_seat (backend);
   g_autoptr (GSubprocess) subprocess = NULL;
   graphene_point_t pos;
@@ -144,6 +178,7 @@ meta_test_remote_desktop_change_viewport (void)
   subprocess = meta_launch_test_executable (G_SUBPROCESS_FLAGS_STDOUT_PIPE |
                                             G_SUBPROCESS_FLAGS_STDIN_PIPE,
                                             "mutter-remote-desktop-tests-client",
+                                            get_test_mode_string (),
                                             "change-viewport",
                                             NULL);
   meta_test_process_watch_commands (subprocess,
@@ -173,17 +208,55 @@ init_tests (void)
                    meta_test_remote_desktop_change_viewport);
 }
 
+static void
+on_before_tests (MetaContext *context,
+                 const char  *test_mode_string)
+{
+  MetaBackend *backend = meta_context_get_backend (context);
+
+  if (g_strcmp0 (test_mode_string, "remote-desktop") == 0)
+    {
+      session_manager =
+        META_DBUS_SESSION_MANAGER (meta_backend_get_remote_desktop (backend));
+      test_mode = TEST_MODE_REMOTE_DESKTOP;
+    }
+  else if (g_strcmp0 (test_mode_string, "remote-platform") == 0)
+    {
+      session_manager =
+        META_DBUS_SESSION_MANAGER (meta_backend_get_remote_platform (backend));
+      test_mode = TEST_MODE_REMOTE_PLATFORM;
+    }
+  else
+    {
+      g_assert_not_reached ();
+    }
+}
+
 int
 main (int    argc,
       char **argv)
 {
   g_autoptr (MetaContext) context = NULL;
+  g_autofree char *test_mode_string = NULL;
+  GOptionEntry options[] = {
+    {
+      "mode", 0, 0, G_OPTION_ARG_STRING,
+      &test_mode_string,
+      "Run tests with either private API or fdo API",
+      "MODE"
+    },
+    { NULL }
+  };
 
   context = meta_create_test_context (META_CONTEXT_TEST_TYPE_HEADLESS,
                                       META_CONTEXT_TEST_FLAG_NO_X11);
+  meta_context_add_option_entries (context, options, GETTEXT_PACKAGE);
   g_assert_true (meta_context_configure (context, &argc, &argv, NULL));
 
   test_context = context;
+
+  g_signal_connect (context, "before-tests",
+                    G_CALLBACK (on_before_tests), test_mode_string);
 
   init_tests ();
 

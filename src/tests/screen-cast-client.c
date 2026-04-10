@@ -60,7 +60,7 @@ main (int    argc,
   init_pipewire ();
 
   g_debug ("Creating screen cast session");
-  remote_desktop = remote_desktop_new ();
+  remote_desktop = remote_desktop_new (REMOTE_DESKTOP_TYPE_PRIVATE);
   screen_cast = screen_cast_new ();
   session = screen_cast_create_session (remote_desktop, screen_cast);
   stream = session_record_virtual (session, 50, 40, CURSOR_MODE_METADATA);

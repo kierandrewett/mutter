@@ -25,11 +25,19 @@
 
 #include "tests/remote-desktop-utils.h"
 
+typedef enum
+{
+  TEST_MODE_REMOTE_DESKTOP,
+  TEST_MODE_REMOTE_PLATFORM,
+} TestMode;
+
 static RemoteDesktop *remote_desktop;
 static ScreenCast *screen_cast;
 static Session *session;
 static Stream *stream;
+
 static GDataInputStream *stdin_stream;
+static TestMode test_mode;
 
 static void
 emit_after_unbind_test (void)
@@ -185,7 +193,7 @@ change_viewport_test (void)
 
   old_pointer = ei_device_ref (session->pointer);
 
-  send_command ("update_viewports", session_get_id (session), NULL);
+  send_command ("update_viewports", session_get_object_path (session), NULL);
 
   ei_device_pointer_motion_absolute (old_pointer, 10.0, 10.0);
   ei_device_frame (old_pointer, g_get_monotonic_time ());
@@ -194,19 +202,19 @@ change_viewport_test (void)
 }
 
 static void
-run_test (int    argc,
-          char **argv)
+run_test (int         argc,
+          const char *test_case)
 {
-  g_debug ("Running test %s", argv[1]);
+  g_debug ("Running test %s", test_case);
 
-  if (strcmp (argv[1], "emit-after-unbind") == 0)
+  if (strcmp (test_case, "emit-after-unbind") == 0)
     emit_after_unbind_test ();
-  else if (strcmp (argv[1], "keyboard-layout") == 0)
+  else if (strcmp (test_case, "keyboard-layout") == 0)
     keyboard_layout_test ();
-  else if (strcmp (argv[1], "change-viewport") == 0)
+  else if (strcmp (test_case, "change-viewport") == 0)
     change_viewport_test ();
   else
-    g_error ("Unknown test '%s'", argv[1]);
+    g_error ("Unknown test '%s'", test_case);
 }
 
 static void
@@ -221,10 +229,11 @@ main (int    argc,
       char **argv)
 {
   GInputStream *stdin_unix_stream;
+  Monitor *monitor;
 
   g_set_print_handler (print_to_stderr);
   g_test_init (&argc, &argv, NULL);
-  g_assert_cmpint (argc, ==, 2);
+  g_assert_cmpint (argc, ==, 3);
 
   stdin_unix_stream = g_unix_input_stream_new (fileno (stdin), FALSE);
   stdin_stream = g_data_input_stream_new (stdin_unix_stream);
@@ -233,26 +242,57 @@ main (int    argc,
   g_debug ("Initializing PipeWire");
   init_pipewire ();
 
-  g_debug ("Creating remote desktop session");
-  remote_desktop = remote_desktop_new ();
-  screen_cast = screen_cast_new ();
-  session = screen_cast_create_session (remote_desktop, screen_cast);
-  session_connect_to_eis (session);
+  if (g_strcmp0 (argv[1], "remote-desktop") == 0)
+    test_mode = TEST_MODE_REMOTE_DESKTOP;
+  else if (g_strcmp0 (argv[1], "remote-platform") == 0)
+    test_mode = TEST_MODE_REMOTE_PLATFORM;
+  else
+    g_assert_not_reached ();
 
-  stream = session_record_virtual (session, 800, 600, CURSOR_MODE_METADATA);
+  switch (test_mode)
+    {
+    case TEST_MODE_REMOTE_DESKTOP:
+      g_debug ("Creating remote desktop session");
+      remote_desktop = remote_desktop_new (REMOTE_DESKTOP_TYPE_PRIVATE);
+      screen_cast = screen_cast_new ();
+      session = screen_cast_create_session (remote_desktop, screen_cast);
+      session_connect_to_eis (session);
+      stream = session_record_virtual (session, 800, 600,
+                                       CURSOR_MODE_METADATA);
 
-  g_debug ("Starting remote desktop session");
-  session_start (session);
+      g_debug ("Starting remote desktop session");
+      session_start (session);
+      break;
+    case TEST_MODE_REMOTE_PLATFORM:
+      g_debug ("Creating remote platform session");
+      remote_desktop = remote_desktop_new (REMOTE_DESKTOP_TYPE_FDO);
+      session = remote_desktop_create_session (remote_desktop);
+      session_connect_to_eis (session);
+      monitor = session_create_virtual_monitor (session);
+      stream = monitor_record_stream (monitor, 800, 600, CURSOR_MODE_METADATA);
+      break;
+    }
 
-  run_test (argc, argv);
+  run_test (argc, argv[2]);
 
-  g_debug ("Stopping session");
-  session_stop (session);
+  switch (test_mode)
+    {
+    case TEST_MODE_REMOTE_DESKTOP:
+      g_debug ("Stopping session");
+      session_stop (session);
 
-  stream_free (stream);
-  session_free (session);
-  screen_cast_free (screen_cast);
-  remote_desktop_free (remote_desktop);
+      stream_free (stream);
+      session_free (session);
+      screen_cast_free (screen_cast);
+      remote_desktop_free (remote_desktop);
+      break;
+    case TEST_MODE_REMOTE_PLATFORM:
+      monitor_remove (monitor);
+      session_stop (session);
+      session_free (session);
+      remote_desktop_free (remote_desktop);
+      break;
+    }
 
   release_pipewire ();
 

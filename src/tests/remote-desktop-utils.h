@@ -18,12 +18,20 @@
 
 #pragma once
 
+#include <gio/gio.h>
 #include <libei.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/video/format-utils.h>
 
 #include "meta-dbus-remote-desktop.h"
 #include "meta-dbus-screen-cast.h"
+#include "meta-dbus-fdo-remote-desktop.h"
+
+typedef enum _RemoteDesktopType
+{
+  REMOTE_DESKTOP_TYPE_PRIVATE,
+  REMOTE_DESKTOP_TYPE_FDO,
+} RemoteDesktopType;
 
 typedef enum _CursorMode
 {
@@ -38,33 +46,17 @@ typedef enum _StreamType
   STREAM_TYPE_MONITOR,
 } StreamType;
 
-typedef struct _Stream
-{
-  MetaDBusScreenCastStream *proxy;
-  uint32_t pipewire_node_id;
-  struct spa_video_info_raw spa_format;
-  struct pw_stream *pipewire_stream;
-  struct spa_hook pipewire_stream_listener;
-  enum pw_stream_state state;
-  int buffer_count;
-
-  StreamType stream_type;
-  struct {
-    int target_width;
-    int target_height;
-  } virtual;
-
-  struct pw_buffer *buffer;
-
-  CursorMode cursor_mode;
-  int cursor_x;
-  int cursor_y;
-} Stream;
-
 typedef struct _Session
 {
+  RemoteDesktopType type;
+
   MetaDBusScreenCastSession *screen_cast_session_proxy;
   MetaDBusRemoteDesktopSession *remote_desktop_session_proxy;
+
+  MetaDBusFdoRemoteDesktop1Session *remote_desktop1_session_proxy;
+  GDBusObjectManager *object_manager;
+
+  GHashTable *monitors;
 
   GArray *seat_caps;
 
@@ -79,13 +71,46 @@ typedef struct _Session
 
 typedef struct _RemoteDesktop
 {
-  MetaDBusRemoteDesktop *proxy;
+  RemoteDesktopType type;
+  GDBusProxy *proxy;
 } RemoteDesktop;
 
 typedef struct _ScreenCast
 {
   MetaDBusScreenCast *proxy;
 } ScreenCast;
+
+typedef struct _Monitor
+{
+  Session *session;
+  MetaDBusFdoRemoteDesktop1Monitor *proxy;
+} Monitor;
+
+typedef struct _Stream
+{
+  MetaDBusScreenCastStream *proxy;
+  uint32_t pipewire_node_id;
+  struct spa_video_info_raw spa_format;
+  struct pw_stream *pipewire_stream;
+  struct spa_hook pipewire_stream_listener;
+  enum pw_stream_state state;
+  int buffer_count;
+
+  Monitor *monitor;
+  char *id;
+
+  StreamType stream_type;
+  struct {
+    int target_width;
+    int target_height;
+  } virtual;
+
+  struct pw_buffer *buffer;
+
+  CursorMode cursor_mode;
+  int cursor_x;
+  int cursor_y;
+} Stream;
 
 #define assert_cursor_position(stream, x, y) \
 { \
@@ -146,20 +171,38 @@ Stream * session_record_monitor (Session    *session,
                                  const char *connector,
                                  CursorMode  cursor_mode);
 
-const char * session_get_id (Session *session);
+Monitor * session_create_virtual_monitor (Session *session);
 
-Session * session_new (MetaDBusRemoteDesktopSession *remote_desktop_session_proxy,
-                       MetaDBusScreenCastSession    *screen_cast_session_proxy);
+const char * session_get_object_path (Session *session);
+
+Session * session_new_private (MetaDBusRemoteDesktopSession *remote_desktop_session_proxy,
+                               MetaDBusScreenCastSession    *screen_cast_session_proxy);
+
+Session * session_new_fdo (MetaDBusFdoRemoteDesktop1Session *proxy);
 
 void session_free (Session *session);
 
 Session * screen_cast_create_session (RemoteDesktop *remote_desktop,
                                       ScreenCast    *screen_cast);
 
-RemoteDesktop * remote_desktop_new (void);
+RemoteDesktop * remote_desktop_new (RemoteDesktopType type);
 
 void remote_desktop_free (RemoteDesktop *remote_desktop);
+
+Session * remote_desktop_create_session (RemoteDesktop *remote_desktop);
 
 ScreenCast * screen_cast_new (void);
 
 void screen_cast_free (ScreenCast *screen_cast);
+
+Monitor * monitor_new (Session    *session,
+                       const char *path);
+
+void monitor_free (Monitor *monitor);
+
+Stream * monitor_record_stream (Monitor   *monitor,
+                                int        width,
+                                int        height,
+                                CursorMode cursor_mode);
+
+void monitor_remove (Monitor *monitor);
