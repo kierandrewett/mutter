@@ -45,6 +45,8 @@ struct _MetaStreamVirtual
 
   MetaVirtualMonitor *virtual_monitor;
   MetaStreamVirtualFlags flags;
+
+  gulong virtual_monitor_destroy_handler_id;
 };
 
 static void meta_eis_viewport_iface_init (MetaEisViewportInterface *eis_viewport_iface);
@@ -236,10 +238,32 @@ meta_stream_virtual_get_property (GObject    *object,
 }
 
 static void
+on_virtual_monitor_destroyed (MetaVirtualMonitor *virtual_monitor,
+                              MetaStreamVirtual  *stream_virtual)
+{
+  meta_stream_stop (META_STREAM (stream_virtual));
+}
+
+static void
+meta_stream_virtual_constructed (GObject *object)
+{
+  MetaStreamVirtual *stream_virtual = META_STREAM_VIRTUAL (object);
+
+  stream_virtual->virtual_monitor_destroy_handler_id =
+    g_signal_connect (stream_virtual->virtual_monitor, "destroy",
+                      G_CALLBACK (on_virtual_monitor_destroyed),
+                      stream_virtual);
+
+  G_OBJECT_CLASS (meta_stream_virtual_parent_class)->constructed (object);
+}
+
+static void
 meta_stream_virtual_finalize (GObject *object)
 {
   MetaStreamVirtual *stream_virtual = META_STREAM_VIRTUAL (object);
 
+  g_clear_signal_handler (&stream_virtual->virtual_monitor_destroy_handler_id,
+                          stream_virtual->virtual_monitor);
   g_clear_object (&stream_virtual->virtual_monitor);
 
   G_OBJECT_CLASS (meta_stream_virtual_parent_class)->finalize (object);
@@ -254,6 +278,7 @@ meta_stream_virtual_class_init (MetaStreamVirtualClass *klass)
   object_class->set_property = meta_stream_virtual_set_property;
   object_class->get_property = meta_stream_virtual_get_property;
   object_class->finalize = meta_stream_virtual_finalize;
+  object_class->constructed = meta_stream_virtual_constructed;
 
   stream_class->create_source = meta_stream_virtual_create_source;
   stream_class->transform_position = meta_stream_virtual_transform_position;
@@ -332,5 +357,20 @@ meta_stream_virtual_new_dynamic (MetaBackend           *backend,
                        "cursor-mode", cursor_mode,
                        "virtual-monitor", virtual_monitor,
                        "stream-virtual-flags", META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE,
+                       NULL);
+}
+
+MetaStreamVirtual *
+meta_stream_virtual_new_for_virtual_monitor (MetaBackend             *backend,
+                                             MetaVirtualMonitor      *virtual_monitor,
+                                             MetaStreamCursorMode     cursor_mode,
+                                             MetaStreamVirtualFlags   flags,
+                                             GError                 **error)
+{
+  return g_object_new (META_TYPE_STREAM_VIRTUAL,
+                       "backend", backend,
+                       "cursor-mode", cursor_mode,
+                       "virtual-monitor", g_object_ref (virtual_monitor),
+                       "stream-virtual-flags", flags,
                        NULL);
 }

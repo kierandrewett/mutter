@@ -40,4 +40,10 @@ MetaStreamVirtual * meta_stream_virtual_new_dynamic (MetaBackend           *back
                                                      MetaStreamCursorMode   cursor_mode,
                                                      GError               **error);
 
+MetaStreamVirtual * meta_stream_virtual_new_for_virtual_monitor (MetaBackend             *backend,
+                                                                 MetaVirtualMonitor      *virtual_monitor,
+                                                                 MetaStreamCursorMode     cursor_mode,
+                                                                 MetaStreamVirtualFlags   flags,
+                                                                 GError                 **error);
+
 MetaVirtualMonitor * meta_stream_virtual_get_virtual_monitor (MetaStreamVirtual *stream_virtual);
