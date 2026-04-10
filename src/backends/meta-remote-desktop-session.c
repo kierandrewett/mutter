@@ -1800,7 +1800,6 @@ meta_remote_desktop_session_init (MetaRemoteDesktopSession *session)
 static void
 meta_remote_desktop_session_class_init (MetaRemoteDesktopSessionClass *klass)
 {
-
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
   object_class->finalize = meta_remote_desktop_session_finalize;
