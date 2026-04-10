@@ -56,6 +56,14 @@ typedef struct _MetaVirtualMonitorPrivate
 G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (MetaVirtualMonitor, meta_virtual_monitor,
                                      G_TYPE_OBJECT)
 
+char *
+meta_generate_next_virtual_monitor_serial (void)
+{
+  static int virtual_monitor_source_seq = 0;
+
+  return g_strdup_printf ("0x%.6x", ++virtual_monitor_source_seq);
+}
+
 MetaVirtualModeInfo *
 meta_virtual_mode_info_dup (const MetaVirtualModeInfo *mode_info)
 {

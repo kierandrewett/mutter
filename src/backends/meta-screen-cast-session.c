@@ -909,11 +909,23 @@ handle_record_virtual (MetaDBusScreenCastSession *skeleton,
     {
       stream_virtual = meta_stream_virtual_new_with_modes (backend,
                                                            mode_infos,
-                                                           cursor_mode);
+                                                           cursor_mode,
+                                                           &error);
     }
   else
     {
-      stream_virtual = meta_stream_virtual_new_dynamic (backend, cursor_mode);
+      stream_virtual = meta_stream_virtual_new_dynamic (backend,
+                                                        cursor_mode,
+                                                        &error);
+    }
+
+  if (!stream_virtual)
+    {
+      g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
+                                             G_DBUS_ERROR_FAILED,
+                                             "Failed to create virtual stream: %s",
+                                             error->message);
+      return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
   stream = META_STREAM (stream_virtual);

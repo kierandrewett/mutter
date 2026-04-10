@@ -54,6 +54,8 @@ struct _MetaVirtualMonitorClass
                       GList              *mode_infos);
 };
 
+char * meta_generate_next_virtual_monitor_serial (void);
+
 META_EXPORT_TEST
 MetaVirtualModeInfo * meta_virtual_mode_info_new (int   width,
                                                   int   height,

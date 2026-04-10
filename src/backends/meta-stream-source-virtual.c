@@ -40,7 +40,7 @@ enum
 {
   PROP_0,
 
-  PROP_MODE_INFOS,
+  PROP_VIRTUAL_MONITOR,
   PROP_STREAM_VIRTUAL_FLAGS,
 
   N_PROPS
@@ -61,7 +61,6 @@ struct _MetaStreamSourceVirtual
   MetaStreamVirtualFlags flags;
 
   MetaVirtualMonitor *virtual_monitor;
-  GList *mode_infos;
   gboolean has_preferred_scale;
   float preferred_scale;
 
@@ -691,83 +690,44 @@ create_mode_info (MetaStreamSourceVirtual   *source_virtual,
   return mode_info;
 }
 
-static char *
-generate_next_virtual_monitor_serial (void)
+static gboolean
+should_update_modes (MetaStreamSourceVirtual   *source_virtual,
+                     struct spa_video_info_raw *video_format)
 {
-  static int virtual_monitor_source_seq = 0;
+  MetaVirtualMonitor *virtual_monitor = source_virtual->virtual_monitor;
+  MetaCrtcMode *crtc_mode;
+  const MetaCrtcModeInfo *mode_info;
 
-  return g_strdup_printf ("0x%.6x", ++virtual_monitor_source_seq);
-}
+  crtc_mode = meta_virtual_monitor_get_crtc_mode (virtual_monitor);
+  if (!crtc_mode)
+    return TRUE;
 
-static MetaVirtualMonitor *
-create_virtual_monitor (MetaStreamSourceVirtual    *source_virtual,
-                        struct spa_video_info_raw  *video_format,
-                        GError                    **error)
-{
-  MetaStreamSource *source = META_STREAM_SOURCE (source_virtual);
-  MetaBackend *backend = backend_from_source (source);
-  MetaMonitorManager *monitor_manager =
-    meta_backend_get_monitor_manager (backend);
-  g_autofree char *serial = NULL;
-  g_autolist (MetaVirtualModeInfo) mode_infos = NULL;
-  g_autoptr (MetaVirtualMonitorInfo) info = NULL;
+  mode_info = meta_crtc_mode_get_info (crtc_mode);
+  if (mode_info->width == video_format->size.width &&
+      mode_info->height == video_format->size.height &&
+      mode_info->preferred_scale == source_virtual->preferred_scale)
+    return FALSE;
 
-  serial = generate_next_virtual_monitor_serial ();
-
-  mode_infos = g_list_append (mode_infos, create_mode_info (source_virtual,
-                                                            video_format));
-
-  info = meta_virtual_monitor_info_new ("MetaVendor",
-                                        "Virtual remote monitor",
-                                        serial,
-                                        mode_infos);
-  return meta_monitor_manager_create_virtual_monitor (monitor_manager,
-                                                      info,
-                                                      error);
+  return TRUE;
 }
 
 static void
-ensure_virtual_monitor (MetaStreamSourceVirtual   *source_virtual,
+update_virtual_monitor (MetaStreamSourceVirtual   *source_virtual,
                         struct spa_video_info_raw *video_format)
 {
   MetaStreamSource *source = META_STREAM_SOURCE (source_virtual);
   MetaBackend *backend = backend_from_source (source);
   MetaMonitorManager *monitor_manager =
     meta_backend_get_monitor_manager (backend);
-  g_autoptr (GError) error = NULL;
-  MetaVirtualMonitor *virtual_monitor;
+  MetaVirtualMonitor *virtual_monitor = source_virtual->virtual_monitor;
+  g_autolist (MetaVirtualModeInfo) mode_infos = NULL;
 
-  virtual_monitor = source_virtual->virtual_monitor;
-  if (virtual_monitor)
-    {
-      MetaCrtcMode *crtc_mode =
-        meta_virtual_monitor_get_crtc_mode (virtual_monitor);
-      g_autolist (MetaVirtualModeInfo) mode_infos = NULL;
-      const MetaCrtcModeInfo *mode_info = meta_crtc_mode_get_info (crtc_mode);
+  if (!should_update_modes (source_virtual, video_format))
+    return;
 
-      if (mode_info->width == video_format->size.width &&
-          mode_info->height == video_format->size.height &&
-          mode_info->preferred_scale == source_virtual->preferred_scale)
-        return;
-
-      mode_infos = g_list_append (mode_infos, create_mode_info (source_virtual,
-                                                                video_format));
-      meta_virtual_monitor_set_modes (virtual_monitor, mode_infos);
-      meta_monitor_manager_reload (monitor_manager);
-      return;
-    }
-
-  virtual_monitor = create_virtual_monitor (source_virtual, video_format, &error);
-  if (!virtual_monitor)
-    {
-      g_warning ("Failed to create virtual monitor with size %dx%d: %s",
-                 video_format->size.width, video_format->size.height,
-                 error->message);
-      meta_stream_source_close (source);
-      return;
-    }
-  source_virtual->virtual_monitor = virtual_monitor;
-
+  mode_infos = g_list_append (mode_infos, create_mode_info (source_virtual,
+                                                            video_format));
+  meta_virtual_monitor_set_modes (virtual_monitor, mode_infos);
   meta_monitor_manager_reload (monitor_manager);
 }
 
@@ -781,7 +741,7 @@ meta_stream_source_virtual_notify_params_updated (MetaStreamSource          *sou
   if (!(source_virtual->flags & META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE))
     return;
 
-  ensure_virtual_monitor (source_virtual, video_format);
+  update_virtual_monitor (source_virtual, video_format);
 }
 
 static void
@@ -854,27 +814,6 @@ meta_stream_source_virtual_initable_init (GInitable     *initable,
   MetaMonitorManager *monitor_manager =
     meta_backend_get_monitor_manager (backend);
 
-  if (!(source_virtual->flags & META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE))
-    {
-      g_autofree char *serial = NULL;
-      g_autoptr (MetaVirtualMonitorInfo) info = NULL;
-      MetaVirtualMonitor *virtual_monitor;
-
-      serial = generate_next_virtual_monitor_serial ();
-      info = meta_virtual_monitor_info_new ("MetaVendor",
-                                            "Virtual remote monitor",
-                                            serial,
-                                            source_virtual->mode_infos);
-      virtual_monitor =
-        meta_monitor_manager_create_virtual_monitor (monitor_manager,
-                                                     info,
-                                                     error);
-      if (!virtual_monitor)
-        return FALSE;
-
-      source_virtual->virtual_monitor = virtual_monitor;
-    }
-
   source_virtual->monitors_changed_handler_id =
     g_signal_connect (monitor_manager, "monitors-changed-internal",
                       G_CALLBACK (on_monitors_changed),
@@ -907,11 +846,9 @@ meta_stream_source_virtual_set_property (GObject      *object,
 
   switch (prop_id)
     {
-    case PROP_MODE_INFOS:
-      source_virtual->mode_infos =
-        g_list_copy_deep (g_value_get_pointer (value),
-                          (GCopyFunc) meta_virtual_mode_info_dup,
-                          NULL);
+    case PROP_VIRTUAL_MONITOR:
+      source_virtual->virtual_monitor = g_value_get_object (value);
+      break;
     case PROP_STREAM_VIRTUAL_FLAGS:
       source_virtual->flags = g_value_get_flags (value);
       break;
@@ -931,8 +868,9 @@ meta_stream_source_virtual_get_property (GObject    *object,
 
   switch (prop_id)
     {
-    case PROP_MODE_INFOS:
-      g_value_set_pointer (value, source_virtual->mode_infos);
+    case PROP_VIRTUAL_MONITOR:
+      g_value_set_pointer (value, source_virtual->virtual_monitor);
+      break;
     case PROP_STREAM_VIRTUAL_FLAGS:
       g_value_set_flags (value, source_virtual->flags);
       break;
@@ -961,8 +899,6 @@ meta_stream_source_virtual_dispose (GObject *object)
   parent_class->dispose (object);
 
   g_clear_object (&source_virtual->virtual_monitor);
-  g_clear_list (&source_virtual->mode_infos,
-                (GDestroyNotify) meta_virtual_mode_info_free);
 }
 
 static void
@@ -998,11 +934,12 @@ meta_stream_source_virtual_class_init (MetaStreamSourceVirtualClass *klass)
   source_class->tag_changed =
     meta_stream_source_virtual_tag_changed;
 
-  obj_props[PROP_MODE_INFOS] =
-    g_param_spec_pointer ("mode-infos", NULL, NULL,
-                          G_PARAM_WRITABLE |
-                          G_PARAM_CONSTRUCT_ONLY |
-                          G_PARAM_STATIC_STRINGS);
+  obj_props[PROP_VIRTUAL_MONITOR] =
+    g_param_spec_object ("virtual-monitor", NULL, NULL,
+                         META_TYPE_VIRTUAL_MONITOR,
+                         G_PARAM_WRITABLE |
+                         G_PARAM_CONSTRUCT_ONLY |
+                         G_PARAM_STATIC_STRINGS);
   obj_props[PROP_STREAM_VIRTUAL_FLAGS] =
     g_param_spec_flags ("stream-virtual-flags", NULL, NULL,
                         META_TYPE_STREAM_VIRTUAL_FLAGS,
@@ -1048,14 +985,14 @@ meta_stream_frame_clock_driver_init (MetaStreamFrameClockDriver *driver)
 
 MetaStreamSourceVirtual *
 meta_stream_source_virtual_new (MetaStreamVirtual       *virtual_stream,
-                                GList                   *mode_infos,
+                                MetaVirtualMonitor      *virtual_monitor,
                                 MetaStreamVirtualFlags   flags,
                                 GError                 **error)
 {
   return g_initable_new (META_TYPE_STREAM_SOURCE_VIRTUAL, NULL, error,
                          "stream", virtual_stream,
                          "must-drive", FALSE,
-                         "mode-infos", mode_infos,
+                         "virtual-monitor", virtual_monitor,
                          "stream-virtual-flags", flags,
                          NULL);
 }

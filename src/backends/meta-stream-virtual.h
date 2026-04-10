@@ -31,11 +31,13 @@ G_DECLARE_FINAL_TYPE (MetaStreamVirtual, meta_stream_virtual,
                       META, STREAM_VIRTUAL,
                       MetaStream)
 
-MetaStreamVirtual * meta_stream_virtual_new_with_modes (MetaBackend          *backend,
-                                                        GList                *mode_infos,
-                                                        MetaStreamCursorMode  cursor_mode);
+MetaStreamVirtual * meta_stream_virtual_new_with_modes (MetaBackend           *backend,
+                                                        GList                 *mode_infos,
+                                                        MetaStreamCursorMode   cursor_mode,
+                                                        GError               **error);
 
-MetaStreamVirtual * meta_stream_virtual_new_dynamic (MetaBackend          *backend,
-                                                     MetaStreamCursorMode  cursor_mode);
+MetaStreamVirtual * meta_stream_virtual_new_dynamic (MetaBackend           *backend,
+                                                     MetaStreamCursorMode   cursor_mode,
+                                                     GError               **error);
 
 MetaVirtualMonitor * meta_stream_virtual_get_virtual_monitor (MetaStreamVirtual *stream_virtual);

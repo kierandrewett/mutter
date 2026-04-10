@@ -29,7 +29,7 @@ struct _MetaStreamVirtual
 {
   MetaStream parent;
 
-  GList *mode_infos;
+  MetaVirtualMonitor *virtual_monitor;
   MetaStreamVirtualFlags flags;
 };
 
@@ -143,7 +143,7 @@ meta_stream_virtual_create_source (MetaStream  *stream,
 
   source_virtual =
     meta_stream_source_virtual_new (stream_virtual,
-                                    stream_virtual->mode_infos,
+                                    stream_virtual->virtual_monitor,
                                     stream_virtual->flags,
                                     error);
   if (!source_virtual)
@@ -184,8 +184,7 @@ meta_stream_virtual_finalize (GObject *object)
 {
   MetaStreamVirtual *stream_virtual = META_STREAM_VIRTUAL (object);
 
-  g_clear_list (&stream_virtual->mode_infos,
-                (GDestroyNotify) meta_virtual_mode_info_free);
+  g_clear_object (&stream_virtual->virtual_monitor);
 
   G_OBJECT_CLASS (meta_stream_virtual_parent_class)->finalize (object);
 }
@@ -207,10 +206,32 @@ meta_stream_virtual_init (MetaStreamVirtual *stream_virtual)
 {
 }
 
+static MetaVirtualMonitor *
+create_virtual_monitor (MetaBackend  *backend,
+                        GList        *mode_infos,
+                        GError      **error)
+{
+  MetaMonitorManager *monitor_manager =
+    meta_backend_get_monitor_manager (backend);
+  g_autofree char *serial = NULL;
+  g_autoptr (MetaVirtualMonitorInfo) info = NULL;
+
+  serial = meta_generate_next_virtual_monitor_serial ();
+  info = meta_virtual_monitor_info_new ("MetaVendor",
+                                        "Virtual remote monitor",
+                                        serial,
+                                        mode_infos);
+
+  return meta_monitor_manager_create_virtual_monitor (monitor_manager,
+                                                      info,
+                                                      error);
+}
+
 MetaStreamVirtual *
-meta_stream_virtual_new_with_modes (MetaBackend          *backend,
-                                    GList                *mode_infos,
-                                    MetaStreamCursorMode  cursor_mode)
+meta_stream_virtual_new_with_modes (MetaBackend           *backend,
+                                    GList                 *mode_infos,
+                                    MetaStreamCursorMode   cursor_mode,
+                                    GError               **error)
 {
   MetaStreamVirtual *stream_virtual;
 
@@ -219,16 +240,18 @@ meta_stream_virtual_new_with_modes (MetaBackend          *backend,
                                  "cursor-mode", cursor_mode,
                                  NULL);
 
-  stream_virtual->mode_infos =
-    g_list_copy_deep (mode_infos, (GCopyFunc) meta_virtual_mode_info_dup, NULL);
+  stream_virtual->virtual_monitor = create_virtual_monitor (backend,
+                                                            mode_infos,
+                                                            error);
   stream_virtual->flags = META_STREAM_VIRTUAL_FLAG_NONE;
 
   return stream_virtual;
 }
 
 MetaStreamVirtual *
-meta_stream_virtual_new_dynamic (MetaBackend          *backend,
-                                 MetaStreamCursorMode  cursor_mode)
+meta_stream_virtual_new_dynamic (MetaBackend           *backend,
+                                 MetaStreamCursorMode   cursor_mode,
+                                 GError               **error)
 {
   MetaStreamVirtual *stream_virtual;
 
@@ -237,6 +260,9 @@ meta_stream_virtual_new_dynamic (MetaBackend          *backend,
                                  "cursor-mode", cursor_mode,
                                  NULL);
 
+  stream_virtual->virtual_monitor = create_virtual_monitor (backend,
+                                                            NULL,
+                                                            error);
   stream_virtual->flags = META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE;
 
   return stream_virtual;

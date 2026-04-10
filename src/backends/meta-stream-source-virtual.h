@@ -28,7 +28,7 @@ G_DECLARE_FINAL_TYPE (MetaStreamSourceVirtual,
                       MetaStreamSource)
 
 MetaStreamSourceVirtual * meta_stream_source_virtual_new (MetaStreamVirtual       *virtual_stream,
-                                                          GList                   *mode_infos,
+                                                          MetaVirtualMonitor      *virtual_monitor,
                                                           MetaStreamVirtualFlags   flags,
                                                           GError                 **error);
 
