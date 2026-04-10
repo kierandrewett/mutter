@@ -10,6 +10,8 @@
     <property name="SessionManagementProtocol" type="b" access="readwrite" />
     <property name="InhibitHwCursor" type="b" access="readwrite" />
     <property name="A11yManagerWithoutAccessControl" type="b" access="readwrite" />
+    <property name="FdoRemoteDesktop" type="b" access="readwrite" />
+
   </interface>
 
 </node>

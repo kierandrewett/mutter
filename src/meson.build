@@ -483,6 +483,12 @@ if have_remote_desktop
     'backends/meta-remote-desktop.h',
     'backends/meta-remote-desktop-session.c',
     'backends/meta-remote-desktop-session.h',
+    'backends/meta-remote-platform.c',
+    'backends/meta-remote-platform.h',
+    'backends/meta-remote-platform-monitor.c',
+    'backends/meta-remote-platform-monitor.h',
+    'backends/meta-remote-platform-session.c',
+    'backends/meta-remote-platform-session.h',
     'backends/meta-screen-cast.c',
     'backends/meta-screen-cast.h',
     'backends/meta-screen-cast-session.c',
@@ -1020,6 +1026,13 @@ dbus_interfaces += [
     'interface': 'org.gnome.SettingsDaemon.Power.Screen.xml',
     'prefix': 'org.gnome.',
   },
+  {
+    'name': 'meta-dbus-fdo-remote-desktop',
+    'interface': 'org.freedesktop.RemoteDesktop1.xml',
+    'prefix': 'org.freedesktop.',
+    'namespace': 'MetaDBusFdo',
+    'object_manager': true,
+  },
 ]
 
 built_dbus_sources = {}
@@ -1043,9 +1056,15 @@ foreach dbus_interface: dbus_interfaces
     object_manager = false
   endif
 
+  if dbus_interface.has_key('namespace')
+    namespace = dbus_interface['namespace']
+  else
+    namespace = 'MetaDBus'
+  endif
+
   dbus_sources = gnome.gdbus_codegen(name, interface_file,
     interface_prefix: interface_prefix,
-    namespace: 'MetaDBus',
+    namespace: namespace,
     object_manager: object_manager,
   )
   built_dbus_sources += {

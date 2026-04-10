@@ -256,6 +256,9 @@ maybe_set_initial_selection (MetaClipboardSession *session,
   if (!session)
     return FALSE;
 
+  if (!arg_options)
+    return FALSE;
+
   mime_types_variant = g_variant_lookup_value (arg_options,
                                                "mime-types",
                                                G_VARIANT_TYPE_STRING_ARRAY);

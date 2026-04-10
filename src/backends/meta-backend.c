@@ -84,6 +84,7 @@
 #include "backends/meta-dbus-session-watcher.h"
 #include "backends/meta-remote-access-controller-private.h"
 #include "backends/meta-remote-desktop.h"
+#include "backends/meta-remote-platform.h"
 #include "backends/meta-screen-cast.h"
 #endif
 
@@ -168,6 +169,7 @@ struct _MetaBackendPrivate
 #ifdef HAVE_REMOTE_DESKTOP
   MetaScreenCast *screen_cast;
   MetaRemoteDesktop *remote_desktop;
+  MetaRemotePlatform *remote_platform;
 #endif
   MetaInputCapture *input_capture;
   MetaA11yManager *a11y_manager;
@@ -241,6 +243,7 @@ meta_backend_dispose (GObject *object)
   g_clear_object (&priv->monitor_manager);
   g_clear_object (&priv->orientation_manager);
 #ifdef HAVE_REMOTE_DESKTOP
+  g_clear_object (&priv->remote_platform);
   g_clear_object (&priv->remote_desktop);
   g_clear_object (&priv->screen_cast);
 #endif
@@ -1260,6 +1263,37 @@ on_debug_control_inhibit_hw_cursor_changed (MetaDebugControl *debug_control,
     meta_backend_uninhibit_hw_cursor (backend);
 }
 
+static void
+update_remote_platform (MetaBackend      *backend,
+                        MetaDebugControl *debug_control)
+{
+  MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
+
+  if (meta_debug_control_is_fdo_remote_desktop_enabled (debug_control) &&
+      !priv->remote_platform)
+    {
+      priv->remote_platform = meta_remote_platform_new (backend);
+      meta_remote_access_controller_add (
+        priv->remote_access_controller,
+        META_DBUS_SESSION_MANAGER (priv->remote_platform));
+    }
+  else if (priv->remote_platform)
+    {
+      meta_remote_access_controller_remove (
+        priv->remote_access_controller,
+        META_DBUS_SESSION_MANAGER (priv->remote_platform));
+      g_clear_object (&priv->remote_platform);
+    }
+}
+
+static void
+on_debug_control_fdo_remote_desktop_changed (MetaDebugControl *debug_control,
+                                             GParamSpec       *pspec,
+                                             MetaBackend      *backend)
+{
+  update_remote_platform (backend, debug_control);
+}
+
 static gboolean
 meta_backend_initable_init (GInitable     *initable,
                             GCancellable  *cancellable,
@@ -1381,6 +1415,12 @@ meta_backend_initable_init (GInitable     *initable,
   meta_remote_access_controller_add (
     priv->remote_access_controller,
     META_DBUS_SESSION_MANAGER (priv->remote_desktop));
+
+
+  g_signal_connect (debug_control, "notify::fdo-remote-desktop",
+                    G_CALLBACK (on_debug_control_fdo_remote_desktop_changed),
+                    backend);
+  update_remote_platform (backend, debug_control);
 #endif /* HAVE_REMOTE_DESKTOP */
 
   priv->input_capture = meta_input_capture_new (backend);
@@ -1599,6 +1639,14 @@ meta_backend_get_screen_cast (MetaBackend *backend)
   MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
 
   return priv->screen_cast;
+}
+
+MetaRemotePlatform *
+meta_backend_get_remote_platform (MetaBackend *backend)
+{
+  MetaBackendPrivate *priv = meta_backend_get_instance_private (backend);
+
+  return priv->remote_platform;
 }
 #endif /* HAVE_REMOTE_DESKTOP */
 

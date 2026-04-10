@@ -85,6 +85,8 @@ typedef struct _MetaDbusSessionWatcher MetaDbusSessionWatcher;
 
 #ifdef HAVE_REMOTE_DESKTOP
 typedef struct _MetaRemoteDesktop MetaRemoteDesktop;
+typedef struct _MetaRemotePlatform MetaRemotePlatform;
+typedef struct _MetaRemotePlatformSession MetaRemotePlatformSession;
 #endif
 
 typedef struct _MetaCtm
