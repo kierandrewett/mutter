@@ -197,6 +197,15 @@ meta_remote_access_controller_add (MetaRemoteAccessController *controller,
                                                 g_object_ref (session_manager));
 }
 
+void
+meta_remote_access_controller_remove (MetaRemoteAccessController *controller,
+                                      MetaDbusSessionManager     *session_manager)
+{
+  controller->session_managers = g_list_remove (controller->session_managers,
+                                                session_manager);
+  g_object_unref (session_manager);
+}
+
 static void
 meta_remote_access_handle_get_property (GObject    *object,
                                         guint       prop_id,
