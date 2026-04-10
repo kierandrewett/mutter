@@ -188,3 +188,8 @@ void meta_stream_source_renegotiate (MetaStreamSource *source);
 ClutterColorState * meta_stream_source_get_color_state (MetaStreamSource *source);
 
 uint32_t meta_stream_source_get_node_id (MetaStreamSource *source);
+
+void meta_stream_source_set_active (MetaStreamSource *source,
+                                    gboolean          is_active);
+
+gboolean meta_stream_source_is_active (MetaStreamSource *source);

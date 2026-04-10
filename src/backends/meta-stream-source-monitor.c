@@ -64,11 +64,17 @@ struct _MetaStreamSourceMonitor
 
 static void hw_cursor_inhibitor_iface_init (MetaHwCursorInhibitorInterface *iface);
 
+static void init_initable_iface (GInitableIface *iface);
+
+static GInitableIface *initable_parent_iface;
+
 G_DEFINE_TYPE_WITH_CODE (MetaStreamSourceMonitor,
                          meta_stream_source_monitor,
                          META_TYPE_STREAM_SOURCE,
                          G_IMPLEMENT_INTERFACE (META_TYPE_HW_CURSOR_INHIBITOR,
-                                                hw_cursor_inhibitor_iface_init))
+                                                hw_cursor_inhibitor_iface_init)
+                         G_IMPLEMENT_INTERFACE (G_TYPE_INITABLE,
+                                                init_initable_iface))
 
 static MetaBackend *
 get_backend (MetaStreamSourceMonitor *source_monitor)
@@ -1108,6 +1114,26 @@ hw_cursor_inhibitor_iface_init (MetaHwCursorInhibitorInterface *iface)
 {
   iface->is_cursor_inhibited =
     meta_stream_source_monitor_is_cursor_inhibited;
+}
+
+static gboolean
+meta_stream_source_monitor_initable_init (GInitable     *initable,
+                                          GCancellable  *cancellable,
+                                          GError       **error)
+{
+  if (!initable_parent_iface->init (initable, cancellable, error))
+    return FALSE;
+
+  meta_stream_source_set_active (META_STREAM_SOURCE (initable), TRUE);
+  return TRUE;
+}
+
+static void
+init_initable_iface (GInitableIface *iface)
+{
+  initable_parent_iface = g_type_interface_peek_parent (iface);
+
+  iface->init = meta_stream_source_monitor_initable_init;
 }
 
 static void

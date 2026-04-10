@@ -31,6 +31,7 @@
 #include "backends/meta-output.h"
 #include "backends/meta-stage-private.h"
 #include "backends/meta-virtual-monitor.h"
+#include "backends/meta-virtual-monitor.h"
 #include "core/boxes-private.h"
 
 #include "meta-private-enum-types.h"
@@ -284,6 +285,27 @@ setup_view (MetaStreamSourceVirtual *source_virtual,
 }
 
 static void
+update_source_active (MetaStreamSourceVirtual *source_virtual)
+{
+  MetaStreamSource *source = META_STREAM_SOURCE (source_virtual);
+
+  if (source_virtual->flags & META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE)
+    {
+      meta_stream_source_set_active (source, TRUE);
+    }
+  else
+    {
+      MetaOutput *output;
+      MetaMonitor *monitor;
+
+      output = meta_virtual_monitor_get_output (source_virtual->virtual_monitor);
+      monitor = meta_output_get_monitor (output);
+      meta_stream_source_set_active (source,
+                                     meta_monitor_is_active (monitor));
+    }
+}
+
+static void
 on_monitors_changed (MetaMonitorManager      *monitor_manager,
                      MetaStreamSourceVirtual *source_virtual)
 {
@@ -291,6 +313,8 @@ on_monitors_changed (MetaMonitorManager      *monitor_manager,
   MetaStage *stage = META_STAGE (stage_from_source (source));
   MetaStream *stream = meta_stream_source_get_stream (source);
   ClutterStageView *view;
+
+  update_source_active (source_virtual);
 
   if (meta_stream_source_is_streaming (source))
     {
@@ -849,7 +873,6 @@ meta_stream_source_virtual_initable_init (GInitable     *initable,
         return FALSE;
 
       source_virtual->virtual_monitor = virtual_monitor;
-      meta_monitor_manager_reload (monitor_manager);
     }
 
   source_virtual->monitors_changed_handler_id =
@@ -857,7 +880,12 @@ meta_stream_source_virtual_initable_init (GInitable     *initable,
                       G_CALLBACK (on_monitors_changed),
                       source_virtual);
 
-  return initable_parent_iface->init (initable, cancellable, error);
+  if (!initable_parent_iface->init (initable, cancellable, error))
+    return FALSE;
+
+  update_source_active (source_virtual);
+
+  return TRUE;
 }
 
 static void
@@ -1041,15 +1069,13 @@ meta_stream_source_virtual_get_view (MetaStreamSourceVirtual *source_virtual)
 MetaLogicalMonitor *
 meta_stream_source_virtual_logical_monitor (MetaStreamSourceVirtual *source_virtual)
 {
-  MetaVirtualMonitor *virtual_monitor;
   MetaOutput *output;
   MetaMonitor *monitor;
 
-  virtual_monitor = source_virtual->virtual_monitor;
-  if (!virtual_monitor)
+  output = meta_virtual_monitor_get_output (source_virtual->virtual_monitor);
+  monitor = meta_output_get_monitor (output);
+  if (!meta_monitor_is_active (monitor))
     return NULL;
 
-  output = meta_virtual_monitor_get_output (virtual_monitor);
-  monitor = meta_output_get_monitor (output);
   return meta_monitor_get_logical_monitor (monitor);
 }

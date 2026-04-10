@@ -50,8 +50,14 @@ struct _MetaStreamSourceWindow
   } last_cursor_matadata;
 };
 
-G_DEFINE_TYPE (MetaStreamSourceWindow, meta_stream_source_window,
-               META_TYPE_STREAM_SOURCE)
+static void init_initable_iface (GInitableIface *iface);
+
+static GInitableIface *initable_parent_iface;
+
+G_DEFINE_TYPE_WITH_CODE (MetaStreamSourceWindow, meta_stream_source_window,
+                         META_TYPE_STREAM_SOURCE,
+                         G_IMPLEMENT_INTERFACE (G_TYPE_INITABLE,
+                                                init_initable_iface))
 
 static MetaBackend *
 get_backend (MetaStreamSourceWindow *source_window)
@@ -826,6 +832,26 @@ meta_stream_source_window_finalize (GObject *object)
   g_clear_pointer (&source_window->queue_record_source, g_source_destroy);
 
   G_OBJECT_CLASS (meta_stream_source_window_parent_class)->finalize (object);
+}
+
+static gboolean
+meta_stream_source_window_initable_init (GInitable     *initable,
+                                         GCancellable  *cancellable,
+                                         GError       **error)
+{
+  if (!initable_parent_iface->init (initable, cancellable, error))
+    return FALSE;
+
+  meta_stream_source_set_active (META_STREAM_SOURCE (initable), TRUE);
+  return TRUE;
+}
+
+static void
+init_initable_iface (GInitableIface *iface)
+{
+  initable_parent_iface = g_type_interface_peek_parent (iface);
+
+  iface->init = meta_stream_source_window_initable_init;
 }
 
 static void

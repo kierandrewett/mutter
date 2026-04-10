@@ -169,6 +169,9 @@ meta_virtual_monitor_get_crtc_mode (MetaVirtualMonitor *virtual_monitor)
   const MetaCrtcConfig *crtc_config;
 
   crtc_config = meta_crtc_get_config (priv->crtc);
+  if (!crtc_config)
+    return NULL;
+
   return crtc_config->mode;
 }
 

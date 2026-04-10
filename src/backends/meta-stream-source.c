@@ -121,6 +121,7 @@ typedef struct _MetaStreamSourcePrivate
   gboolean is_streaming;
   gboolean emit_closed_after_dispatch;
 
+  gboolean is_active;
   struct pw_stream *pipewire_stream;
   struct spa_hook pipewire_stream_listener;
   uint32_t node_id;
@@ -2629,6 +2630,7 @@ create_pipewire_stream (MetaStreamSource  *source,
                               PW_DIRECTION_OUTPUT,
                               SPA_ID_INVALID,
                               (PW_STREAM_FLAG_DRIVER |
+                               PW_STREAM_FLAG_INACTIVE |
                                PW_STREAM_FLAG_ALLOC_BUFFERS),
                               (const struct spa_pod **) params->pdata,
                               params->len);
@@ -3084,4 +3086,30 @@ meta_stream_source_get_node_id (MetaStreamSource *source)
     meta_stream_source_get_instance_private (source);
 
   return priv->node_id;
+}
+
+void
+meta_stream_source_set_active (MetaStreamSource *source,
+                               gboolean          is_active)
+{
+  MetaStreamSourcePrivate *priv =
+    meta_stream_source_get_instance_private (source);
+
+  if (priv->is_active == is_active)
+    return;
+
+  pw_stream_set_active (priv->pipewire_stream, is_active);
+  priv->is_active = is_active;
+
+  if (!is_active && meta_stream_source_is_streaming (source))
+    meta_stream_source_disable (source);
+}
+
+gboolean
+meta_stream_source_is_active (MetaStreamSource *source)
+{
+  MetaStreamSourcePrivate *priv =
+    meta_stream_source_get_instance_private (source);
+
+  return priv->is_active;
 }
