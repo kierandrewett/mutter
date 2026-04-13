@@ -22,6 +22,7 @@
 #include <libei.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/video/format-utils.h>
+#include <xkbcommon/xkbcommon.h>
 
 #include "meta-dbus-remote-desktop.h"
 #include "meta-dbus-screen-cast.h"
@@ -55,6 +56,7 @@ typedef struct _Session
 
   MetaDBusFdoRemoteDesktop1Session *remote_desktop1_session_proxy;
   GDBusObjectManager *object_manager;
+  MetaDBusFdoRemoteDesktop1KeymapControl *keymap_control_proxy;
 
   GHashTable *monitors;
 
@@ -206,3 +208,10 @@ Stream * monitor_record_stream (Monitor   *monitor,
                                 CursorMode cursor_mode);
 
 void monitor_remove (Monitor *monitor);
+
+void session_set_keymap (Session    *session,
+                         const char *layout,
+                         const char *variant);
+
+void session_set_keymap_layout_index (Session            *session,
+                                      xkb_layout_index_t  layout_index);

@@ -21,6 +21,7 @@
 #include "remote-desktop-utils.h"
 
 #include <gio/gio.h>
+#include <glib/gstdio.h>
 #include <spa/param/format-utils.h>
 #include <spa/param/props.h>
 #include <spa/utils/result.h>
@@ -32,6 +33,17 @@
 #define CURSOR_META_SIZE(width, height) \
  (sizeof(struct spa_meta_cursor) + \
   sizeof(struct spa_meta_bitmap) + width * height * 4)
+
+typedef enum _KeymapType
+{
+  KEYMAP_TYPE_XKB = 0,
+} KeymapType;
+
+typedef enum _XkbKeymapFormat
+{
+  XKB_KEYMAP_FORMAT_XKB_TEXT_V1 = 1,
+  XKB_KEYMAP_FORMAT_XKB_TEXT_V2 = 2,
+} XkbKeymapFormat;
 
 typedef struct _PipeWireSource
 {
@@ -1070,6 +1082,7 @@ session_new_fdo (MetaDBusFdoRemoteDesktop1Session *proxy)
 {
   Session *session;
   GError *error = NULL;
+  g_autofree char *keymap_control_path = NULL;
 
   session = g_new0 (Session, 1);
   session->type = REMOTE_DESKTOP_TYPE_FDO;
@@ -1093,6 +1106,23 @@ session_new_fdo (MetaDBusFdoRemoteDesktop1Session *proxy)
                     G_CALLBACK (on_session_object_added), session);
   g_signal_connect (session->object_manager, "object-removed",
                     G_CALLBACK (on_session_object_removed), session);
+
+  if (!meta_dbus_fdo_remote_desktop1_session_call_enable_keymap_control_sync (
+        proxy,
+        &keymap_control_path,
+        NULL,
+        &error))
+    g_error ("Failed to enable keymap control: %s", error->message);
+
+  session->keymap_control_proxy =
+    meta_dbus_fdo_remote_desktop1_keymap_control_proxy_new_for_bus_sync (
+      G_BUS_TYPE_SESSION,
+      G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
+      "org.freedesktop.RemoteDesktop1",
+      keymap_control_path,
+      NULL, &error);
+  if (!session->keymap_control_proxy)
+    g_error ("Failed to acquire proxy: %s", error->message);
 
   return session;
 }
@@ -1358,4 +1388,113 @@ monitor_remove (Monitor *monitor)
   if (!meta_dbus_fdo_remote_desktop1_monitor_call_remove_sync (monitor->proxy,
                                                                NULL, &error))
     g_error ("Failed to remove virtual monitor: %s", error->message);
+}
+
+void
+session_set_keymap (Session    *session,
+                    const char *layouts,
+                    const char *variants)
+{
+  struct xkb_context *xkb_context;
+  struct xkb_rule_names names;
+  struct xkb_keymap *xkb_keymap;
+  g_autofree char *keymap_serialized = NULL;
+  g_autofd int fd = -1;
+  size_t keymap_size;
+  void *keymap_mem;
+  int fd_idx;
+  GVariantBuilder options_builder;
+  g_autoptr (GUnixFDList) fd_list = NULL;
+  g_autoptr (GError) error = NULL;
+
+  xkb_context = xkb_context_new (XKB_CONTEXT_NO_FLAGS);
+
+  names.rules = "evdev";
+  names.model = "pc105";
+  names.layout = layouts;
+  names.variant = variants;
+  names.options = "";
+  xkb_keymap = xkb_keymap_new_from_names (xkb_context, &names,
+                                          XKB_KEYMAP_COMPILE_NO_FLAGS);
+  g_assert_nonnull (xkb_keymap);
+
+  keymap_serialized = xkb_keymap_get_as_string (xkb_keymap,
+                                                XKB_KEYMAP_FORMAT_TEXT_V1);
+  g_assert_nonnull (keymap_serialized);
+
+  fd = memfd_create ("mdk-keymap", MFD_ALLOW_SEALING | MFD_CLOEXEC);
+  g_assert_cmpint (fd, >=, 0);
+
+  keymap_size = strlen (keymap_serialized) + 1;
+  if (ftruncate (fd, keymap_size) == -1)
+    g_error ("ftruncate of keymap fd failed: %s", g_strerror (errno));
+
+  keymap_mem = mmap (NULL, keymap_size, PROT_WRITE, MAP_SHARED, fd, 0);
+  g_assert_true (keymap_mem != MAP_FAILED);
+  strcpy (keymap_mem, keymap_serialized);
+  g_assert_cmpint (munmap (keymap_mem, keymap_size), !=, -1);
+
+  fd_list = g_unix_fd_list_new ();
+  fd_idx = g_unix_fd_list_append (fd_list, fd, &error);
+  g_assert_no_error (error);
+
+  g_variant_builder_init (&options_builder, G_VARIANT_TYPE ("a{sv}"));
+  g_variant_builder_add (&options_builder, "{sv}",
+                         "keymap-type",
+                         g_variant_new_uint32 (KEYMAP_TYPE_XKB));
+  g_variant_builder_add (&options_builder, "{sv}",
+                         "xkb-keymap-format",
+                         g_variant_new_uint32 (XKB_KEYMAP_FORMAT_XKB_TEXT_V1));
+  g_variant_builder_add (&options_builder, "{sv}",
+                         "xkb-keymap",
+                         g_variant_new_handle (fd_idx));
+  g_variant_builder_add (&options_builder, "{sv}",
+                         "xkb-keymap-layout-index",
+                         g_variant_new_uint32 (0));
+  g_variant_builder_add (&options_builder, "{sv}",
+                         "lock-keymap",
+                         g_variant_new_boolean (TRUE));
+
+  switch (session->type)
+    {
+    case REMOTE_DESKTOP_TYPE_PRIVATE:
+      meta_dbus_remote_desktop_session_call_set_keymap_sync (
+        session->remote_desktop_session_proxy,
+        g_variant_builder_end (&options_builder),
+        fd_list, NULL,
+        NULL, &error);
+      break;
+    case REMOTE_DESKTOP_TYPE_FDO:
+      meta_dbus_fdo_remote_desktop1_keymap_control_call_set_keymap_sync (
+        session->keymap_control_proxy,
+        g_variant_builder_end (&options_builder),
+        fd_list, NULL,
+        NULL, &error);
+      break;
+    }
+  g_assert_no_error (error);
+}
+
+void
+session_set_keymap_layout_index (Session            *session,
+                                 xkb_layout_index_t  layout_index)
+{
+  g_autoptr (GError) error = NULL;
+
+  switch (session->type)
+    {
+    case REMOTE_DESKTOP_TYPE_PRIVATE:
+      meta_dbus_remote_desktop_session_call_set_keymap_layout_index_sync (
+        session->remote_desktop_session_proxy,
+        layout_index,
+        NULL, &error);
+      break;
+    case REMOTE_DESKTOP_TYPE_FDO:
+      meta_dbus_fdo_remote_desktop1_keymap_control_call_set_keymap_layout_index_sync (
+        session->keymap_control_proxy,
+        layout_index,
+        NULL, &error);
+      break;
+    }
+  g_assert_no_error (error);
 }

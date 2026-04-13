@@ -114,11 +114,21 @@ remote_desktop_test_client_command (int      argc,
       meta_flush_input (test_context);
       return TRUE;
     }
-  else if (argc == 3 && strcmp (argv[0], "switch_keyboard_layout") == 0)
+  else if (argc == 1 && strcmp (argv[0], "dispatch") == 0)
+    {
+      g_debug ("Flushing input");
+      while (TRUE)
+        {
+          if (!g_main_context_iteration (NULL, FALSE))
+            break;
+        }
+      return TRUE;
+    }
+  else if ((argc == 3 || argc == 2) && strcmp (argv[0], "switch_keyboard_layout") == 0)
     {
       MetaBackend *backend = meta_context_get_backend (test_context);
       const char *layout = argv[1];
-      const char *variant = argv[2];
+      const char *variant = argc == 3 ? argv[2] : "";
       g_autoptr (MetaKeymapDescription) keymap_description = NULL;
       gboolean done = FALSE;
 
@@ -168,6 +178,23 @@ meta_test_remote_desktop_keyboard_layout_changed (void)
 }
 
 static void
+meta_test_remote_desktop_change_keyboard_layout (void)
+{
+  g_autoptr (GSubprocess) subprocess = NULL;
+
+  subprocess = meta_launch_test_executable (G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                                            G_SUBPROCESS_FLAGS_STDIN_PIPE,
+                                            "mutter-remote-desktop-tests-client",
+                                            get_test_mode_string (),
+                                            "change-keyboard-layout",
+                                            NULL);
+  meta_test_process_watch_commands (subprocess,
+                                    remote_desktop_test_client_command,
+                                    NULL);
+  meta_wait_test_process (subprocess);
+}
+
+static void
 meta_test_remote_desktop_change_viewport (void)
 {
   MetaBackend *backend = meta_context_get_backend (test_context);
@@ -204,6 +231,8 @@ init_tests (void)
                    meta_test_remote_desktop_emit_after_unbind);
   g_test_add_func ("/backends/native/remote-desktop/keyboard-layout-changed",
                    meta_test_remote_desktop_keyboard_layout_changed);
+  g_test_add_func ("/backends/native/remote-desktop/change-keyboard-layout",
+                   meta_test_remote_desktop_change_keyboard_layout);
   g_test_add_func ("/backends/native/remote-desktop/change-viewport",
                    meta_test_remote_desktop_change_viewport);
 }

@@ -255,6 +255,102 @@ keyboard_layout_changed_test (void)
 }
 
 static void
+change_keyboard_layout_test (void)
+{
+  g_autoptr (WaylandDisplay) wayland_display = NULL;
+  g_autoptr (WaylandSurface) wayland_surface = NULL;
+  g_autoptr (GArray) recorded = NULL;
+  struct ei_device *old_keyboard;
+  KeyRecord expected_keys[] = {
+    { .keycode = KEY_B, .keysym = XKB_KEY_b, .pressed = TRUE, },
+    { .keycode = KEY_B, .keysym = XKB_KEY_b, .pressed = FALSE, },
+    { .keycode = KEY_B, .keysym = XKB_KEY_x, .pressed = TRUE, },
+    { .keycode = KEY_B, .keysym = XKB_KEY_x, .pressed = FALSE, },
+    { .keycode = KEY_B, .keysym = XKB_KEY_b, .pressed = TRUE, },
+    { .keycode = KEY_B, .keysym = XKB_KEY_b, .pressed = FALSE, },
+  };
+  size_t i;
+
+  g_debug ("Resetting keyboard layout");
+  send_command ("switch_keyboard_layout", "us", NULL);
+  send_command ("flush_input", NULL);
+  send_command ("dispatch", NULL);
+
+  recorded = g_array_new (FALSE, FALSE, sizeof (KeyRecord));
+  wayland_display = wayland_display_new (WAYLAND_DISPLAY_CAPABILITY_NONE);
+  wayland_surface = wayland_surface_new (wayland_display,
+                                         __func__,
+                                         400, 400, 0xff00ffff);
+  g_signal_connect (wayland_surface, "key-event", G_CALLBACK (on_key_event), recorded);
+  wl_surface_commit (wayland_surface->wl_surface);
+
+  g_debug ("Binding keyboard capability");
+  session_add_seat_capability (session, EI_DEVICE_CAP_KEYBOARD);
+  while (!session->keyboard)
+    g_main_context_iteration (NULL, TRUE);
+  while (wayland_display->keyboard_focus != wayland_surface)
+    g_main_context_iteration (NULL, TRUE);
+
+  ei_device_keyboard_key (session->keyboard, KEY_B, true);
+  ei_device_frame (session->keyboard, g_get_monotonic_time ());
+  ei_device_keyboard_key (session->keyboard, KEY_B, false);
+  ei_device_frame (session->keyboard, g_get_monotonic_time ());
+
+  /* Work around un-ordered input and modifier events by flushing before
+   * sending any more events. */
+  send_command ("flush_input", NULL);
+  send_command ("dispatch", NULL);
+
+  g_debug ("Changing keyboard layout");
+  old_keyboard = ei_device_ref (session->keyboard);
+  session_set_keymap (session, "us,us", "dvorak-alt-intl,");
+  session_ei_roundtrip (session);
+  g_assert_true (session->keyboard != old_keyboard);
+  ei_device_unref (old_keyboard);
+
+  /* Work around un-ordered input and modifier events by flushing before
+   * sending any more events. */
+  send_command ("flush_input", NULL);
+  send_command ("dispatch", NULL);
+
+  ei_device_keyboard_key (session->keyboard, KEY_B, true);
+  ei_device_frame (session->keyboard, g_get_monotonic_time ());
+  ei_device_keyboard_key (session->keyboard, KEY_B, false);
+  ei_device_frame (session->keyboard, g_get_monotonic_time ());
+
+  g_debug ("Changing keyboard layout index");
+  old_keyboard = ei_device_ref (session->keyboard);
+  session_set_keymap_layout_index (session, 1);
+  session_ei_roundtrip (session);
+  g_assert_true (session->keyboard == old_keyboard);
+  ei_device_unref (old_keyboard);
+
+  /* Work around un-ordered input and modifier events by flushing before
+   * sending any more events. */
+  send_command ("flush_input", NULL);
+  send_command ("dispatch", NULL);
+
+  ei_device_keyboard_key (session->keyboard, KEY_B, true);
+  ei_device_frame (session->keyboard, g_get_monotonic_time ());
+  ei_device_keyboard_key (session->keyboard, KEY_B, false);
+  ei_device_frame (session->keyboard, g_get_monotonic_time ());
+
+  session_ei_roundtrip (session);
+  send_command ("flush_input", NULL);
+  wl_display_roundtrip (wayland_display->display);
+
+  g_assert_cmpuint (recorded->len, ==, G_N_ELEMENTS (expected_keys));
+  for (i = 0; i < recorded->len; i++)
+    {
+      KeyRecord key_record = g_array_index (recorded, KeyRecord, i);
+
+      g_assert_cmpuint (key_record.keycode, ==, expected_keys[i].keycode);
+      g_assert_cmpuint (key_record.keysym, ==, expected_keys[i].keysym);
+      g_assert_cmpint (key_record.pressed, ==, expected_keys[i].pressed);
+    }
+}
+
+static void
 change_viewport_test (void)
 {
   struct ei_device *old_pointer;
@@ -292,6 +388,8 @@ run_test (int         argc,
     emit_after_unbind_test ();
   else if (strcmp (test_case, "keyboard-layout-changed") == 0)
     keyboard_layout_changed_test ();
+  else if (strcmp (test_case, "change-keyboard-layout") == 0)
+    change_keyboard_layout_test ();
   else if (strcmp (test_case, "change-viewport") == 0)
     change_viewport_test ();
   else
