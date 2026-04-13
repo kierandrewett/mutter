@@ -67,6 +67,9 @@ typedef struct _WaylandDisplay
   WaylandSurface *pointer_focus;
   WaylandSurface *keyboard_focus;
 
+  struct xkb_context *xkb_context;
+  struct xkb_state *xkb_state;
+
   gboolean needs_roundtrip;
 
   uint32_t sync_event_serial_next;

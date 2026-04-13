@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <xkbcommon/xkbcommon.h>
 
 enum
 {
@@ -314,6 +315,28 @@ wl_keyboard_keymap (void               *user_data,
                     int32_t             fd,
                     uint32_t            size)
 {
+  WaylandDisplay *display = user_data;
+  struct xkb_keymap *xkb_keymap;
+  char *keymap_data;
+
+  g_assert_cmpuint (format, ==, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1);
+
+  keymap_data = mmap (NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+  g_assert_true (keymap_data != MAP_FAILED);
+
+  xkb_keymap = xkb_keymap_new_from_string (display->xkb_context,
+                                           keymap_data,
+                                           XKB_KEYMAP_FORMAT_TEXT_V1,
+                                           XKB_KEYMAP_COMPILE_NO_FLAGS);
+  munmap (keymap_data, size);
+  close (fd);
+
+  g_assert_nonnull (xkb_keymap);
+  g_clear_pointer (&display->xkb_state, xkb_state_unref);
+  display->xkb_state = xkb_state_new (xkb_keymap);
+  g_assert_nonnull (display->xkb_state);
+
+  xkb_keymap_unref (xkb_keymap);
 }
 
 static void
@@ -354,9 +377,20 @@ wl_keyboard_key (void               *user_data,
                  uint32_t            state)
 {
   WaylandDisplay *display = user_data;
+  uint32_t code, num_syms;
+  const xkb_keysym_t *keysyms;
+  xkb_keysym_t keysym;
+
+  g_assert_nonnull (display->keyboard_focus);
+
+  code = key + 8;
+
+  num_syms = xkb_state_key_get_syms (display->xkb_state, code, &keysyms);
+  g_assert_cmpuint (num_syms, ==, 1);
+  keysym = keysyms[0];
 
   g_signal_emit (display->keyboard_focus, surface_signals[SURFACE_KEY_EVENT],
-                 0, wl_keyboard, serial, key, !!state);
+                 0, wl_keyboard, serial, key, (uint32_t) keysym, !!state);
 }
 
 static void
@@ -368,6 +402,15 @@ wl_keyboard_modifiers (void               *user_data,
                        uint32_t            mods_locked,
                        uint32_t            group)
 {
+  WaylandDisplay *display = user_data;
+
+  xkb_state_update_mask (display->xkb_state,
+                         mods_depressed,
+                         mods_latched,
+                         mods_locked,
+                         0,
+                         0,
+                         group);
 }
 
 static void
@@ -790,6 +833,8 @@ wayland_display_new_full (WaylandDisplayCapabilities  capabilities,
                                                (GDestroyNotify) g_variant_unref);
   display->formats = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 
+  display->xkb_context = xkb_context_new (XKB_CONTEXT_NO_FLAGS);
+
   display->display = wayland_display;
 
   display->registry = wl_display_get_registry (display->display);
@@ -845,6 +890,9 @@ wayland_display_dispose (GObject *object)
   WaylandDisplay *display = WAYLAND_DISPLAY (object);
   GHashTableIter iter;
   gpointer key;
+
+  g_clear_pointer (&display->xkb_state, xkb_state_unref);
+  g_clear_pointer (&display->xkb_context, xkb_context_unref);
 
   if (display->buffers)
     {
@@ -1120,8 +1168,9 @@ wayland_surface_class_init (WaylandSurfaceClass *klass)
                   G_SIGNAL_RUN_LAST,
                   0,
                   NULL, NULL, NULL,
-                  G_TYPE_NONE, 4,
+                  G_TYPE_NONE, 5,
                   G_TYPE_POINTER,
+                  G_TYPE_UINT,
                   G_TYPE_UINT,
                   G_TYPE_UINT,
                   G_TYPE_BOOLEAN);

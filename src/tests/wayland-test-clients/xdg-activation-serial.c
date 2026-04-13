@@ -149,6 +149,7 @@ on_key_event (WaylandSurface    *surface,
               struct wl_pointer *wl_pointer,
               uint32_t           serial,
               uint32_t           key,
+              uint32_t           keysym,
               gboolean           state)
 {
   WaylandDisplay *display = surface->display;
