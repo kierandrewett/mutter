@@ -22,8 +22,10 @@
 #include <glib.h>
 #include <libei.h>
 #include <linux/input.h>
+#include <xkbcommon/xkbcommon.h>
 
 #include "tests/remote-desktop-utils.h"
+#include "tests/wayland-test-clients/wayland-test-client-utils.h"
 
 typedef enum
 {
@@ -143,14 +145,66 @@ send_command (const char *command,
   g_assert_cmpstr (response, ==, "OK");
 }
 
+typedef struct _KeyRecord
+{
+  uint32_t keycode;
+  xkb_keysym_t keysym;
+  gboolean pressed;
+} KeyRecord;
+
+static void
+on_key_event (WaylandSurface     *surface,
+              struct wl_keyboard *wl_keyboard,
+              uint32_t            serial,
+              uint32_t            keycode,
+              uint32_t            keysym,
+              gboolean            pressed,
+              GArray             *recorded)
+{
+  KeyRecord record = {
+    .keycode = keycode,
+    .keysym = keysym,
+    .pressed = pressed,
+  };
+  char utf8[10];
+
+  xkb_keysym_to_utf8(keysym, utf8, sizeof(utf8));
+  g_debug ("Keycode: %u, keysym: %s (%u)", keycode, utf8, keysym);
+
+  g_array_append_val (recorded, record);
+}
+
 static void
 keyboard_layout_changed_test (void)
 {
+  g_autoptr (WaylandDisplay) wayland_display = NULL;
+  g_autoptr (WaylandSurface) wayland_surface = NULL;
+  g_autoptr (GArray) recorded = NULL;
   struct ei_device *old_keyboard;
+  KeyRecord expected_keys[] = {
+    { .keycode = KEY_B, .keysym = XKB_KEY_b, .pressed = TRUE, },
+    { .keycode = KEY_B, .keysym = XKB_KEY_b, .pressed = FALSE, },
+    { .keycode = KEY_B, .keysym = XKB_KEY_x, .pressed = TRUE, },
+    { .keycode = KEY_B, .keysym = XKB_KEY_x, .pressed = FALSE, },
+  };
+  size_t i;
+
+  send_command ("switch_keyboard_layout", "us", "", NULL);
+
+  recorded = g_array_new (FALSE, FALSE, sizeof (KeyRecord));
+  wayland_display = wayland_display_new (WAYLAND_DISPLAY_CAPABILITY_NONE);
+  wayland_surface = wayland_surface_new (wayland_display,
+                                         __func__,
+                                         400, 400, 0xff00ffff);
+  g_signal_connect (wayland_surface, "key-event", G_CALLBACK (on_key_event), recorded);
+  wl_surface_commit (wayland_surface->wl_surface);
 
   g_debug ("Binding keyboard capability");
   session_add_seat_capability (session, EI_DEVICE_CAP_KEYBOARD);
   while (!session->keyboard)
+    g_main_context_iteration (NULL, TRUE);
+
+  while (wayland_display->keyboard_focus != wayland_surface)
     g_main_context_iteration (NULL, TRUE);
 
   ei_device_keyboard_key (session->keyboard, KEY_B, true);
@@ -165,12 +219,39 @@ keyboard_layout_changed_test (void)
 
   send_command ("switch_keyboard_layout", "us", "dvorak-alt-intl", NULL);
 
+  /* Key events to the old keyboard should be dropped. */
   ei_device_keyboard_key (old_keyboard, KEY_B, true);
   ei_device_frame (old_keyboard, g_get_monotonic_time ());
   ei_device_keyboard_key (old_keyboard, KEY_B, false);
   ei_device_frame (old_keyboard, g_get_monotonic_time ());
 
+  session_ei_roundtrip (session);
+  send_command ("flush_input", NULL);
+  g_assert_true (session->keyboard != old_keyboard);
+
   ei_device_unref (old_keyboard);
+
+  ei_device_keyboard_key (session->keyboard, KEY_B, true);
+  ei_device_frame (session->keyboard, g_get_monotonic_time ());
+  ei_device_keyboard_key (session->keyboard, KEY_B, false);
+  ei_device_frame (session->keyboard, g_get_monotonic_time ());
+  session_ei_roundtrip (session);
+  send_command ("flush_input", NULL);
+
+  wl_display_roundtrip (wayland_display->display);
+
+  g_assert_cmpuint (recorded->len, ==, G_N_ELEMENTS (expected_keys));
+  for (i = 0; i < recorded->len; i++)
+    {
+      KeyRecord key_record = g_array_index (recorded, KeyRecord, i);
+
+      g_assert_cmpuint (key_record.keycode, ==, expected_keys[i].keycode);
+      g_assert_cmpuint (key_record.keysym, ==, expected_keys[i].keysym);
+      g_assert_cmpint (key_record.pressed, ==, expected_keys[i].pressed);
+    }
+
+  g_clear_object (&wayland_surface);
+  wl_display_roundtrip (wayland_display->display);
 }
 
 static void

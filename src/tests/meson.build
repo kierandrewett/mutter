@@ -500,11 +500,14 @@ remote_desktop_utils = [
   built_dbus_sources['meta-dbus-fdo-remote-desktop'],
   built_dbus_sources['meta-dbus-remote-desktop'],
   built_dbus_sources['meta-dbus-screen-cast'],
+  wayland_test_client_utils,
 ]
 remote_desktop_utils_deps = [
   gio_dep,
   libei_dep,
   libpipewire_dep,
+  xkbcommon_dep,
+  wayland_test_client_utils_deps,
 ]
 
 screen_cast_client = executable('mutter-screen-cast-client',
