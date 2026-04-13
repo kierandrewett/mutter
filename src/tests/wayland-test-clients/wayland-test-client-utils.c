@@ -362,8 +362,12 @@ wl_keyboard_leave (void               *user_data,
                    struct wl_surface  *surface_resource)
 {
   WaylandDisplay *display = user_data;
-  WaylandSurface *surface = wl_surface_get_user_data (surface_resource);
+  WaylandSurface *surface;
 
+  if (!surface_resource)
+    return;
+
+  surface = wl_surface_get_user_data (surface_resource);
   if (display->keyboard_focus == surface)
     display->keyboard_focus = NULL;
 }
