@@ -151,7 +151,7 @@ remote_desktop_test_client_command (int      argc,
 }
 
 static void
-meta_test_remote_desktop_keyboard_layout (void)
+meta_test_remote_desktop_keyboard_layout_changed (void)
 {
   g_autoptr (GSubprocess) subprocess = NULL;
 
@@ -159,7 +159,7 @@ meta_test_remote_desktop_keyboard_layout (void)
                                             G_SUBPROCESS_FLAGS_STDIN_PIPE,
                                             "mutter-remote-desktop-tests-client",
                                             get_test_mode_string (),
-                                            "keyboard-layout",
+                                            "keyboard-layout-changed",
                                             NULL);
   meta_test_process_watch_commands (subprocess,
                                     remote_desktop_test_client_command,
@@ -202,8 +202,8 @@ init_tests (void)
 {
   g_test_add_func ("/backends/native/remote-desktop/emit-after-unbind",
                    meta_test_remote_desktop_emit_after_unbind);
-  g_test_add_func ("/backends/native/remote-desktop/keyboard-layout",
-                   meta_test_remote_desktop_keyboard_layout);
+  g_test_add_func ("/backends/native/remote-desktop/keyboard-layout-changed",
+                   meta_test_remote_desktop_keyboard_layout_changed);
   g_test_add_func ("/backends/native/remote-desktop/change-viewport",
                    meta_test_remote_desktop_change_viewport);
 }

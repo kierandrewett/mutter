@@ -144,7 +144,7 @@ send_command (const char *command,
 }
 
 static void
-keyboard_layout_test (void)
+keyboard_layout_changed_test (void)
 {
   struct ei_device *old_keyboard;
 
@@ -209,8 +209,8 @@ run_test (int         argc,
 
   if (strcmp (test_case, "emit-after-unbind") == 0)
     emit_after_unbind_test ();
-  else if (strcmp (test_case, "keyboard-layout") == 0)
-    keyboard_layout_test ();
+  else if (strcmp (test_case, "keyboard-layout-changed") == 0)
+    keyboard_layout_changed_test ();
   else if (strcmp (test_case, "change-viewport") == 0)
     change_viewport_test ();
   else
