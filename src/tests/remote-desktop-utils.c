@@ -52,6 +52,8 @@ typedef struct _PipeWireSource
   struct pw_loop *pipewire_loop;
 } PipeWireSource;
 
+G_DEFINE_TYPE (Session, session, G_TYPE_OBJECT)
+
 static GSource *_pipewire_source;
 static struct pw_context *_pipewire_context;
 static struct pw_core *_pipewire_core;
@@ -1016,7 +1018,7 @@ session_new_private (MetaDBusRemoteDesktopSession *remote_desktop_session_proxy,
 {
   Session *session;
 
-  session = g_new0 (Session, 1);
+  session = g_object_new (TEST_TYPE_SESSION, NULL);
   session->type = REMOTE_DESKTOP_TYPE_PRIVATE;
   session->remote_desktop_session_proxy = remote_desktop_session_proxy;
   session->screen_cast_session_proxy = screen_cast_session_proxy;
@@ -1084,7 +1086,7 @@ session_new_fdo (MetaDBusFdoRemoteDesktop1Session *proxy)
   GError *error = NULL;
   g_autofree char *keymap_control_path = NULL;
 
-  session = g_new0 (Session, 1);
+  session = g_object_new (TEST_TYPE_SESSION, NULL);
   session->type = REMOTE_DESKTOP_TYPE_FDO;
   session->remote_desktop1_session_proxy = proxy;
   session->seat_caps = g_array_new (FALSE, FALSE, sizeof (enum ei_device_capability));
@@ -1125,18 +1127,6 @@ session_new_fdo (MetaDBusFdoRemoteDesktop1Session *proxy)
     g_error ("Failed to acquire proxy: %s", error->message);
 
   return session;
-}
-
-void
-session_free (Session *session)
-{
-  g_assert_null (session->ei);
-  g_clear_pointer (&session->monitors, g_hash_table_unref);
-  g_clear_object (&session->screen_cast_session_proxy);
-  g_clear_object (&session->remote_desktop_session_proxy);
-  g_clear_object (&session->remote_desktop1_session_proxy);
-  g_clear_object (&session->object_manager);
-  g_free (session);
 }
 
 Session *
@@ -1257,6 +1247,35 @@ remote_desktop_free (RemoteDesktop *remote_desktop)
 {
   g_clear_object (&remote_desktop->proxy);
   g_free (remote_desktop);
+}
+
+static void
+session_finalize (GObject *object)
+{
+  Session *session = TEST_SESSION (object);
+
+  g_assert_null (session->ei);
+  g_clear_pointer (&session->monitors, g_hash_table_unref);
+  g_clear_object (&session->screen_cast_session_proxy);
+  g_clear_object (&session->remote_desktop_session_proxy);
+  g_clear_object (&session->remote_desktop1_session_proxy);
+  g_clear_object (&session->object_manager);
+  g_clear_pointer (&session->selection, g_hash_table_unref);
+
+  G_OBJECT_CLASS (session_parent_class)->finalize (object);
+}
+
+static void
+session_class_init (SessionClass *klass)
+{
+  GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+  object_class->finalize = session_finalize;
+}
+
+static void
+session_init (Session *session)
+{
 }
 
 Session *

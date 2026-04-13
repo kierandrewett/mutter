@@ -461,14 +461,14 @@ main (int    argc,
       session_stop (session);
 
       stream_free (stream);
-      session_free (session);
+      g_object_unref (session);
       screen_cast_free (screen_cast);
       remote_desktop_free (remote_desktop);
       break;
     case TEST_MODE_REMOTE_PLATFORM:
       monitor_remove (monitor);
       session_stop (session);
-      session_free (session);
+      g_object_unref (session);
       remote_desktop_free (remote_desktop);
       break;
     }

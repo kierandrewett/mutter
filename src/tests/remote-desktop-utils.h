@@ -28,6 +28,8 @@
 #include "meta-dbus-screen-cast.h"
 #include "meta-dbus-fdo-remote-desktop.h"
 
+typedef struct _Session Session;
+
 typedef enum _RemoteDesktopType
 {
   REMOTE_DESKTOP_TYPE_PRIVATE,
@@ -47,8 +49,10 @@ typedef enum _StreamType
   STREAM_TYPE_MONITOR,
 } StreamType;
 
-typedef struct _Session
+struct _Session
 {
+  GObject parent;
+
   RemoteDesktopType type;
 
   MetaDBusScreenCastSession *screen_cast_session_proxy;
@@ -57,8 +61,11 @@ typedef struct _Session
   MetaDBusFdoRemoteDesktop1Session *remote_desktop1_session_proxy;
   GDBusObjectManager *object_manager;
   MetaDBusFdoRemoteDesktop1KeymapControl *keymap_control_proxy;
+  MetaDBusFdoRemoteDesktop1Clipboard *clipboard_proxy;
 
   GHashTable *monitors;
+
+  GHashTable *selection;
 
   GArray *seat_caps;
 
@@ -69,7 +76,7 @@ typedef struct _Session
   struct ei_device *pointer;
   uint32_t ei_sequence;
   struct ei_ping *ping;
-} Session;
+};
 
 typedef struct _RemoteDesktop
 {
@@ -113,6 +120,9 @@ typedef struct _Stream
   int cursor_x;
   int cursor_y;
 } Stream;
+
+#define TEST_TYPE_SESSION (session_get_type ())
+G_DECLARE_FINAL_TYPE (Session, session, TEST, SESSION, GObject)
 
 #define assert_cursor_position(stream, x, y) \
 { \

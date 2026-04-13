@@ -155,7 +155,7 @@ main (int    argc,
 
   session_stop (session);
   stream_free (stream);
-  session_free (session);
+  g_object_unref (session);
   screen_cast_free (screen_cast);
 
   release_pipewire ();
