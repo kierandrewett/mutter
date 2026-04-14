@@ -25,6 +25,20 @@
 #include "backends/meta-stream-source-virtual.h"
 #include "backends/meta-virtual-monitor.h"
 
+#include "meta-private-enum-types.h"
+
+enum
+{
+  PROP_0,
+
+  PROP_VIRTUAL_MONITOR,
+  PROP_STREAM_VIRTUAL_FLAGS,
+
+  N_PROPS
+};
+
+static GParamSpec *obj_props[N_PROPS];
+
 struct _MetaStreamVirtual
 {
   MetaStream parent;
@@ -180,6 +194,48 @@ meta_stream_virtual_transform_position (MetaStream *stream,
 }
 
 static void
+meta_stream_virtual_set_property (GObject      *object,
+                                  guint         prop_id,
+                                  const GValue *value,
+                                  GParamSpec   *pspec)
+{
+  MetaStreamVirtual *stream_virtual = META_STREAM_VIRTUAL (object);
+
+  switch (prop_id)
+    {
+    case PROP_VIRTUAL_MONITOR:
+      stream_virtual->virtual_monitor = g_value_get_object (value);
+      break;
+    case PROP_STREAM_VIRTUAL_FLAGS:
+      stream_virtual->flags = g_value_get_flags (value);
+      break;
+    default:
+      G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+    }
+}
+
+static void
+meta_stream_virtual_get_property (GObject    *object,
+                                  guint       prop_id,
+                                  GValue     *value,
+                                  GParamSpec *pspec)
+{
+  MetaStreamVirtual *stream_virtual = META_STREAM_VIRTUAL (object);
+
+  switch (prop_id)
+    {
+    case PROP_VIRTUAL_MONITOR:
+      g_value_set_object (value, stream_virtual->virtual_monitor);
+      break;
+    case PROP_STREAM_VIRTUAL_FLAGS:
+      g_value_set_flags (value, stream_virtual->flags);
+      break;
+    default:
+      G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+    }
+}
+
+static void
 meta_stream_virtual_finalize (GObject *object)
 {
   MetaStreamVirtual *stream_virtual = META_STREAM_VIRTUAL (object);
@@ -195,10 +251,29 @@ meta_stream_virtual_class_init (MetaStreamVirtualClass *klass)
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
   MetaStreamClass *stream_class = META_STREAM_CLASS (klass);
 
+  object_class->set_property = meta_stream_virtual_set_property;
+  object_class->get_property = meta_stream_virtual_get_property;
   object_class->finalize = meta_stream_virtual_finalize;
 
   stream_class->create_source = meta_stream_virtual_create_source;
   stream_class->transform_position = meta_stream_virtual_transform_position;
+
+  obj_props[PROP_VIRTUAL_MONITOR] =
+    g_param_spec_object ("virtual-monitor", NULL, NULL,
+                         META_TYPE_VIRTUAL_MONITOR,
+                         G_PARAM_WRITABLE |
+                         G_PARAM_CONSTRUCT_ONLY |
+                         G_PARAM_STATIC_STRINGS);
+  obj_props[PROP_STREAM_VIRTUAL_FLAGS] =
+    g_param_spec_flags ("stream-virtual-flags", NULL, NULL,
+                        META_TYPE_STREAM_VIRTUAL_FLAGS,
+                        META_STREAM_VIRTUAL_FLAG_NONE,
+                        G_PARAM_WRITABLE |
+                        G_PARAM_CONSTRUCT_ONLY |
+                        G_PARAM_STATIC_STRINGS);
+  g_object_class_install_properties (object_class,
+                                     N_PROPS,
+                                     obj_props);
 }
 
 static void
@@ -233,19 +308,15 @@ meta_stream_virtual_new_with_modes (MetaBackend           *backend,
                                     MetaStreamCursorMode   cursor_mode,
                                     GError               **error)
 {
-  MetaStreamVirtual *stream_virtual;
+  MetaVirtualMonitor *virtual_monitor;
 
-  stream_virtual = g_object_new (META_TYPE_STREAM_VIRTUAL,
-                                 "backend", backend,
-                                 "cursor-mode", cursor_mode,
-                                 NULL);
-
-  stream_virtual->virtual_monitor = create_virtual_monitor (backend,
-                                                            mode_infos,
-                                                            error);
-  stream_virtual->flags = META_STREAM_VIRTUAL_FLAG_NONE;
-
-  return stream_virtual;
+  virtual_monitor = create_virtual_monitor (backend, mode_infos, error);
+  return g_object_new (META_TYPE_STREAM_VIRTUAL,
+                       "backend", backend,
+                       "cursor-mode", cursor_mode,
+                       "virtual-monitor", virtual_monitor,
+                       "stream-virtual-flags", META_STREAM_VIRTUAL_FLAG_NONE,
+                       NULL);
 }
 
 MetaStreamVirtual *
@@ -253,17 +324,13 @@ meta_stream_virtual_new_dynamic (MetaBackend           *backend,
                                  MetaStreamCursorMode   cursor_mode,
                                  GError               **error)
 {
-  MetaStreamVirtual *stream_virtual;
+  MetaVirtualMonitor *virtual_monitor;
 
-  stream_virtual = g_object_new (META_TYPE_STREAM_VIRTUAL,
-                                 "backend", backend,
-                                 "cursor-mode", cursor_mode,
-                                 NULL);
-
-  stream_virtual->virtual_monitor = create_virtual_monitor (backend,
-                                                            NULL,
-                                                            error);
-  stream_virtual->flags = META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE;
-
-  return stream_virtual;
+  virtual_monitor = create_virtual_monitor (backend, NULL, error);
+  return g_object_new (META_TYPE_STREAM_VIRTUAL,
+                       "backend", backend,
+                       "cursor-mode", cursor_mode,
+                       "virtual-monitor", virtual_monitor,
+                       "stream-virtual-flags", META_STREAM_VIRTUAL_FLAG_DYNAMIC_SIZE,
+                       NULL);
 }
