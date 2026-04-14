@@ -317,9 +317,9 @@ meta_clipboard_session_enable (MetaClipboardSession  *session,
 
   session->is_clipboard_enabled = TRUE;
   session->owner_changed_handler_id =
-    g_signal_connect (selection, "owner-changed",
-                      G_CALLBACK (on_selection_owner_changed),
-                      session);
+    g_signal_connect_after (selection, "owner-changed",
+                            G_CALLBACK (on_selection_owner_changed),
+                            session);
 
   return TRUE;
 }
