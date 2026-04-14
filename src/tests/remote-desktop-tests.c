@@ -225,6 +225,43 @@ meta_test_remote_desktop_change_viewport (void)
 }
 
 static void
+meta_test_remote_desktop_clipboard (void)
+{
+  g_autoptr (GSubprocess) subprocess = NULL;
+
+  subprocess = meta_launch_test_executable (G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                                            G_SUBPROCESS_FLAGS_STDIN_PIPE,
+                                            "mutter-remote-desktop-tests-client",
+                                            get_test_mode_string (),
+                                            "clipboard",
+                                            NULL);
+  meta_wait_test_process (subprocess);
+}
+
+static void
+meta_test_remote_desktop_clipboard_close (void)
+{
+  g_autoptr (GSubprocess) subprocess = NULL;
+
+  g_test_expect_message ("libmutter", G_LOG_LEVEL_MESSAGE,
+                         "Added virtual monitor *");
+  g_test_expect_message ("libmutter", G_LOG_LEVEL_WARNING,
+                         "Could not fetch selection data for remote desktop "
+                         "session: Error writing to file descriptor: "
+                         "Broken pipe");
+
+  subprocess = meta_launch_test_executable (G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                                            G_SUBPROCESS_FLAGS_STDIN_PIPE,
+                                            "mutter-remote-desktop-tests-client",
+                                            get_test_mode_string (),
+                                            "clipboard-close",
+                                            NULL);
+  meta_wait_test_process (subprocess);
+
+  g_test_assert_expected_messages ();
+}
+
+static void
 init_tests (void)
 {
   g_test_add_func ("/backends/native/remote-desktop/emit-after-unbind",
@@ -235,6 +272,10 @@ init_tests (void)
                    meta_test_remote_desktop_change_keyboard_layout);
   g_test_add_func ("/backends/native/remote-desktop/change-viewport",
                    meta_test_remote_desktop_change_viewport);
+  g_test_add_func ("/backends/native/remote-desktop/clipboard",
+                   meta_test_remote_desktop_clipboard);
+  g_test_add_func ("/backends/native/remote-desktop/clipboard-close",
+                   meta_test_remote_desktop_clipboard_close);
 }
 
 static void

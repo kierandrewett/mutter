@@ -42,6 +42,12 @@ static GDataInputStream *stdin_stream;
 static TestMode test_mode;
 
 static void
+set_true_cb (gboolean *value)
+{
+  *value = TRUE;
+}
+
+static void
 emit_after_unbind_test (void)
 {
   g_debug ("Binding keyboard capability");
@@ -379,6 +385,128 @@ change_viewport_test (void)
 }
 
 static void
+clipboard_test (void)
+{
+  g_autoptr (WaylandDisplay) wayland_display = NULL;
+  g_autoptr (WaylandSurface) wayland_surface = NULL;
+  gboolean session_owner_changed;
+  gboolean wayland_owner_changed;
+  const char *wayland_text_plain_value =
+    "text/plain data from Wayland";
+  const char *wayland_text_plain_utf8_value =
+    "text/plain data (UTF-8) from wayland";
+  const char *remote_desktop_text_plain_value =
+    "text/plain data from remote desktop";
+  const char *remote_desktop_text_plain_utf8_value =
+    "text/plain data (UTF-8) remote desktopwayland";
+  char *value;
+
+  wayland_display = wayland_display_new (WAYLAND_DISPLAY_CAPABILITY_NONE);
+  wayland_surface = wayland_surface_new (wayland_display,
+                                         __func__,
+                                         400, 400, 0xffff00ff);
+  wl_surface_commit (wayland_surface->wl_surface);
+
+  session_add_seat_capability (session, EI_DEVICE_CAP_KEYBOARD);
+  while (!session->keyboard)
+    g_main_context_iteration (NULL, TRUE);
+
+  while (wayland_display->keyboard_focus != wayland_surface)
+    g_main_context_iteration (NULL, TRUE);
+
+  session_owner_changed = FALSE;
+  g_signal_connect_swapped (session, "selection-owner-changed",
+                            G_CALLBACK (set_true_cb), &session_owner_changed);
+
+  wayland_display_set_selection (wayland_display,
+                                 "text/plain",
+                                 wayland_text_plain_value,
+                                 "text/plain;charset=UTF-8",
+                                 wayland_text_plain_utf8_value,
+                                 NULL);
+
+  while (!session_owner_changed)
+    g_main_context_iteration (NULL, TRUE);
+
+  g_assert_cmpuint (g_strv_length (session->mime_types), ==, 2);
+
+  value = session_read_selection (session, "text/plain");
+  g_assert_cmpstr (value, ==, wayland_text_plain_value);
+  g_free (value);
+
+  value = session_read_selection (session, "text/plain;charset=UTF-8");
+  g_assert_cmpstr (value, ==, wayland_text_plain_utf8_value);
+  g_free (value);
+
+  wayland_owner_changed = FALSE;
+  g_signal_connect_swapped (wayland_display, "selection-owner-changed",
+                            G_CALLBACK (set_true_cb), &wayland_owner_changed);
+
+  session_set_selection (session,
+                         "text/plain",
+                         remote_desktop_text_plain_value,
+                         "text/plain;charset=UTF-8",
+                         remote_desktop_text_plain_utf8_value,
+                         NULL);
+
+  while (!wayland_owner_changed)
+    g_main_context_iteration (NULL, TRUE);
+
+  value = wayland_display_read_selection (wayland_display, "text/plain");
+  g_assert_cmpstr (value, ==, remote_desktop_text_plain_value);
+  g_free (value);
+  value = wayland_display_read_selection (wayland_display, "text/plain;charset=UTF-8");
+  g_assert_cmpstr (value, ==, remote_desktop_text_plain_utf8_value);
+  g_free (value);
+}
+
+static void
+clipboard_close_test (void)
+{
+  g_autoptr (WaylandDisplay) wayland_display = NULL;
+  g_autoptr (WaylandSurface) wayland_surface = NULL;
+  gboolean session_owner_changed;
+  const char *wayland_text_plain_value = "sample data";
+  char *value;
+
+  wayland_display = wayland_display_new (WAYLAND_DISPLAY_CAPABILITY_NONE);
+  wayland_surface = wayland_surface_new (wayland_display,
+                                         __func__,
+                                         400, 400, 0xffff00ff);
+  wl_surface_commit (wayland_surface->wl_surface);
+
+  session_add_seat_capability (session, EI_DEVICE_CAP_KEYBOARD);
+  while (!session->keyboard)
+    g_main_context_iteration (NULL, TRUE);
+
+  while (wayland_display->keyboard_focus != wayland_surface)
+    g_main_context_iteration (NULL, TRUE);
+
+  session_owner_changed = FALSE;
+  g_signal_connect_swapped (session, "selection-owner-changed",
+                            G_CALLBACK (set_true_cb), &session_owner_changed);
+
+  wayland_display_set_selection (wayland_display,
+                                 "text/plain",
+                                 wayland_text_plain_value,
+                                 NULL);
+
+  while (!session_owner_changed)
+    g_main_context_iteration (NULL, TRUE);
+
+  session_set_selection_read_closes (session, TRUE);
+
+  value = session_read_selection (session, "text/plain");
+  g_assert_null (value);
+
+  session_set_selection_read_closes (session, FALSE);
+
+  value = session_read_selection (session, "text/plain");
+  g_assert_cmpstr (value, ==, wayland_text_plain_value);
+  g_free (value);
+}
+
+static void
 run_test (int         argc,
           const char *test_case)
 {
@@ -392,6 +520,10 @@ run_test (int         argc,
     change_keyboard_layout_test ();
   else if (strcmp (test_case, "change-viewport") == 0)
     change_viewport_test ();
+  else if (strcmp (test_case, "clipboard") == 0)
+    clipboard_test ();
+  else if (strcmp (test_case, "clipboard-close") == 0)
+    clipboard_close_test ();
   else
     g_error ("Unknown test '%s'", test_case);
 }
