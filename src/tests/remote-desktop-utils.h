@@ -66,6 +66,8 @@ struct _Session
   GHashTable *monitors;
 
   GHashTable *selection;
+  GStrv mime_types;
+  gboolean selection_closes;
 
   GArray *seat_caps;
 
@@ -225,3 +227,12 @@ void session_set_keymap (Session    *session,
 
 void session_set_keymap_layout_index (Session            *session,
                                       xkb_layout_index_t  layout_index);
+
+void session_set_selection (Session *session,
+                            ...);
+
+char * session_read_selection (Session    *session,
+                               const char *mime_type);
+
+void session_set_selection_read_closes (Session  *session,
+                                        gboolean  closes);

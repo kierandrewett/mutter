@@ -21,6 +21,8 @@
 #include "remote-desktop-utils.h"
 
 #include <gio/gio.h>
+#include <gio/gunixinputstream.h>
+#include <gio/gunixoutputstream.h>
 #include <glib/gstdio.h>
 #include <spa/param/format-utils.h>
 #include <spa/param/props.h>
@@ -29,6 +31,15 @@
 #include <sys/mman.h>
 
 #include "backends/meta-fd-source.h"
+
+enum
+{
+  SESSION_SELECTION_OWNER_CHANGED,
+
+  N_SESSION_SIGNALS
+};
+
+static guint session_signals[N_SESSION_SIGNALS];
 
 #define CURSOR_META_SIZE(width, height) \
  (sizeof(struct spa_meta_cursor) + \
@@ -58,6 +69,25 @@ static GSource *_pipewire_source;
 static struct pw_context *_pipewire_context;
 static struct pw_core *_pipewire_core;
 static struct spa_hook _pipewire_core_listener;
+
+static void on_selection_owner_changed_private (MetaDBusRemoteDesktopSession *proxy,
+                                                GVariant                     *options,
+                                                Session                      *session);
+
+static void on_selection_owner_changed_fdo (MetaDBusFdoRemoteDesktop1Clipboard *proxy,
+                                            GVariant                           *options,
+                                            Session                            *session);
+
+static void on_selection_transfer_private (MetaDBusRemoteDesktopSession *proxy,
+                                           const char                   *mime_type,
+                                           uint32_t                      serial,
+                                           Session                      *session);
+
+static void on_selection_transfer_fdo (MetaDBusFdoRemoteDesktop1Clipboard *proxy,
+                                       const char                         *mime_type,
+                                       uint32_t                            serial,
+                                       GVariant                           *options,
+                                       Session                            *session);
 
 static gboolean
 pipewire_loop_source_prepare (GSource *source,
@@ -1017,12 +1047,30 @@ session_new_private (MetaDBusRemoteDesktopSession *remote_desktop_session_proxy,
                      MetaDBusScreenCastSession    *screen_cast_session_proxy)
 {
   Session *session;
+  GVariantBuilder options_builder;
+  GError *error = NULL;
 
   session = g_object_new (TEST_TYPE_SESSION, NULL);
   session->type = REMOTE_DESKTOP_TYPE_PRIVATE;
   session->remote_desktop_session_proxy = remote_desktop_session_proxy;
   session->screen_cast_session_proxy = screen_cast_session_proxy;
   session->seat_caps = g_array_new (FALSE, FALSE, sizeof (enum ei_device_capability));
+
+  g_variant_builder_init (&options_builder, G_VARIANT_TYPE ("a{sv}"));
+  meta_dbus_remote_desktop_session_call_enable_clipboard_sync (
+    remote_desktop_session_proxy,
+    g_variant_builder_end (&options_builder),
+    NULL, &error);
+  g_assert_no_error (error);
+
+  g_signal_connect (session->remote_desktop_session_proxy,
+                    "selection-owner-changed",
+                    G_CALLBACK (on_selection_owner_changed_private),
+                    session);
+  g_signal_connect (session->remote_desktop_session_proxy,
+                    "selection-transfer",
+                    G_CALLBACK (on_selection_transfer_private),
+                    session);
 
   return session;
 }
@@ -1085,6 +1133,7 @@ session_new_fdo (MetaDBusFdoRemoteDesktop1Session *proxy)
   Session *session;
   GError *error = NULL;
   g_autofree char *keymap_control_path = NULL;
+  g_autofree char *clipboard_path = NULL;
 
   session = g_object_new (TEST_TYPE_SESSION, NULL);
   session->type = REMOTE_DESKTOP_TYPE_FDO;
@@ -1125,6 +1174,32 @@ session_new_fdo (MetaDBusFdoRemoteDesktop1Session *proxy)
       NULL, &error);
   if (!session->keymap_control_proxy)
     g_error ("Failed to acquire proxy: %s", error->message);
+
+  if (!meta_dbus_fdo_remote_desktop1_session_call_enable_clipboard_sync (
+        proxy,
+        &clipboard_path,
+        NULL,
+        &error))
+    g_error ("Failed to enable keymap control: %s", error->message);
+
+  session->clipboard_proxy =
+    meta_dbus_fdo_remote_desktop1_clipboard_proxy_new_for_bus_sync (
+      G_BUS_TYPE_SESSION,
+      G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START,
+      "org.freedesktop.RemoteDesktop1",
+      clipboard_path,
+      NULL, &error);
+  if (!session->clipboard_proxy)
+    g_error ("Failed to acquire proxy: %s", error->message);
+
+  g_signal_connect (session->clipboard_proxy,
+                    "selection-owner-changed",
+                    G_CALLBACK (on_selection_owner_changed_fdo),
+                    session);
+  g_signal_connect (session->clipboard_proxy,
+                    "selection-transfer",
+                    G_CALLBACK (on_selection_transfer_fdo),
+                    session);
 
   return session;
 }
@@ -1261,6 +1336,7 @@ session_finalize (GObject *object)
   g_clear_object (&session->remote_desktop1_session_proxy);
   g_clear_object (&session->object_manager);
   g_clear_pointer (&session->selection, g_hash_table_unref);
+  g_clear_pointer (&session->mime_types, g_strfreev);
 
   G_OBJECT_CLASS (session_parent_class)->finalize (object);
 }
@@ -1271,11 +1347,21 @@ session_class_init (SessionClass *klass)
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
   object_class->finalize = session_finalize;
+
+  session_signals[SESSION_SELECTION_OWNER_CHANGED] =
+    g_signal_new ("selection-owner-changed",
+                  G_TYPE_FROM_CLASS (klass),
+                  G_SIGNAL_RUN_LAST,
+                  0,
+                  NULL, NULL, NULL,
+                  G_TYPE_NONE, 0);
 }
 
 static void
 session_init (Session *session)
 {
+  session->selection = g_hash_table_new_full (g_str_hash, g_str_equal,
+                                              g_free, g_free);
 }
 
 Session *
@@ -1516,4 +1602,288 @@ session_set_keymap_layout_index (Session            *session,
       break;
     }
   g_assert_no_error (error);
+}
+
+static void
+on_selection_transfer_private (MetaDBusRemoteDesktopSession *proxy,
+                               const char                   *mime_type,
+                               uint32_t                      serial,
+                               Session                      *session)
+{
+  GError *error = NULL;
+  g_autoptr (GVariant) fd_variant = NULL;
+  g_autoptr (GUnixFDList) fd_list = NULL;
+  int fd_idx = -1;
+  g_autofd int fd = -1;
+  g_autoptr (GOutputStream) output_stream = NULL;
+  const char *value;
+
+  meta_dbus_remote_desktop_session_call_selection_write_sync (
+    proxy,
+    serial,
+    NULL,
+    &fd_variant,
+    &fd_list,
+    NULL, &error);
+  g_assert_no_error (error);
+
+  g_variant_get (fd_variant, "h", &fd_idx);
+  g_assert_cmpint (fd_idx, <, g_unix_fd_list_get_length (fd_list));
+  g_assert_cmpint (fd_idx, >=, 0);
+
+  fd = g_unix_fd_list_get (fd_list, fd_idx, &error);
+  g_assert_no_error (error);
+
+  value = g_hash_table_lookup (session->selection, mime_type);
+  g_assert_nonnull (value);
+
+  output_stream = g_unix_output_stream_new (g_steal_fd (&fd), TRUE);
+  g_output_stream_write_all (output_stream,
+                             value,
+                             strlen (value) + 1,
+                             NULL, NULL, &error);
+  g_assert_no_error (error);
+}
+
+static void
+on_selection_transfer_fdo (MetaDBusFdoRemoteDesktop1Clipboard *proxy,
+                           const char                         *mime_type,
+                           uint32_t                            serial,
+                           GVariant                           *options,
+                           Session                            *session)
+{
+  GVariantBuilder options_builder;
+  GError *error = NULL;
+  g_autoptr (GVariant) fd_variant = NULL;
+  g_autoptr (GUnixFDList) fd_list = NULL;
+  int fd_idx = -1;
+  g_autofd int fd = -1;
+  g_autoptr (GOutputStream) output_stream = NULL;
+  const char *value;
+
+  g_variant_builder_init (&options_builder, G_VARIANT_TYPE ("a{sv}"));
+  meta_dbus_fdo_remote_desktop1_clipboard_call_selection_write_sync (
+    proxy,
+    serial,
+    g_variant_builder_end (&options_builder),
+    NULL,
+    &fd_variant,
+    &fd_list,
+    NULL, &error);
+  g_assert_no_error (error);
+
+  g_variant_get (fd_variant, "h", &fd_idx);
+  g_assert_cmpint (fd_idx, <, g_unix_fd_list_get_length (fd_list));
+  g_assert_cmpint (fd_idx, >=, 0);
+
+  fd = g_unix_fd_list_get (fd_list, fd_idx, &error);
+  g_assert_no_error (error);
+
+  value = g_hash_table_lookup (session->selection, mime_type);
+  g_assert_nonnull (value);
+
+  output_stream = g_unix_output_stream_new (g_steal_fd (&fd), TRUE);
+  g_output_stream_write_all (output_stream,
+                             value,
+                             strlen (value) + 1,
+                             NULL, NULL, &error);
+  g_assert_no_error (error);
+}
+
+static GVariant *
+create_clipboard_options (GHashTable *selection)
+{
+  GVariantBuilder builder;
+  GHashTableIter iter;
+  char *mime_type;
+
+  g_variant_builder_init (&builder, G_VARIANT_TYPE ("a{sv}"));
+
+  g_variant_builder_open (&builder, G_VARIANT_TYPE ("{sv}"));
+  g_variant_builder_add (&builder, "s", "mime-types");
+  g_variant_builder_open (&builder, G_VARIANT_TYPE ("v"));
+  g_variant_builder_open (&builder, G_VARIANT_TYPE ("as"));
+
+  g_hash_table_iter_init (&iter, selection);
+  while (g_hash_table_iter_next (&iter, (gpointer *) &mime_type, NULL))
+    g_variant_builder_add (&builder, "s", mime_type);
+
+  g_variant_builder_close (&builder);
+  g_variant_builder_close (&builder);
+  g_variant_builder_close (&builder);
+
+  return g_variant_builder_end (&builder);
+}
+
+void
+session_set_selection (Session *session,
+                       ...)
+{
+  va_list va_args;
+  char *mime_type;
+  GError *error = NULL;
+
+  g_hash_table_remove_all (session->selection);
+
+  va_start (va_args, session);
+  while ((mime_type = va_arg (va_args, char *)))
+    {
+      char *value = va_arg (va_args, char *);
+
+      g_hash_table_insert (session->selection,
+                           g_strdup (mime_type),
+                           g_strdup (value));
+    }
+  va_end (va_args);
+
+  switch (session->type)
+    {
+    case REMOTE_DESKTOP_TYPE_PRIVATE:
+      meta_dbus_remote_desktop_session_call_set_selection_sync (
+        session->remote_desktop_session_proxy,
+        create_clipboard_options (session->selection),
+        NULL, &error);
+      break;
+    case REMOTE_DESKTOP_TYPE_FDO:
+      meta_dbus_fdo_remote_desktop1_clipboard_call_set_selection_sync (
+        session->clipboard_proxy,
+        create_clipboard_options (session->selection),
+        NULL, &error);
+      break;
+    }
+  g_assert_no_error (error);
+}
+
+static void
+notify_selection_owner_changed (Session *session,
+                                GStrv    mime_types)
+{
+  if (mime_types)
+    {
+      g_hash_table_remove_all (session->selection);
+      session->mime_types = g_steal_pointer (&mime_types);
+    }
+  else
+    {
+      g_clear_pointer (&session->mime_types, g_strfreev);
+    }
+
+  g_signal_emit (session, session_signals[SESSION_SELECTION_OWNER_CHANGED], 0);
+}
+
+static void
+on_selection_owner_changed_private (MetaDBusRemoteDesktopSession *proxy,
+                                    GVariant                     *options,
+                                    Session                      *session)
+{
+  g_auto (GStrv) mime_types = NULL;
+  gboolean is_owner = FALSE;
+
+  g_variant_lookup (options, "mime-types", "(^as)", &mime_types);
+  g_variant_lookup (options, "session-is-owner", "b", &is_owner);
+
+  if (is_owner)
+    notify_selection_owner_changed (session, NULL);
+  else
+    notify_selection_owner_changed (session, g_steal_pointer (&mime_types));
+}
+
+static void
+on_selection_owner_changed_fdo (MetaDBusFdoRemoteDesktop1Clipboard *proxy,
+                                GVariant                           *options,
+                                Session                            *session)
+{
+  g_auto (GStrv) mime_types = NULL;
+  gboolean is_owner = FALSE;
+
+  g_variant_lookup (options, "mime-types", "^as", &mime_types);
+  g_variant_lookup (options, "session-is-owner", "b", &is_owner);
+
+  if (is_owner)
+    notify_selection_owner_changed (session, NULL);
+  else
+    notify_selection_owner_changed (session, g_steal_pointer (&mime_types));
+}
+
+static void
+read_bytes_cb (GObject      *source_object,
+               GAsyncResult *result,
+               gpointer      user_data)
+{
+  GInputStream *input_stream = G_INPUT_STREAM (source_object);
+  GBytes **bytes = user_data;
+  GError *error = NULL;
+
+  *bytes = g_input_stream_read_bytes_finish (input_stream, result, &error);
+  g_assert_no_error (error);
+}
+
+char *
+session_read_selection (Session    *session,
+                        const char *mime_type)
+{
+  GError *error = NULL;
+  g_autoptr (GVariant) fd_variant = NULL;
+  g_autoptr (GUnixFDList) fd_list = NULL;
+  int fd_idx = -1;
+  g_autofd int fd = -1;
+  g_autoptr (GInputStream) input_stream = NULL;
+  GBytes *bytes = NULL;
+  GVariantBuilder options_builder;
+  size_t size;
+
+  g_assert_nonnull (session->mime_types);
+  g_assert_true (g_strv_contains ((const char * const *) session->mime_types,
+                                  mime_type));
+
+  switch (session->type)
+    {
+    case REMOTE_DESKTOP_TYPE_PRIVATE:
+      meta_dbus_remote_desktop_session_call_selection_read_sync (
+        session->remote_desktop_session_proxy,
+        mime_type,
+        NULL,
+        &fd_variant,
+        &fd_list,
+        NULL, &error);
+      break;
+    case REMOTE_DESKTOP_TYPE_FDO:
+      g_variant_builder_init (&options_builder, G_VARIANT_TYPE ("a{sv}"));
+      meta_dbus_fdo_remote_desktop1_clipboard_call_selection_read_sync (
+        session->clipboard_proxy,
+        mime_type,
+        g_variant_builder_end (&options_builder),
+        NULL,
+        &fd_variant,
+        &fd_list,
+        NULL, &error);
+      break;
+    }
+
+  g_assert_no_error (error);
+
+  g_variant_get (fd_variant, "h", &fd_idx);
+  g_assert_cmpint (fd_idx, <, g_unix_fd_list_get_length (fd_list));
+  g_assert_cmpint (fd_idx, >=, 0);
+
+  fd = g_unix_fd_list_get (fd_list, fd_idx, &error);
+  g_assert_no_error (error);
+
+  if (session->selection_closes)
+    return NULL;
+
+  input_stream = g_unix_input_stream_new (g_steal_fd (&fd), TRUE);
+  g_input_stream_read_bytes_async (input_stream, 8192, G_PRIORITY_DEFAULT,
+                                   NULL, read_bytes_cb, &bytes);
+  while (!bytes)
+    g_main_context_iteration (NULL, TRUE);
+
+  return g_bytes_unref_to_data (bytes, &size);
+}
+
+void
+session_set_selection_read_closes (Session  *session,
+                                   gboolean  closes)
+{
+  session->selection_closes = closes;
 }
