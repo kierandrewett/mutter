@@ -62,6 +62,7 @@ typedef struct _SelectionReadData
   MetaClipboardSession *session;
   GOutputStream *stream;
   GCancellable *cancellable;
+  GSource *error_source;
 } SelectionReadData;
 
 struct _MetaClipboardSession
@@ -75,7 +76,7 @@ struct _MetaClipboardSession
 
   gboolean is_clipboard_enabled;
   gulong owner_changed_handler_id;
-  SelectionReadData *read_data;
+  GList *read_datas;
   unsigned int transfer_serial;
   MetaSelectionSourceRemote *current_source;
   GHashTable *transfer_requests;
@@ -410,12 +411,17 @@ reset_current_selection_source (MetaClipboardSession *session)
 static void
 cancel_selection_read (MetaClipboardSession *session)
 {
-  if (!session->read_data)
-    return;
+  GList *l;
 
-  g_cancellable_cancel (session->read_data->cancellable);
-  session->read_data->session = NULL;
-  session->read_data = NULL;
+  for (l = session->read_datas; l; l = l->next)
+    {
+      SelectionReadData *read_data = l->data;
+
+      g_cancellable_cancel (read_data->cancellable);
+      read_data->session = NULL;
+      g_clear_pointer (&read_data->error_source, g_source_destroy);
+    }
+  g_clear_pointer (&session->read_datas, g_list_free);
 }
 
 gboolean
@@ -737,53 +743,15 @@ handle_selection_write_done (MetaDBusClipboard     *skeleton,
   return G_DBUS_METHOD_INVOCATION_HANDLED;
 }
 
-static gboolean
-is_pipe_broken (int fd)
-{
-  GPollFD poll_fd = {0};
-  int poll_ret;
-  int errsv;
-
-  poll_fd.fd = fd;
-  poll_fd.events = G_IO_OUT;
-
-  do
-    {
-      poll_ret = g_poll (&poll_fd, 1, 0);
-      errsv = errno;
-    }
-  while (poll_ret == -1 && errsv == EINTR);
-
-  if (poll_ret < 0)
-    return FALSE;
-
-  return !!(poll_fd.revents & G_IO_ERR);
-}
-
-static gboolean
-has_pending_read_operation (SelectionReadData *read_data)
-{
-  int fd;
-
-  if (!read_data)
-    return FALSE;
-
-  fd = g_unix_output_stream_get_fd (G_UNIX_OUTPUT_STREAM (read_data->stream));
-  if (is_pipe_broken (fd))
-    {
-      cancel_selection_read (read_data->session);
-      return FALSE;
-    }
-
-  return TRUE;
-}
-
 static void
 transfer_cb (MetaSelection     *selection,
              GAsyncResult      *res,
              SelectionReadData *read_data)
 {
+  MetaClipboardSession *session;
   g_autoptr (GError) error = NULL;
+
+  g_clear_pointer (&read_data->error_source, g_source_destroy);
 
   if (!meta_selection_transfer_finish (selection, res, &error))
     {
@@ -802,10 +770,28 @@ transfer_cb (MetaSelection     *selection,
   g_clear_object (&read_data->stream);
   g_clear_object (&read_data->cancellable);
 
-  if (read_data->session)
-    read_data->session->read_data = NULL;
+  session = read_data->session;
+  if (session)
+    session->read_datas = g_list_remove (session->read_datas, read_data);
 
   g_free (read_data);
+}
+
+static gboolean
+read_data_error_cb (int          fd,
+                    GIOCondition condition,
+                    gpointer     user_data)
+{
+  SelectionReadData *read_data = user_data;
+
+  if (condition == G_IO_OUT)
+    return G_SOURCE_CONTINUE;
+
+  if ((condition & (G_IO_OUT | G_IO_ERR)) == G_IO_ERR)
+    g_cancellable_cancel (read_data->cancellable);
+
+  read_data->error_source = NULL;
+  return G_SOURCE_REMOVE;
 }
 
 gboolean
@@ -851,13 +837,6 @@ meta_clipboard_session_selection_read (MetaClipboardSession  *session,
       return FALSE;
     }
 
-  if (has_pending_read_operation (session->read_data))
-    {
-      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                   "Tried to read in parallel");
-      return FALSE;
-    }
-
   if (!g_unix_open_pipe (pipe_fds, FD_CLOEXEC, error))
     return FALSE;
   pipe_in = pipe_fds[0];
@@ -873,10 +852,20 @@ meta_clipboard_session_selection_read (MetaClipboardSession  *session,
     return FALSE;
   fd_variant = g_variant_ref_sink (g_variant_new_handle (fd_idx));
 
-  session->read_data = read_data = g_new0 (SelectionReadData, 1);
+  read_data = g_new0 (SelectionReadData, 1);
   read_data->session = session;
+  read_data->error_source = g_unix_fd_source_new (pipe_out, G_IO_OUT | G_IO_ERR);
+  g_source_set_priority (read_data->error_source,
+                         G_PRIORITY_LOW);
+  g_source_set_callback (read_data->error_source,
+                         (GSourceFunc) read_data_error_cb, read_data, NULL);
+  g_source_attach (read_data->error_source, NULL);
+  g_source_unref (read_data->error_source);
+
   read_data->stream = g_unix_output_stream_new (g_steal_fd (&pipe_out), TRUE);
   read_data->cancellable = g_cancellable_new ();
+  session->read_datas = g_list_append (session->read_datas, read_data);
+
   meta_selection_transfer_async (selection,
                                  META_SELECTION_CLIPBOARD,
                                  mime_type,
