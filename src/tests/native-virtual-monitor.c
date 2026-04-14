@@ -236,6 +236,84 @@ meta_test_virtual_monitor_create_no_mode (void)
 }
 
 static void
+meta_test_virtual_monitor_destroy (void)
+{
+  MetaBackend *backend = meta_context_get_backend (test_context);
+  MetaMonitorManager *monitor_manager = meta_backend_get_monitor_manager (backend);
+  MetaMonitorConfigManager *config_manager =
+    meta_monitor_manager_get_config_manager (monitor_manager);
+  MetaRenderer *renderer = meta_backend_get_renderer (backend);
+  MetaVirtualMonitor *virtual_monitor;
+  g_autoptr (MetaVirtualMonitorInfo) monitor_info = NULL;
+  GError *error = NULL;
+  GList *monitors;
+  MetaMonitor *monitor;
+  g_autolist (MetaVirtualModeInfo) mode_infos = NULL;
+  GList *logical_monitors;
+  GList *logical_monitor_monitors;
+  GList *views;
+
+  g_assert_null (meta_monitor_config_manager_get_current (config_manager));
+  g_assert_null (meta_monitor_manager_get_logical_monitors (monitor_manager));
+  g_assert_null (meta_monitor_manager_get_monitors (monitor_manager));
+  g_assert_null (meta_renderer_get_views (renderer));
+
+  monitor_info =
+    meta_virtual_monitor_info_new_simple (800, 600, 60.0f,
+                                          "MetaTestVendor",
+                                          "MetaVirtualMonitor",
+                                          "0x123456");
+  virtual_monitor = meta_monitor_manager_create_virtual_monitor (monitor_manager,
+                                                                 monitor_info,
+                                                                 &error);
+  if (!virtual_monitor)
+    g_error ("Failed to create virtual monitor: %s", error->message);
+
+  meta_monitor_manager_reload (monitor_manager);
+
+  monitors = meta_monitor_manager_get_monitors (monitor_manager);
+  g_assert_cmpint (g_list_length (monitors), ==, 1);
+  monitor = META_MONITOR (monitors->data);
+  g_assert_cmpstr (meta_monitor_get_vendor (monitor), ==, "MetaTestVendor");
+  g_assert_cmpstr (meta_monitor_get_product (monitor), ==, "MetaVirtualMonitor");
+  g_assert_cmpstr (meta_monitor_get_serial (monitor), ==, "0x123456");
+  g_assert_true (meta_monitor_get_main_output (monitor) ==
+                 meta_virtual_monitor_get_output (virtual_monitor));
+  g_assert_true (meta_monitor_is_active (monitor));
+
+  g_assert_nonnull (meta_monitor_manager_ensure_configured (monitor_manager));
+  g_assert_true (meta_monitor_is_active (monitor));
+
+  logical_monitors =
+    meta_monitor_manager_get_logical_monitors (monitor_manager);
+  g_assert_cmpint (g_list_length (logical_monitors), ==, 1);
+  logical_monitor_monitors =
+    meta_logical_monitor_get_monitors (logical_monitors->data);
+  g_assert_cmpint (g_list_length (logical_monitor_monitors), ==, 1);
+  g_assert_true (logical_monitor_monitors->data == monitor);
+
+  views = meta_renderer_get_views (renderer);
+  g_assert_cmpint (g_list_length (views), ==, 1);
+
+  g_object_ref (virtual_monitor);
+  meta_virtual_monitor_destroy (virtual_monitor);
+  meta_monitor_manager_reload (monitor_manager);
+
+  g_assert_null (meta_monitor_manager_ensure_configured (monitor_manager));
+  g_assert_null (meta_monitor_manager_get_logical_monitors (monitor_manager));
+  g_assert_null (meta_monitor_manager_get_monitors (monitor_manager));
+  g_assert_null (meta_renderer_get_views (renderer));
+
+  g_object_unref (virtual_monitor);
+  meta_monitor_manager_reload (monitor_manager);
+
+  g_assert_null (meta_monitor_manager_ensure_configured (monitor_manager));
+  g_assert_null (meta_monitor_manager_get_logical_monitors (monitor_manager));
+  g_assert_null (meta_monitor_manager_get_monitors (monitor_manager));
+  g_assert_null (meta_renderer_get_views (renderer));
+}
+
+static void
 init_tests (MetaContext *context)
 {
   test_context = context;
@@ -244,6 +322,8 @@ init_tests (MetaContext *context)
                    meta_test_virtual_monitor_create);
   g_test_add_func ("/backends/native/virtual-monitor/create-no-mode",
                    meta_test_virtual_monitor_create_no_mode);
+  g_test_add_func ("/backends/native/virtual-monitor/destroy",
+                   meta_test_virtual_monitor_destroy);
 }
 
 int

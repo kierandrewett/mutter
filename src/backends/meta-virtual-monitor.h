@@ -87,6 +87,9 @@ MetaVirtualMonitorInfo * meta_virtual_monitor_info_new_inactive (const char *ven
                                                                  const char *product,
                                                                  const char *serial);
 
+META_EXPORT_TEST
+void meta_virtual_monitor_destroy (MetaVirtualMonitor *virtual_monitor);
+
 static inline gboolean
 meta_virtual_mode_info_is_valid (const MetaVirtualModeInfo *mode_info)
 {

@@ -302,3 +302,10 @@ meta_virtual_monitor_set_modes (MetaVirtualMonitor *virtual_monitor,
 
   klass->set_modes (virtual_monitor, mode_infos);
 }
+
+void
+meta_virtual_monitor_destroy (MetaVirtualMonitor *virtual_monitor)
+{
+  g_object_run_dispose (G_OBJECT (virtual_monitor));
+  g_object_unref (virtual_monitor);
+}
