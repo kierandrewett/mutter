@@ -2454,8 +2454,6 @@ main (int   argc,
   g_autoptr (MetaContext) context = NULL;
   MetaTestRunFlags test_run_flags;
 
-  g_setenv ("MUTTER_DEBUG_SESSION_MANAGEMENT_PROTOCOL", "1", TRUE);
-
 #ifdef MUTTER_PRIVILEGED_TEST
   context = meta_create_test_context (META_CONTEXT_TEST_TYPE_VKMS,
                                       META_CONTEXT_TEST_FLAG_NO_X11 |
