@@ -1324,6 +1324,7 @@ stacking_tests = [
   'move-to-monitor-minimized',
   'fullscreen-after-tiled',
   'shake-loose-and-insta-maximize',
+  'unmaximize-headless',
 ]
 
 foreach stacking_test: stacking_tests
