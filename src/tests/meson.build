@@ -950,6 +950,17 @@ wayland_test_cases = [
     ],
   },
   {
+    'name': 'wayland-popup-cursor',
+    'suite': 'wayland',
+    'sources': [
+      'wayland-popup-cursor-test.c',
+      wayland_test_utils,
+    ],
+    'depends': [
+      test_client_executables.get('popup-cursor'),
+    ],
+  },
+  {
     'name': 'wayland-stable-rounding',
     'suite': 'wayland',
     'sources': [
