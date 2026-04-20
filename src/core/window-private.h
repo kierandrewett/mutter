@@ -240,6 +240,7 @@ struct _MetaWindow
   uint64_t id;
   guint64 stamp;
   MetaLogicalMonitor *monitor;
+  MetaLogicalMonitor *target_monitor;
   MetaLogicalMonitor *highest_scale_monitor;
   MetaWorkspace *workspace;
   MetaWindowClientType client_type;
@@ -661,13 +662,8 @@ void        meta_window_restore_tile       (MetaWindow        *window,
                                             MetaTileMode       mode,
                                             int                width,
                                             int                height);
-void        meta_window_maximize_internal  (MetaWindow        *window,
-                                            MetaMaximizeFlags  directions,
-                                            MtkRectangle      *saved_rect);
-
 void        meta_window_queue_auto_maximize (MetaWindow       *window);
 
-void        meta_window_make_fullscreen_internal (MetaWindow    *window);
 void        meta_window_update_fullscreen_monitors (MetaWindow         *window,
                                                     MetaLogicalMonitor *top,
                                                     MetaLogicalMonitor *bottom,
@@ -928,6 +924,11 @@ void meta_window_update_tile_fraction (MetaWindow *window,
                                        int         new_w,
                                        int         new_h);
 
+MetaWindowConfig * meta_window_take_pending_config (MetaWindow *window);
+
+void meta_window_process_config (MetaWindow       *window,
+                                 MetaWindowConfig *config);
+
 void meta_window_apply_config (MetaWindow           *window,
                                MetaWindowConfig     *config,
                                MetaWindowApplyFlags  flags);
@@ -952,3 +953,13 @@ void meta_window_set_a11y_properties (MetaWindow *window,
 gboolean meta_window_get_a11y_properties (MetaWindow  *window,
                                           const char **a11y_dbus_name,
                                           const char **toplevel_object_path);
+
+void meta_window_set_target_monitor (MetaWindow         *window,
+                                     MetaLogicalMonitor *logical_monitor);
+
+void meta_window_set_target_monitor_from_number (MetaWindow *window,
+                                                 int         number);
+
+void meta_window_notify_ready (MetaWindow *window);
+
+gboolean meta_window_is_ready (MetaWindow *window);
