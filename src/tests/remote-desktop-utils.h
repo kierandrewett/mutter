@@ -18,12 +18,23 @@
 
 #pragma once
 
+#include <gio/gio.h>
 #include <libei.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/video/format-utils.h>
+#include <xkbcommon/xkbcommon.h>
 
 #include "meta-dbus-remote-desktop.h"
 #include "meta-dbus-screen-cast.h"
+#include "meta-dbus-fdo-remote-desktop.h"
+
+typedef struct _Session Session;
+
+typedef enum _RemoteDesktopType
+{
+  REMOTE_DESKTOP_TYPE_PRIVATE,
+  REMOTE_DESKTOP_TYPE_FDO,
+} RemoteDesktopType;
 
 typedef enum _CursorMode
 {
@@ -38,6 +49,54 @@ typedef enum _StreamType
   STREAM_TYPE_MONITOR,
 } StreamType;
 
+struct _Session
+{
+  GObject parent;
+
+  RemoteDesktopType type;
+
+  MetaDBusScreenCastSession *screen_cast_session_proxy;
+  MetaDBusRemoteDesktopSession *remote_desktop_session_proxy;
+
+  MetaDBusFdoRemoteDesktop1Session *remote_desktop1_session_proxy;
+  GDBusObjectManager *object_manager;
+  MetaDBusFdoRemoteDesktop1KeymapControl *keymap_control_proxy;
+  MetaDBusFdoRemoteDesktop1Clipboard *clipboard_proxy;
+
+  GHashTable *monitors;
+
+  GHashTable *selection;
+  GStrv mime_types;
+  gboolean selection_closes;
+
+  GArray *seat_caps;
+
+  struct ei *ei;
+  GSource *ei_source;
+  struct ei_seat *ei_seat;
+  struct ei_device *keyboard;
+  struct ei_device *pointer;
+  uint32_t ei_sequence;
+  struct ei_ping *ping;
+};
+
+typedef struct _RemoteDesktop
+{
+  RemoteDesktopType type;
+  GDBusProxy *proxy;
+} RemoteDesktop;
+
+typedef struct _ScreenCast
+{
+  MetaDBusScreenCast *proxy;
+} ScreenCast;
+
+typedef struct _Monitor
+{
+  Session *session;
+  MetaDBusFdoRemoteDesktop1Monitor *proxy;
+} Monitor;
+
 typedef struct _Stream
 {
   MetaDBusScreenCastStream *proxy;
@@ -47,6 +106,9 @@ typedef struct _Stream
   struct spa_hook pipewire_stream_listener;
   enum pw_stream_state state;
   int buffer_count;
+
+  Monitor *monitor;
+  char *id;
 
   StreamType stream_type;
   struct {
@@ -61,31 +123,8 @@ typedef struct _Stream
   int cursor_y;
 } Stream;
 
-typedef struct _Session
-{
-  MetaDBusScreenCastSession *screen_cast_session_proxy;
-  MetaDBusRemoteDesktopSession *remote_desktop_session_proxy;
-
-  GArray *seat_caps;
-
-  struct ei *ei;
-  GSource *ei_source;
-  struct ei_seat *ei_seat;
-  struct ei_device *keyboard;
-  struct ei_device *pointer;
-  uint32_t ei_sequence;
-  struct ei_ping *ping;
-} Session;
-
-typedef struct _RemoteDesktop
-{
-  MetaDBusRemoteDesktop *proxy;
-} RemoteDesktop;
-
-typedef struct _ScreenCast
-{
-  MetaDBusScreenCast *proxy;
-} ScreenCast;
+#define TEST_TYPE_SESSION (session_get_type ())
+G_DECLARE_FINAL_TYPE (Session, session, TEST, SESSION, GObject)
 
 #define assert_cursor_position(stream, x, y) \
 { \
@@ -146,20 +185,54 @@ Stream * session_record_monitor (Session    *session,
                                  const char *connector,
                                  CursorMode  cursor_mode);
 
-const char * session_get_id (Session *session);
+Monitor * session_create_virtual_monitor (Session *session);
 
-Session * session_new (MetaDBusRemoteDesktopSession *remote_desktop_session_proxy,
-                       MetaDBusScreenCastSession    *screen_cast_session_proxy);
+const char * session_get_object_path (Session *session);
+
+Session * session_new_private (MetaDBusRemoteDesktopSession *remote_desktop_session_proxy,
+                               MetaDBusScreenCastSession    *screen_cast_session_proxy);
+
+Session * session_new_fdo (MetaDBusFdoRemoteDesktop1Session *proxy);
 
 void session_free (Session *session);
 
 Session * screen_cast_create_session (RemoteDesktop *remote_desktop,
                                       ScreenCast    *screen_cast);
 
-RemoteDesktop * remote_desktop_new (void);
+RemoteDesktop * remote_desktop_new (RemoteDesktopType type);
 
 void remote_desktop_free (RemoteDesktop *remote_desktop);
+
+Session * remote_desktop_create_session (RemoteDesktop *remote_desktop);
 
 ScreenCast * screen_cast_new (void);
 
 void screen_cast_free (ScreenCast *screen_cast);
+
+Monitor * monitor_new (Session    *session,
+                       const char *path);
+
+void monitor_free (Monitor *monitor);
+
+Stream * monitor_record_stream (Monitor   *monitor,
+                                int        width,
+                                int        height,
+                                CursorMode cursor_mode);
+
+void monitor_remove (Monitor *monitor);
+
+void session_set_keymap (Session    *session,
+                         const char *layout,
+                         const char *variant);
+
+void session_set_keymap_layout_index (Session            *session,
+                                      xkb_layout_index_t  layout_index);
+
+void session_set_selection (Session *session,
+                            ...);
+
+char * session_read_selection (Session    *session,
+                               const char *mime_type);
+
+void session_set_selection_read_closes (Session  *session,
+                                        gboolean  closes);

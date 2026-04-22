@@ -26,6 +26,7 @@
 
 #include "backends/meta-dbus-session-watcher.h"
 #include "backends/meta-dbus-session-manager.h"
+#include "backends/meta-clipboard-session.h"
 #include "backends/meta-fd-source.h"
 #include "backends/meta-input-capture-private.h"
 #include "backends/meta-monitor-manager-private.h"
@@ -77,7 +78,6 @@ struct _MetaInputCaptureSession
   GDBusConnection *connection;
   char *peer_name;
 
-  char *session_id;
   char *object_path;
 
   InputCaptureState state;
@@ -104,6 +104,8 @@ struct _MetaInputCaptureSession
   gboolean cancel_requested;
   unsigned int buttons_pressed;
   unsigned int keys_pressed;
+
+  MetaClipboardSession *clipboard;
 };
 
 static void initable_init_iface (GInitableIface *iface);
@@ -615,6 +617,15 @@ meta_input_capture_session_disable (MetaInputCaptureSession *session)
 
   if (session->handle)
     release_remote_access_handle (session);
+}
+
+static const char *
+meta_input_capture_session_get_object_path (MetaDbusSession *dbus_session)
+{
+  MetaInputCaptureSession *session =
+    META_INPUT_CAPTURE_SESSION (dbus_session);
+
+  return session->object_path;
 }
 
 static void
@@ -1180,6 +1191,14 @@ meta_input_capture_session_initable_init (GInitable     *initable,
                                          error))
     return FALSE;
 
+  session->clipboard = meta_clipboard_session_new (backend,
+                                                   session->peer_name,
+                                                   session->connection,
+                                                   session->object_path,
+                                                   error);
+  if (!session->clipboard)
+    return FALSE;
+
   viewports = meta_monitor_manager_get_viewports (monitor_manager);
   meta_input_capture_session_set_viewports (session, viewports);
   g_signal_connect_object (monitor_manager, "monitors-changed",
@@ -1211,6 +1230,7 @@ meta_input_capture_session_init_iface (MetaDBusInputCaptureSessionIface *iface)
 static void
 meta_dbus_session_init_iface (MetaDbusSessionInterface *iface)
 {
+  iface->get_object_path = meta_input_capture_session_get_object_path;
   iface->close = meta_input_capture_session_close;
 }
 
@@ -1225,9 +1245,10 @@ meta_input_capture_session_finalize (GObject *object)
 
   g_clear_pointer (&session->barriers, g_hash_table_unref);
 
+  g_clear_object (&session->clipboard);
+
   g_clear_object (&session->handle);
   g_free (session->peer_name);
-  g_free (session->session_id);
   g_free (session->object_path);
   g_clear_object (&session->viewports);
   g_clear_pointer (&session->keymap_file, mtk_anonymous_file_free);
@@ -1347,9 +1368,6 @@ meta_input_capture_session_set_property (GObject      *object,
     case N_PROPS + META_DBUS_SESSION_PROP_PEER_NAME:
       session->peer_name = g_value_dup_string (value);
       break;
-    case N_PROPS + META_DBUS_SESSION_PROP_ID:
-      session->session_id = g_value_dup_string (value);
-      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -1371,9 +1389,6 @@ meta_input_capture_session_get_property (GObject    *object,
       break;
     case N_PROPS + META_DBUS_SESSION_PROP_PEER_NAME:
       g_value_set_string (value, session->peer_name);
-      break;
-    case N_PROPS + META_DBUS_SESSION_PROP_ID:
-      g_value_set_string (value, session->session_id);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1401,12 +1416,6 @@ meta_input_capture_session_class_init (MetaInputCaptureSessionClass *klass)
 static void
 meta_input_capture_session_init (MetaInputCaptureSession *session)
 {
-}
-
-char *
-meta_input_capture_session_get_object_path (MetaInputCaptureSession *session)
-{
-  return session->object_path;
 }
 
 static void

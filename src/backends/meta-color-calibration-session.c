@@ -51,7 +51,6 @@ struct _MetaColorCalibrationSession
   MetaMonitor *monitor;
 
   char *peer_name;
-  char *session_id;
   char *object_path;
 };
 
@@ -110,6 +109,15 @@ meta_color_calibration_session_initable_init (GInitable     *initable,
     return FALSE;
 
   return TRUE;
+}
+
+static const char *
+meta_color_calibration_session_get_object_path (MetaDbusSession *dbus_session)
+{
+  MetaColorCalibrationSession *session =
+    META_COLOR_CALIBRATION_SESSION (dbus_session);
+
+  return session->object_path;
 }
 
 static void
@@ -188,6 +196,7 @@ meta_dbus_color_calibration_init_iface (MetaDBusColorManagerCalibrationIface *if
 static void
 meta_dbus_session_init_iface (MetaDbusSessionInterface *iface)
 {
+  iface->get_object_path = meta_color_calibration_session_get_object_path;
   iface->close = meta_color_calibration_session_close;
 }
 
@@ -201,7 +210,6 @@ meta_color_calibration_session_finalize (GObject *object)
                        on_monitor_disposed,
                        session);
   g_free (session->peer_name);
-  g_free (session->session_id);
   g_free (session->object_path);
 
   G_OBJECT_CLASS (meta_color_calibration_session_parent_class)->finalize (object);
@@ -232,9 +240,6 @@ meta_color_calibration_session_set_property (GObject      *object,
     case N_PROPS + META_DBUS_SESSION_PROP_PEER_NAME:
       session->peer_name = g_value_dup_string (value);
       break;
-    case N_PROPS + META_DBUS_SESSION_PROP_ID:
-      session->session_id = g_value_dup_string (value);
-      break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
       break;
@@ -262,9 +267,6 @@ meta_color_calibration_session_get_property (GObject    *object,
       break;
     case N_PROPS + META_DBUS_SESSION_PROP_PEER_NAME:
       g_value_set_string (value, session->peer_name);
-      break;
-    case N_PROPS + META_DBUS_SESSION_PROP_ID:
-      g_value_set_string (value, session->session_id);
       break;
     default:
       G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -306,10 +308,4 @@ meta_color_calibration_session_init (MetaColorCalibrationSession *session)
   session->object_path =
     g_strdup_printf (META_COLOR_CALIBRATION_SESSION_DBUS_PATH "/u%u",
                      ++global_session_number);
-}
-
-const char *
-meta_color_calibration_session_get_object_path (MetaColorCalibrationSession *session)
-{
-  return session->object_path;
 }

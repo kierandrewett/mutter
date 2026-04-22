@@ -333,27 +333,10 @@ on_session_closed (MetaDbusSession        *session,
 {
   MetaDbusSessionManagerPrivate *priv =
     meta_dbus_session_manager_get_instance_private (session_manager);
-  g_autofree char *session_id = NULL;
+  const char *session_path;
 
-  session_id = meta_dbus_session_get_id (session);
-  g_hash_table_remove (priv->sessions, session_id);
-}
-
-static char *
-generate_session_id (MetaDbusSessionManager *session_manager)
-{
-  MetaDbusSessionManagerPrivate *priv =
-    meta_dbus_session_manager_get_instance_private (session_manager);
-  char *session_id;
-
-  while (TRUE)
-    {
-      session_id = g_uuid_string_random ();
-      if (g_hash_table_lookup (priv->sessions, session_id))
-        g_free (session_id);
-      else
-        return session_id;
-    }
+  session_path = meta_dbus_session_get_object_path (session);
+  g_hash_table_remove (priv->sessions, session_path);
 }
 
 static void
@@ -394,13 +377,14 @@ meta_dbus_session_manager_create_session (MetaDbusSessionManager  *session_manag
   MetaDbusSessionWatcher *session_watcher =
     meta_backend_get_dbus_session_watcher (priv->backend);
   GObject *session;
+  MetaDbusSession *dbus_session;
+  const char *session_path;
   va_list var_args;
   GObjectClass *object_class;
   g_autoptr (GArray) names = NULL;
   g_autoptr (GArray) values = NULL;
   const char *property_name;
   const char *peer_name;
-  g_autofree char *session_id = NULL;
   const char *client_dbus_name;
 
   if (priv->inhibit_count > 0)
@@ -446,9 +430,6 @@ meta_dbus_session_manager_create_session (MetaDbusSessionManager  *session_manag
                    session_manager);
   append_property (object_class, names, values, "peer-name", peer_name);
 
-  session_id = generate_session_id (session_manager);
-  append_property (object_class, names, values, "id", session_id);
-
   g_type_class_unref (object_class);
 
   session = g_object_new_with_properties (priv->session_gtype,
@@ -461,30 +442,30 @@ meta_dbus_session_manager_create_session (MetaDbusSessionManager  *session_manag
       return NULL;
     }
 
-  g_hash_table_insert (priv->sessions,
-                       g_strdup (session_id),
-                       session);
+  dbus_session = META_DBUS_SESSION (session);
+  session_path = meta_dbus_session_get_object_path (dbus_session);
+  g_hash_table_insert (priv->sessions, g_strdup (session_path), session);
 
   client_dbus_name = g_dbus_method_invocation_get_sender (invocation);
   meta_dbus_session_watcher_watch_session (session_watcher,
                                            client_dbus_name,
-                                           META_DBUS_SESSION (session));
+                                           dbus_session);
 
   g_signal_connect (session, "session-closed",
                     G_CALLBACK (on_session_closed),
                     session_manager);
 
-  return META_DBUS_SESSION (session);
+  return dbus_session;
 }
 
 MetaDbusSession *
 meta_dbus_session_manager_get_session (MetaDbusSessionManager *session_manager,
-                                       const char             *session_id)
+                                       const char             *session_path)
 {
   MetaDbusSessionManagerPrivate *priv =
     meta_dbus_session_manager_get_instance_private (session_manager);
 
-  return g_hash_table_lookup (priv->sessions, session_id);
+  return g_hash_table_lookup (priv->sessions, session_path);
 }
 
 void

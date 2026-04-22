@@ -26,6 +26,9 @@ MetaRemoteAccessController * meta_remote_access_controller_new (void);
 void meta_remote_access_controller_add (MetaRemoteAccessController *controller,
                                         MetaDbusSessionManager     *session_manager);
 
+void meta_remote_access_controller_remove (MetaRemoteAccessController *controller,
+                                           MetaDbusSessionManager     *session_manager);
+
 void meta_remote_access_controller_notify_new_handle (MetaRemoteAccessController *controller,
                                                       MetaRemoteAccessHandle     *handle);
 

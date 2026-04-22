@@ -464,6 +464,20 @@ meta_monitor_manager_get_default_layout_mode (MetaMonitorManager *manager)
 }
 
 static void
+queue_reload (MetaMonitorManager *monitor_manager)
+{
+  MetaMonitorManagerPrivate *priv =
+    meta_monitor_manager_get_instance_private (monitor_manager);
+
+  if (!priv->shutting_down && !priv->reload_monitor_manager_id)
+    {
+      priv->reload_monitor_manager_id =
+        g_idle_add_once ((GSourceOnceFunc) meta_monitor_manager_reload,
+                         monitor_manager);
+    }
+}
+
+static void
 on_virtual_monitor_destroyed (MetaVirtualMonitor *virtual_monitor,
                               MetaMonitorManager *manager)
 {
@@ -476,12 +490,7 @@ on_virtual_monitor_destroyed (MetaVirtualMonitor *virtual_monitor,
   priv->virtual_monitors = g_list_remove (priv->virtual_monitors,
                                           virtual_monitor);
 
-  if (!priv->shutting_down && !priv->reload_monitor_manager_id)
-    {
-      priv->reload_monitor_manager_id =
-        g_idle_add_once ((GSourceOnceFunc) meta_monitor_manager_reload,
-                         manager);
-    }
+  queue_reload (manager);
 }
 
 MetaVirtualMonitor *
@@ -517,6 +526,8 @@ meta_monitor_manager_create_virtual_monitor (MetaMonitorManager            *mana
 
   output = meta_virtual_monitor_get_output (virtual_monitor);
   g_message ("Added virtual monitor %s", meta_output_get_name (output));
+
+  queue_reload (manager);
 
   return virtual_monitor;
 }
@@ -2473,11 +2484,10 @@ meta_monitor_manager_is_config_applicable (MetaMonitorManager *manager,
               return FALSE;
             }
 
-          if (meta_monitor_is_builtin (monitor) &&
-              meta_backend_is_lid_closed (manager->backend))
+          if (!meta_monitor_is_available (monitor))
             {
               g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                           "Refusing to activate a closed laptop panel");
+                           "Refusing to activate unavailable monitor");
               return FALSE;
             }
         }
@@ -4322,10 +4332,20 @@ meta_monitor_manager_switch_config (MetaMonitorManager          *manager,
 gboolean
 meta_monitor_manager_can_switch_config (MetaMonitorManager *manager)
 {
+  GList *l;
+  int n_available_monitors = 0;
+
   g_return_val_if_fail (META_IS_MONITOR_MANAGER (manager), FALSE);
 
-  return (!meta_backend_is_lid_closed (manager->backend) &&
-          g_list_length (manager->monitors) > 1);
+  for (l = manager->monitors; l; l = l->next)
+    {
+      MetaMonitor *monitor = META_MONITOR (l->data);
+
+      if (meta_monitor_is_available (monitor))
+        n_available_monitors++;
+    }
+
+  return n_available_monitors > 1;
 }
 
 MetaMonitorSwitchConfigType

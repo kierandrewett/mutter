@@ -56,9 +56,8 @@ handle_create_session (MetaDBusRemoteDesktop *skeleton,
   MetaDbusSessionManager *session_manager =
     META_DBUS_SESSION_MANAGER (remote_desktop);
   MetaDbusSession *dbus_session;
-  MetaRemoteDesktopSession *session;
   g_autoptr (GError) error = NULL;
-  char *session_path;
+  const char *session_path;
 
   dbus_session =
     meta_dbus_session_manager_create_session (session_manager,
@@ -73,8 +72,7 @@ handle_create_session (MetaDBusRemoteDesktop *skeleton,
       return G_DBUS_METHOD_INVOCATION_HANDLED;
     }
 
-  session = META_REMOTE_DESKTOP_SESSION (dbus_session);
-  session_path = meta_remote_desktop_session_get_object_path (session);
+  session_path = meta_dbus_session_get_object_path (dbus_session);
   meta_dbus_remote_desktop_complete_create_session (skeleton,
                                                     invocation,
                                                     session_path);

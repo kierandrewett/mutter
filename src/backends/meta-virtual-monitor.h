@@ -54,6 +54,8 @@ struct _MetaVirtualMonitorClass
                       GList              *mode_infos);
 };
 
+char * meta_generate_next_virtual_monitor_serial (void);
+
 META_EXPORT_TEST
 MetaVirtualModeInfo * meta_virtual_mode_info_new (int   width,
                                                   int   height,
@@ -79,6 +81,20 @@ MetaVirtualMonitorInfo * meta_virtual_monitor_info_new_simple (int         width
                                                                const char *vendor,
                                                                const char *product,
                                                                const char *serial);
+
+META_EXPORT_TEST
+MetaVirtualMonitorInfo * meta_virtual_monitor_info_new_inactive (const char *vendor,
+                                                                 const char *product,
+                                                                 const char *serial);
+
+META_EXPORT_TEST
+void meta_virtual_monitor_destroy (MetaVirtualMonitor *virtual_monitor);
+
+static inline gboolean
+meta_virtual_mode_info_is_valid (const MetaVirtualModeInfo *mode_info)
+{
+  return mode_info->width > 0 && mode_info->height > 0;
+}
 
 META_EXPORT_TEST
 void meta_virtual_monitor_info_free (MetaVirtualMonitorInfo *info);

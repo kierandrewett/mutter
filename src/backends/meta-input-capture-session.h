@@ -35,8 +35,6 @@ G_DECLARE_FINAL_TYPE (MetaInputCaptureSessionHandle,
                       META, INPUT_CAPTURE_SESSION_HANDLE,
                       MetaRemoteAccessHandle)
 
-char *meta_input_capture_session_get_object_path (MetaInputCaptureSession *session);
-
 gboolean meta_input_capture_session_process_event (MetaInputCaptureSession *session,
                                                    const ClutterEvent      *event);
 

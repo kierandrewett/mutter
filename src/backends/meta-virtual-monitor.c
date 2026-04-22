@@ -56,6 +56,14 @@ typedef struct _MetaVirtualMonitorPrivate
 G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (MetaVirtualMonitor, meta_virtual_monitor,
                                      G_TYPE_OBJECT)
 
+char *
+meta_generate_next_virtual_monitor_serial (void)
+{
+  static int virtual_monitor_source_seq = 0;
+
+  return g_strdup_printf ("0x%.6x", ++virtual_monitor_source_seq);
+}
+
 MetaVirtualModeInfo *
 meta_virtual_mode_info_dup (const MetaVirtualModeInfo *mode_info)
 {
@@ -127,6 +135,21 @@ meta_virtual_monitor_info_new_simple (int         width,
   return meta_virtual_monitor_info_new (vendor, product, serial, mode_infos);
 }
 
+MetaVirtualMonitorInfo *
+meta_virtual_monitor_info_new_inactive (const char *vendor,
+                                        const char *product,
+                                        const char *serial)
+{
+  MetaVirtualMonitorInfo *info;
+
+  info = g_new0 (MetaVirtualMonitorInfo, 1);
+  info->vendor = g_strdup (vendor);
+  info->product = g_strdup (product);
+  info->serial = g_strdup (serial);
+
+  return info;
+}
+
 void
 meta_virtual_monitor_info_free (MetaVirtualMonitorInfo *info)
 {
@@ -154,6 +177,9 @@ meta_virtual_monitor_get_crtc_mode (MetaVirtualMonitor *virtual_monitor)
   const MetaCrtcConfig *crtc_config;
 
   crtc_config = meta_crtc_get_config (priv->crtc);
+  if (!crtc_config)
+    return NULL;
+
   return crtc_config->mode;
 }
 
@@ -275,4 +301,11 @@ meta_virtual_monitor_set_modes (MetaVirtualMonitor *virtual_monitor,
     META_VIRTUAL_MONITOR_GET_CLASS (virtual_monitor);
 
   klass->set_modes (virtual_monitor, mode_infos);
+}
+
+void
+meta_virtual_monitor_destroy (MetaVirtualMonitor *virtual_monitor)
+{
+  g_object_run_dispose (G_OBJECT (virtual_monitor));
+  g_object_unref (virtual_monitor);
 }

@@ -469,40 +469,52 @@ endif
 
 if have_remote_desktop
   mutter_sources += [
+    'backends/meta-clipboard-session.c',
+    'backends/meta-clipboard-session.h',
     'backends/meta-eis.c',
     'backends/meta-eis.h',
     'backends/meta-eis-client.c',
     'backends/meta-eis-client.h',
     'backends/meta-eis-viewport.c',
     'backends/meta-eis-viewport.h',
+    'backends/meta-eis-monitor-viewport.c',
+    'backends/meta-eis-monitor-viewport.h',
     'backends/meta-remote-desktop.c',
     'backends/meta-remote-desktop.h',
     'backends/meta-remote-desktop-session.c',
     'backends/meta-remote-desktop-session.h',
+    'backends/meta-remote-platform.c',
+    'backends/meta-remote-platform.h',
+    'backends/meta-remote-platform-monitor.c',
+    'backends/meta-remote-platform-monitor.h',
+    'backends/meta-remote-platform-session.c',
+    'backends/meta-remote-platform-session.h',
     'backends/meta-screen-cast.c',
     'backends/meta-screen-cast.h',
-    'backends/meta-screen-cast-area-stream.c',
-    'backends/meta-screen-cast-area-stream.h',
-    'backends/meta-screen-cast-area-stream-src.c',
-    'backends/meta-screen-cast-area-stream-src.h',
-    'backends/meta-screen-cast-monitor-stream.c',
-    'backends/meta-screen-cast-monitor-stream.h',
-    'backends/meta-screen-cast-monitor-stream-src.c',
-    'backends/meta-screen-cast-monitor-stream-src.h',
-    'backends/meta-screen-cast-virtual-stream-src.c',
-    'backends/meta-screen-cast-virtual-stream-src.h',
-    'backends/meta-screen-cast-virtual-stream.c',
-    'backends/meta-screen-cast-virtual-stream.h',
-    'backends/meta-screen-cast-window-stream-src.c',
-    'backends/meta-screen-cast-window-stream-src.h',
-    'backends/meta-screen-cast-window-stream.c',
-    'backends/meta-screen-cast-window-stream.h',
     'backends/meta-screen-cast-session.c',
     'backends/meta-screen-cast-session.h',
     'backends/meta-screen-cast-stream.c',
     'backends/meta-screen-cast-stream.h',
-    'backends/meta-screen-cast-stream-src.c',
-    'backends/meta-screen-cast-stream-src.h',
+    'backends/meta-stream-area.c',
+    'backends/meta-stream-area.h',
+    'backends/meta-stream-monitor.c',
+    'backends/meta-stream-monitor.h',
+    'backends/meta-stream-source-area.c',
+    'backends/meta-stream-source-area.h',
+    'backends/meta-stream-source-monitor.c',
+    'backends/meta-stream-source-monitor.h',
+    'backends/meta-stream-source-virtual.c',
+    'backends/meta-stream-source-virtual.h',
+    'backends/meta-stream-source-window.c',
+    'backends/meta-stream-source-window.h',
+    'backends/meta-stream-source.c',
+    'backends/meta-stream-source.h',
+    'backends/meta-stream-virtual.c',
+    'backends/meta-stream-virtual.h',
+    'backends/meta-stream-window.c',
+    'backends/meta-stream-window.h',
+    'backends/meta-stream.c',
+    'backends/meta-stream.h',
     'core/meta-selection-source-remote.c',
     'core/meta-selection-source-remote.h',
   ]
@@ -862,6 +874,7 @@ if have_remote_desktop
   mutter_private_enum_sources += [
     'backends/meta-screen-cast.h',
     'backends/meta-screen-cast-session.h',
+    'backends/meta-stream-virtual.h',
   ]
 endif
 
@@ -979,6 +992,11 @@ if have_remote_desktop
       'interface': 'org.gnome.Mutter.ScreenCast.xml',
       'prefix': 'org.gnome.Mutter.',
     },
+    {
+      'name': 'meta-dbus-clipboard',
+      'interface': 'org.gnome.Mutter.Clipboard.xml',
+      'prefix': 'org.gnome.Mutter.',
+    },
   ]
 endif
 
@@ -1008,6 +1026,13 @@ dbus_interfaces += [
     'interface': 'org.gnome.SettingsDaemon.Power.Screen.xml',
     'prefix': 'org.gnome.',
   },
+  {
+    'name': 'meta-dbus-fdo-remote-desktop',
+    'interface': 'org.freedesktop.RemoteDesktop1.xml',
+    'prefix': 'org.freedesktop.',
+    'namespace': 'MetaDBusFdo',
+    'object_manager': true,
+  },
 ]
 
 built_dbus_sources = {}
@@ -1031,9 +1056,15 @@ foreach dbus_interface: dbus_interfaces
     object_manager = false
   endif
 
+  if dbus_interface.has_key('namespace')
+    namespace = dbus_interface['namespace']
+  else
+    namespace = 'MetaDBus'
+  endif
+
   dbus_sources = gnome.gdbus_codegen(name, interface_file,
     interface_prefix: interface_prefix,
-    namespace: 'MetaDBus',
+    namespace: namespace,
     object_manager: object_manager,
   )
   built_dbus_sources += {

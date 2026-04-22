@@ -25,5 +25,3 @@
 G_DECLARE_FINAL_TYPE (MetaColorCalibrationSession, meta_color_calibration_session,
                       META, COLOR_CALIBRATION_SESSION,
                       MetaDBusColorManagerCalibrationSkeleton)
-
-const char * meta_color_calibration_session_get_object_path (MetaColorCalibrationSession *session);
