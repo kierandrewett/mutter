@@ -47,6 +47,7 @@ struct _MetaWaylandTransaction
   GHashTable *buf_sources;
 
   int64_t target_presentation_time_us;
+  gboolean has_fence_error;
 };
 
 struct _MetaWaylandTransactionEntry
@@ -257,10 +258,16 @@ has_dependencies (MetaWaylandTransaction *transaction)
       g_hash_table_size (transaction->buf_sources) > 0)
     return TRUE;
 
+    if (transaction->has_fence_error)
+    {
+      return TRUE;
+    }
+
   g_hash_table_iter_init (&iter, transaction->entries);
   while (g_hash_table_iter_next (&iter, (gpointer *) &surface,
                                         (gpointer *) &entry))
     {
+    // Here ur iterating through each and every transaction, so mark it as TRUE if something has an error status
       MetaSurfaceActor *actor;
 
       if (surface->transaction.first_committed != transaction)
@@ -347,15 +354,22 @@ meta_wayland_transaction_unblock_surface (MetaWaylandSurface *surface)
   meta_wayland_transaction_consider_surface (surface);
 }
 
-static void
+static void // This one is the ACTUAL dispatch command attached to the SOURCE
 meta_wayland_transaction_dma_buf_dispatch (MetaWaylandBuffer *buffer,
-                                           gpointer           user_data)
+                                           gpointer           user_data,
+                                           int                fence_error)
 {
   MetaWaylandTransaction *transaction = user_data;
 
   if (!transaction->buf_sources ||
       !g_hash_table_remove (transaction->buf_sources, buffer))
     return;
+
+  if (fence_error < 0)
+  {
+    transaction->has_fence_error = TRUE;
+    return;
+  }
 
   meta_wayland_transaction_maybe_apply (transaction);
 }
@@ -460,6 +474,7 @@ meta_wayland_transaction_commit (MetaWaylandTransaction *transaction)
   while (g_hash_table_iter_next (&iter,
                                  (gpointer *) &surface, (gpointer *) &entry))
     {
+    // Add feature into this function too idk im going to bed this day has been too long aaa
       if (entry && entry->state)
         {
           MetaWaylandBuffer *buffer = entry->state->buffer;

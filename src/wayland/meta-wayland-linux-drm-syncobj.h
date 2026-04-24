@@ -57,3 +57,8 @@ int
 meta_wayland_sync_timeline_get_eventfd (MetaWaylandSyncobjTimeline  *timeline,
                                         uint64_t                     sync_point,
                                         GError                     **error);
+
+int
+meta_wayland_sync_timeline_has_fence_error (MetaWaylandSyncobjTimeline *timeline,
+                                            int *fence_error);
+

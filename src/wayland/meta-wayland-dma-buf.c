@@ -33,6 +33,7 @@
  * using the linux_dmabuf_unstable_v1 protocol).
  */
 
+#include <linux/sync_file.h>
 #include "config.h"
 
 #include "wayland/meta-wayland-dma-buf.h"
@@ -952,6 +953,9 @@ typedef struct _MetaWaylandDmaBufSource
 
   gpointer fd_tags[META_WAYLAND_DMA_BUF_MAX_FDS];
   int owned_sync_fd[META_WAYLAND_DMA_BUF_MAX_FDS];
+
+  // int has_error;
+  MetaWaylandSyncobjTimeline *timeline;
 } MetaWaylandDmaBufSource;
 
 static gboolean
@@ -969,6 +973,22 @@ is_fd_readable (int fd)
   return (poll_fd.revents & (G_IO_IN | G_IO_NVAL)) != 0;
 }
 
+static int
+get_sync_file_error ( int fd, int *fence_error)
+{
+
+  struct sync_file_info info = { .num_fences = 0 };
+  int ret;
+
+  ret = ioctl (fd, SYNC_IOC_FILE_INFO, &info);
+
+  if (ret < 0)
+      return ret;
+
+  *fence_error = info.status;
+  return 0;
+}
+
 static gboolean
 meta_wayland_dma_buf_source_dispatch (GSource     *base,
                                       GSourceFunc  callback,
@@ -978,6 +998,8 @@ meta_wayland_dma_buf_source_dispatch (GSource     *base,
   MetaWaylandDmaBufBuffer *dma_buf;
   gboolean ready;
   uint32_t i;
+  int fence_error;
+  int ret;
 
   source = (MetaWaylandDmaBufSource *) base;
   dma_buf = source->buffer->dma_buf.dma_buf;
@@ -1001,6 +1023,21 @@ meta_wayland_dma_buf_source_dispatch (GSource     *base,
           continue;
         }
 
+
+      if (source->timeline == NULL)
+      {
+        ret = get_sync_file_error ( fd, &fence_error );
+      }
+      else
+      {
+        ret = meta_wayland_sync_timeline_has_fence_error ( source->timeline, &fence_error );
+      }
+      if (ret < 0)
+        fence_error = 0;
+
+      // source->has_error = fence_error;
+
+
       g_source_remove_unix_fd (&source->base, fd_tag);
       source->fd_tags[i] = NULL;
       g_clear_fd (&source->owned_sync_fd[i], NULL);
@@ -1009,7 +1046,7 @@ meta_wayland_dma_buf_source_dispatch (GSource     *base,
   if (!ready)
     return G_SOURCE_CONTINUE;
 
-  source->dispatch (source->buffer, source->user_data);
+  source->dispatch (source->buffer, source->user_data, fence_error);
 
   return G_SOURCE_REMOVE;
 }
@@ -1132,6 +1169,8 @@ meta_wayland_dma_buf_create_source (MetaWaylandBuffer               *buffer,
   if (!source)
     return NULL;
 
+  // source->is_syncobj = FALSE;
+  source->timeline = NULL;
   return &source->base;
 }
 
@@ -1164,6 +1203,7 @@ meta_wayland_drm_syncobj_create_source (MetaWaylandBuffer                *buffer
 
   source->fd_tags[0] = g_source_add_unix_fd (&source->base, sync_fd, G_IO_IN);
   source->owned_sync_fd[0] = g_steal_fd (&sync_fd);
+  source->timeline = timeline;
 
   return &source->base;
 }

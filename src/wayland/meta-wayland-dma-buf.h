@@ -56,7 +56,8 @@ MetaWaylandDmaBufBuffer *
 meta_wayland_dma_buf_from_buffer (MetaWaylandBuffer *buffer);
 
 typedef void (*MetaWaylandDmaBufSourceDispatch) (MetaWaylandBuffer *buffer,
-                                                 gpointer           user_data);
+                                                 gpointer           user_data,
+                                                 int                fence_error);
 
 GSource *
 meta_wayland_dma_buf_create_source (MetaWaylandBuffer               *buffer,
