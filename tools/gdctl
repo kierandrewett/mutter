@@ -4,10 +4,12 @@ import argparse
 import sys
 
 from dataclasses import dataclass, field
-from typing import NamedTuple, Any, Optional
+from typing import NamedTuple, Any, Optional, Self
 from types import ModuleType
 from gi.repository import GLib, Gio  # type: ignore
 from enum import Enum, Flag
+import json
+from pathlib import Path
 
 argcomplete: Optional[ModuleType] = None
 BaseCompleter: Any
@@ -20,13 +22,14 @@ except ModuleNotFoundError:
 NAME = "org.gnome.Mutter.DisplayConfig"
 INTERFACE = "org.gnome.Mutter.DisplayConfig"
 OBJECT_PATH = "/org/gnome/Mutter/DisplayConfig"
+PROFILE_DIR_PATH = Path.home() / ".config" / "gdctl" / "profiles"
 
 
 class Dimension(NamedTuple):
     width: int
     height: int
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"{self.width}x{self.height}"
 
 
@@ -34,34 +37,38 @@ class Position(NamedTuple):
     x: int | None
     y: int | None
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"({self.x}, {self.y})"
 
 
 class NamedEnum(Enum):
-    def __str__(self):
+    def __str__(self) -> str:
         return next(
             string for enum, string in type(self).enum_names() if enum == self
         )
 
     @classmethod
-    def from_string(cls, string):
+    def from_string(cls, string: str) -> Any:
         return next(
             enum
             for enum, enum_string in cls.enum_names()
-            if string == enum_string
+            if string.lower() == enum_string.lower()
         )
 
     @classmethod
-    def maybe_from_string(cls, string):
+    def maybe_from_string(cls, string: str) -> Any | None:
         if string:
             return next(
                 enum
                 for enum, enum_string in cls.enum_names()
-                if string == enum_string
+                if string.lower() == enum_string.lower()
             )
         else:
             return None
+
+    @classmethod
+    def enum_names(cls) -> list[tuple[Self, str]]:
+        return []
 
 
 class Transform(NamedEnum):
@@ -75,7 +82,7 @@ class Transform(NamedEnum):
     ROTATE_180_FLIPPED = 7
 
     @classmethod
-    def enum_names(cls):
+    def enum_names(cls) -> list[tuple["Transform", str]]:
         return [
             (Transform.NORMAL, "normal"),
             (Transform.ROTATE_90, "90"),
@@ -93,7 +100,7 @@ class LayoutMode(NamedEnum):
     PHYSICAL = 2
 
     @classmethod
-    def enum_names(cls):
+    def enum_names(cls) -> list[tuple["LayoutMode", str]]:
         return [
             (LayoutMode.LOGICAL, "logical"),
             (LayoutMode.PHYSICAL, "physical"),
@@ -106,7 +113,7 @@ class ColorMode(NamedEnum):
     SDR_NATIVE = 2
 
     @classmethod
-    def enum_names(cls):
+    def enum_names(cls) -> list[tuple["ColorMode", str]]:
         return [
             (ColorMode.DEFAULT, "default"),
             (ColorMode.BT2100, "bt2100"),
@@ -120,7 +127,7 @@ class RgbRange(NamedEnum):
     LIMITED = 3
 
     @classmethod
-    def enum_names(cls):
+    def enum_names(cls) -> list[tuple["RgbRange", str]]:
         return [
             (RgbRange.AUTO, "auto"),
             (RgbRange.FULL, "full"),
@@ -134,7 +141,7 @@ class ConfigMethod(Enum):
     PERSISTENT = 2
 
 
-def translate_property(name, value):
+def translate_property(name: str, value: Any) -> Any:
     enum_properties = {
         "layout-mode": LayoutMode,
         "color-mode": ColorMode,
@@ -151,7 +158,7 @@ def translate_property(name, value):
         return value
 
 
-def translate_properties(variant):
+def translate_properties(variant: GLib.Variant) -> dict[str, Any]:
     return {
         key: translate_property(key, value) for key, value in variant.items()
     }
@@ -185,7 +192,9 @@ def print_data(*, level: int, is_last: bool, lines: list[int], data: str):
         lines.append(level)
 
 
-def print_properties(*, level, lines, properties):
+def print_properties(
+    *, level: int, lines: list[int], properties: dict[str, Any]
+):
     property_keys = list(properties.keys())
 
     print_data(
@@ -215,7 +224,11 @@ def print_properties(*, level, lines, properties):
 
 
 def print_monitor_prefs(
-    display_config, monitor, level: int, lines: list[int], is_last: bool
+    display_config: "DisplayConfig",
+    monitor: "Monitor",
+    level: int,
+    lines: list[int],
+    is_last: bool,
 ):
     print_data(
         level=level,
@@ -255,14 +268,14 @@ def print_monitor_prefs(
         )
 
 
-def strip_dbus_error_prefix(message):
+def strip_dbus_error_prefix(message: str):
     if message.startswith("GDBus.Error"):
         return message.partition(" ")[2]
     else:
         return message
 
 
-def transform_size(size: Dimension, transform) -> Dimension:
+def transform_size(size: Dimension, transform: Transform) -> Dimension:
     match transform:
         case (
             Transform.NORMAL
@@ -283,7 +296,7 @@ def transform_size(size: Dimension, transform) -> Dimension:
             raise NotImplementedError
 
 
-def scale_size(size: Dimension, scale) -> Dimension:
+def scale_size(size: Dimension, scale: float) -> Dimension:
     width, height = size
     return Dimension(round(width / scale), round(height / scale))
 
@@ -315,11 +328,13 @@ class DisplayConfig:
         assert variant.get_type().equal(self.STATE_VARIANT_TYPE)
         return variant
 
-    def apply_monitors_config(self, config, config_method):
+    def apply_monitors_config(
+        self, config: "Config", config_method: ConfigMethod
+    ):
         serial = config.monitors_state.server_serial
         logical_monitors = config.generate_logical_monitor_tuples()
         monitors_for_lease = config.generate_monitors_for_lease_tuples()
-        properties = {}
+        properties: dict[str, Any] = {}
 
         if monitors_state.supports_changing_layout_mode:
             properties["layout-mode"] = GLib.Variant(
@@ -348,7 +363,7 @@ class DisplayConfig:
             cancellable=None,
         )
 
-    def get_backlight(self, monitor) -> tuple[int, Any]:
+    def get_backlight(self, monitor: "Monitor") -> tuple[int, Any]:
         variant = self._proxy.get_cached_property("Backlight")
         if not variant:
             return (0, None)
@@ -366,7 +381,7 @@ class DisplayConfig:
 
         return (serial, backlight_entry)
 
-    def set_backlight(self, monitor, value):
+    def set_backlight(self, monitor: "Monitor", value: float):
         [serial, _] = self.get_backlight(monitor)
 
         parameters = GLib.Variant(
@@ -393,10 +408,10 @@ class MonitorMode:
     refresh_rate: float
     preferred_scale: float
     supported_scales: list[float]
-    properties: dict
+    properties: dict[str, Any]
 
     @classmethod
-    def from_variant(cls, variant):
+    def from_variant(cls, variant: GLib.Variant):
         return cls(
             name=variant[0],
             resolution=Dimension(variant[1], variant[2]),
@@ -410,25 +425,25 @@ class MonitorMode:
 @dataclass
 class Monitor:
     connector: str
-    vendor: str
-    product: str
-    display_name: str
-    serial: str
+    vendor: str | None
+    product: str | None
+    display_name: str | None
+    serial: str | None
     modes: list[MonitorMode]
     properties: dict
     current_mode: MonitorMode | None
     preferred_mode: MonitorMode | None
     color_mode: ColorMode | None
-    supported_color_modes: list[ColorMode]
+    supported_color_modes: list[ColorMode] | None
     rgb_range: RgbRange | None
 
     @classmethod
-    def from_variant(cls, variant):
+    def from_variant(cls, variant: GLib.Variant):
         spec = variant[0]
-        connector = spec[0]
-        vendor = spec[1] if spec[1] != "" else None
-        product = spec[2] if spec[2] != "" else None
-        serial = spec[3] if spec[3] != "" else None
+        connector: str = spec[0]
+        vendor: str | None = spec[1] if spec[1] != "" else None
+        product: str | None = spec[2] if spec[2] != "" else None
+        serial: str | None = spec[3] if spec[3] != "" else None
         modes = [
             MonitorMode.from_variant(mode_variant)
             for mode_variant in variant[1]
@@ -444,10 +459,12 @@ class Monitor:
             None,
         )
 
-        display_name = properties.get("display-name", None)
-        color_mode = properties.get("color-mode", None)
-        supported_color_modes = properties.get("supported-color-modes")
-        rgb_range = properties.get("rgb-range", None)
+        display_name: str | None = properties.get("display-name", None)
+        color_mode: ColorMode | None = properties.get("color-mode", None)
+        supported_color_modes: list[ColorMode] | None = properties.get(
+            "supported-color-modes"
+        )
+        rgb_range: RgbRange | None = properties.get("rgb-range", None)
 
         return cls(
             connector=connector,
@@ -464,24 +481,43 @@ class Monitor:
             rgb_range=rgb_range,
         )
 
+    def to_profile_dict(self) -> dict[str, Any]:
+        if not self.current_mode:
+            raise ValueError(f"Current mode not set for {self.connector}")
+
+        return {
+            "connector": self.connector,
+            "current_mode": self.current_mode.name,
+            "color_mode": (
+                str(self.color_mode)
+                if self.color_mode
+                else str(ColorMode.DEFAULT)
+            ),
+            "rgb_range": (
+                str(self.rgb_range) if self.rgb_range else str(RgbRange.AUTO)
+            ),
+        }
+
 
 @dataclass
 class LogicalMonitor:
     monitors: list[Monitor]
     scale: float
-    position: Position = Position(0, 0)
+    position: Position | None = Position(0, 0)
     transform: Transform = Transform.NORMAL
     is_primary: bool = False
     properties: dict[str, Any] = field(default_factory=dict)
     args: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_variant(cls, monitors_state, variant):
-        position = (variant[0], variant[1])
-        scale = variant[2]
+    def from_variant(
+        cls, monitors_state: "MonitorsState", variant: GLib.Variant
+    ):
+        position = Position(variant[0], variant[1])
+        scale: float = variant[2]
         transform = Transform(variant[3])
-        is_primary = variant[4]
-        connectors = [connector for connector, _, _, _ in variant[5]]
+        is_primary: bool = variant[4]
+        connectors: list[str] = [connector for connector, _, _, _ in variant[5]]
         monitors = [
             monitors_state.monitors[connector] for connector in connectors
         ]
@@ -496,8 +532,11 @@ class LogicalMonitor:
             properties=properties,
         )
 
-    def calculate_size(self, layout_mode):
-        mode = next(monitor.mode for monitor in self.monitors)
+    def calculate_size(self, layout_mode: LayoutMode):
+        mode = next(monitor.current_mode for monitor in self.monitors)
+        if not mode:
+            raise ValueError(f"Mode {monitor.current_mode} is invalid.")
+
         size = transform_size(mode.resolution, self.transform)
         match layout_mode:
             case LayoutMode.LOGICAL:
@@ -505,18 +544,35 @@ class LogicalMonitor:
             case LayoutMode.PHYSICAL:
                 return size
 
-    def calculate_right_edge(self, layout_mode):
+    def calculate_right_edge(self, layout_mode: LayoutMode):
+        assert self.position is not None
         x, _ = self.position
+        assert x is not None
         width, _ = self.calculate_size(layout_mode)
         return x + width
 
-    def calculate_bottom_edge(self, layout_mode):
+    def calculate_bottom_edge(self, layout_mode: LayoutMode):
+        assert self.position is not None
         _, y = self.position
+        assert y is not None
         _, height = self.calculate_size(layout_mode)
         return y + height
 
+    def to_profile_dict(self) -> dict[str, Any]:
+        assert self.position is not None
+        return {
+            "x": self.position.x,
+            "y": self.position.y,
+            "scale": self.scale,
+            "transform": str(self.transform),
+            "primary": self.is_primary,
+            "monitors": [
+                monitor.to_profile_dict() for monitor in self.monitors
+            ],
+        }
 
-def find_closest_scale(mode, scale) -> float:
+
+def find_closest_scale(mode: MonitorMode, scale: float) -> float:
     @dataclass
     class Scale:
         scale: float
@@ -538,14 +594,14 @@ def find_closest_scale(mode, scale) -> float:
     return best.scale
 
 
-def count_keys(dictionary, keys):
+def count_keys(dictionary: dict, keys: list):
     in_both = set(keys) & set(dictionary)
     return len(in_both)
 
 
 def place_right_of(
     logical_monitor: LogicalMonitor,
-    monitor_mappings: dict,
+    monitor_mappings: dict[str, LogicalMonitor],
     layout_mode: LayoutMode,
     connector: str,
     set_y_position: bool,
@@ -567,7 +623,7 @@ def place_right_of(
 
 def place_left_of(
     logical_monitor: LogicalMonitor,
-    monitor_mappings: dict,
+    monitor_mappings: dict[str, LogicalMonitor],
     layout_mode: LayoutMode,
     connector: str,
     set_y_position: bool,
@@ -580,6 +636,7 @@ def place_left_of(
 
     width, _ = logical_monitor.calculate_size(layout_mode)
     left_edge, _ = connector_logical_monitor.position
+    assert left_edge is not None
     x = left_edge - width
 
     if set_y_position:
@@ -592,7 +649,7 @@ def place_left_of(
 
 def place_below(
     logical_monitor: LogicalMonitor,
-    monitor_mappings: dict,
+    monitor_mappings: dict[str, LogicalMonitor],
     layout_mode: LayoutMode,
     connector: str,
     set_x_position: bool,
@@ -607,6 +664,7 @@ def place_below(
     if set_x_position:
         x, _ = connector_logical_monitor.position
     else:
+        assert logical_monitor.position is not None
         x = logical_monitor.position.x
 
     logical_monitor.position = Position(x, y)
@@ -614,7 +672,7 @@ def place_below(
 
 def place_above(
     logical_monitor: LogicalMonitor,
-    monitor_mappings: dict,
+    monitor_mappings: dict[str, LogicalMonitor],
     layout_mode: LayoutMode,
     connector: str,
     set_x_position: bool,
@@ -627,11 +685,13 @@ def place_above(
 
     _, height = logical_monitor.calculate_size(layout_mode)
     _, top_edge = connector_logical_monitor.position
+    assert top_edge is not None
     y = top_edge - height
 
     if set_x_position:
         x, _ = connector_logical_monitor.position
     else:
+        assert logical_monitor.position is not None
         x = logical_monitor.position.x
 
     logical_monitor.position = Position(x, y)
@@ -648,7 +708,7 @@ class PositionType(Flag):
 def calculate_position(
     logical_monitor: LogicalMonitor,
     layout_mode: LayoutMode,
-    monitor_mappings: dict,
+    monitor_mappings: dict[str, LogicalMonitor],
 ):
     horizontal_args = count_keys(
         logical_monitor.args, ["right_of", "left_of", "x"]
@@ -707,6 +767,7 @@ def calculate_position(
 
     if "y" in logical_monitor.args:
         y = int(logical_monitor.args["y"])
+        assert logical_monitor.position is not None
         x = 0 if set_x_position else logical_monitor.position.x
         logical_monitor.position = Position(x, y)
         position_types |= PositionType.ABSOLUTE_Y
@@ -735,11 +796,13 @@ def calculate_position(
         )
         position_types |= PositionType.RELATIVE_Y
     else:
+        assert logical_monitor.position is not None
         x, y = logical_monitor.position
         if not y:
             y = 0
         logical_monitor.position = Position(x, y)
 
+    assert logical_monitor.position is not None
     assert logical_monitor.position.x is not None
     assert logical_monitor.position.y is not None
 
@@ -750,7 +813,8 @@ def align_horizontally(logical_monitors: list[LogicalMonitor]):
     min_x = min(
         logical_monitor.position.x
         for logical_monitor in logical_monitors
-        if logical_monitor.position.x is not None
+        if logical_monitor.position is not None
+        and logical_monitor.position.x is not None
     )
 
     dx = min_x
@@ -758,6 +822,7 @@ def align_horizontally(logical_monitors: list[LogicalMonitor]):
         return
 
     for logical_monitor in logical_monitors:
+        assert logical_monitor.position is not None
         x, y = logical_monitor.position
         logical_monitor.position = Position(
             x - dx if x is not None else None, y
@@ -768,7 +833,8 @@ def align_vertically(logical_monitors: list[LogicalMonitor]):
     min_y = min(
         logical_monitor.position.y
         for logical_monitor in logical_monitors
-        if logical_monitor.position.y is not None
+        if logical_monitor.position is not None
+        and logical_monitor.position.y is not None
     )
 
     dy = min_y
@@ -776,6 +842,7 @@ def align_vertically(logical_monitors: list[LogicalMonitor]):
         return
 
     for logical_monitor in logical_monitors:
+        assert logical_monitor.position is not None
         x, y = logical_monitor.position
         logical_monitor.position = Position(
             x, y - dy if y is not None else None
@@ -785,7 +852,7 @@ def align_vertically(logical_monitors: list[LogicalMonitor]):
 def calculate_positions(
     logical_monitors: list[LogicalMonitor],
     layout_mode: LayoutMode,
-    monitor_mappings: dict,
+    monitor_mappings: dict[str, LogicalMonitor],
 ):
     position_types = PositionType.NONE
     for logical_monitor in logical_monitors:
@@ -799,13 +866,15 @@ def calculate_positions(
         align_vertically(logical_monitors)
 
 
-def create_logical_monitor(monitors_state, layout_mode, logical_monitor_args):
+def create_logical_monitor(
+    monitors_state: "MonitorsState", logical_monitor_args: dict[str, Any]
+):
     if "monitors" not in logical_monitor_args:
         raise ValueError("Logical monitor empty")
     monitors_arg = logical_monitor_args["monitors"]
 
-    scale = logical_monitor_args.get("scale", None)
-    is_primary = logical_monitor_args.get("primary", False)
+    scale: float | None = logical_monitor_args.get("scale", None)
+    is_primary: bool = logical_monitor_args.get("primary", False)
     transform = Transform.from_string(
         logical_monitor_args.get("transform", "normal")
     )
@@ -815,22 +884,21 @@ def create_logical_monitor(monitors_state, layout_mode, logical_monitor_args):
     common_mode_resolution = None
 
     for monitor_args in monitors_arg:
-        (connector,) = monitor_args["key"]
+        connector = monitor_args["connector"]
         if connector not in monitors_state.monitors:
             raise ValueError(f"Monitor {connector} not found")
         monitor = monitors_state.monitors[connector]
 
-        mode_name = monitor_args.get("mode", None)
+        mode_name = monitor_args.get("current_mode", None)
         if mode_name:
             mode = next(
                 (mode for mode in monitor.modes if mode.name == mode_name), None
             )
-            if not mode:
-                raise ValueError(
-                    f"No mode {mode_name} available for {connector}"
-                )
         else:
             mode = monitor.preferred_mode
+
+        if not mode:
+            raise ValueError(f"No mode {mode_name} available for {connector}")
 
         if not common_mode_resolution:
             common_mode_resolution = mode.resolution
@@ -850,7 +918,7 @@ def create_logical_monitor(monitors_state, layout_mode, logical_monitor_args):
                     "Different monitor resolutions within the same logical monitor"
                 )
 
-        monitor.mode = mode
+        monitor.current_mode = mode
         monitor.color_mode = ColorMode.maybe_from_string(
             monitor_args.get("color_mode", None)
         )
@@ -859,6 +927,8 @@ def create_logical_monitor(monitors_state, layout_mode, logical_monitor_args):
         )
 
         monitors.append(monitor)
+
+    assert scale is not None
 
     return LogicalMonitor(
         monitors=monitors,
@@ -870,8 +940,39 @@ def create_logical_monitor(monitors_state, layout_mode, logical_monitor_args):
     )
 
 
-def generate_configuration(monitors_state, args):
-    layout_mode_str = args.layout_mode
+def args_to_dict(args: argparse.Namespace) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    result["layout_mode"] = args.layout_mode
+    result["logical_monitors"] = []
+    for logical_monitor_args in args.logical_monitors:
+        new_logical_monitor: dict[str, Any] = {}
+        for key, value in logical_monitor_args.items():
+            if key == "monitors":
+                new_logical_monitor["monitors"] = []
+                for monitor in value:
+                    new_monitor = {}
+                    for monitor_key, monitor_value in monitor.items():
+                        if monitor_key == "key":
+                            new_monitor["connector"] = monitor_value[0]
+                        elif monitor_key == "mode":
+                            new_monitor["current_mode"] = monitor_value
+                        else:
+                            new_monitor[monitor_key] = monitor_value
+                    new_logical_monitor["monitors"].append(new_monitor)
+            else:
+                new_logical_monitor[key] = value
+        result["logical_monitors"].append(new_logical_monitor)
+    result["monitors_for_lease"] = []
+    for connector in args.monitors_for_lease:
+        result["monitors_for_lease"].append(connector)
+
+    return result
+
+
+def generate_configuration(
+    monitors_state: "MonitorsState", config_dict: dict[str, Any]
+):
+    layout_mode_str = config_dict["layout_mode"]
     if not layout_mode_str:
         layout_mode = monitors_state.layout_mode
     else:
@@ -883,16 +984,16 @@ def generate_configuration(monitors_state, args):
 
     logical_monitors = []
     monitor_mappings = {}
-    for logical_monitor_args in args.logical_monitors:
+    for logical_monitor_args in config_dict["logical_monitors"]:
         logical_monitor = create_logical_monitor(
-            monitors_state, layout_mode, logical_monitor_args
+            monitors_state, logical_monitor_args
         )
         logical_monitors.append(logical_monitor)
         for monitor in logical_monitor.monitors:
             monitor_mappings[monitor.connector] = logical_monitor
 
     monitors_for_lease = []
-    for connector in args.monitors_for_lease:
+    for connector in config_dict["monitors_for_lease"]:
         monitors_for_lease.append(monitors_state.monitors[connector])
 
     calculate_positions(logical_monitors, layout_mode, monitor_mappings)
@@ -902,7 +1003,7 @@ def generate_configuration(monitors_state, args):
     )
 
 
-def derive_config_method(args):
+def derive_config_method(args: argparse.Namespace) -> ConfigMethod:
     if args.persistent and args.verify:
         raise ValueError(
             "Configuration can't be both persistent and verify-only"
@@ -915,9 +1016,9 @@ def derive_config_method(args):
         return ConfigMethod.TEMPORARY
 
 
-def print_config(config):
+def print_config(config: "Config"):
     print("Configuration:")
-    lines = []
+    lines: list[int] = []
 
     print_data(
         level=0,
@@ -975,6 +1076,7 @@ def print_config(config):
             data=f"Monitors: ({len(logical_monitor.monitors)})",
         )
         for monitor in logical_monitor.monitors:
+            assert monitor.current_mode is not None
             is_last = monitor == logical_monitor.monitors[-1]
             print_data(
                 level=3,
@@ -986,7 +1088,7 @@ def print_config(config):
                 level=4,
                 is_last=not monitor.color_mode and not monitor.rgb_range,
                 lines=lines,
-                data=f"Mode: {monitor.mode.name}",
+                data=f"Mode: {monitor.current_mode.name}",
             )
             if monitor.color_mode:
                 print_data(
@@ -1023,38 +1125,41 @@ def print_config(config):
 
 
 class MonitorsState:
-    def __init__(self, display_config):
+    def __init__(self, display_config: DisplayConfig):
         current_state = display_config.get_current_state()
 
         self.display_config = display_config
         self.server_serial = current_state[0]
         self.properties = translate_properties(current_state[3])
-        self.supports_changing_layout_mode = self.properties.get(
+        self.supports_changing_layout_mode: bool = self.properties.get(
             "supports-changing-layout-mode", False
         )
-        self.layout_mode = (
+        self.layout_mode: LayoutMode = (
             self.properties.get("layout-mode") or LayoutMode.LOGICAL
         )
 
         self.init_monitors(current_state)
         self.init_logical_monitors(current_state)
 
-    def init_monitors(self, current_state):
-        self.monitors = {}
+    def init_monitors(self, current_state: GLib.Variant):
+        self.monitors: dict[str, Monitor] = {}
         for monitor_variant in current_state[1]:
             monitor = Monitor.from_variant(monitor_variant)
             self.monitors[monitor.connector] = monitor
 
-    def init_logical_monitors(self, current_state):
-        self.logical_monitors = []
+    def init_logical_monitors(self, current_state: GLib.Variant):
+        self.logical_monitors: list[LogicalMonitor] = []
         for variant in current_state[2]:
             logical_monitor = LogicalMonitor.from_variant(self, variant)
             self.logical_monitors.append(logical_monitor)
 
-    def create_current_config(self):
-        return Config.create_current(self)
-
-    def print_mode(self, mode, is_last, show_properties, lines):
+    def print_mode(
+        self,
+        mode: MonitorMode,
+        is_last: bool,
+        show_properties: bool,
+        lines: list[int],
+    ):
         print_data(level=2, is_last=is_last, lines=lines, data=f"{mode.name}")
 
         if not show_properties:
@@ -1187,6 +1292,7 @@ class MonitorsState:
         print("Logical monitors:")
         index = 1
         for logical_monitor in self.logical_monitors:
+            assert logical_monitor.position is not None
             is_last = logical_monitor == self.logical_monitors[-1]
             print_data(
                 level=0,
@@ -1254,17 +1360,36 @@ class MonitorsState:
             print()
             print_properties(level=-1, lines=lines, properties=properties)
 
+    def to_profile_dict(self) -> dict[str, Any]:
+        all_monitors = set(self.monitors.keys())
+        used_monitors = set(
+            monitor.connector
+            for logical_monitor in self.logical_monitors
+            for monitor in logical_monitor.monitors
+        )
+        monitors_for_lease = all_monitors.difference(used_monitors)
+
+        return {
+            "layout_mode": str(self.layout_mode),
+            "logical_monitors": [
+                logical_monitor.to_profile_dict()
+                for logical_monitor in self.logical_monitors
+            ],
+            "monitors_for_lease": list(monitors_for_lease),
+        }
+
 
 @dataclass
 class Config:
     monitors_state: MonitorsState
     logical_monitors: list[LogicalMonitor]
     layout_mode: LayoutMode
-    monitors_for_lease: Monitor
+    monitors_for_lease: list[Monitor]
 
-    def generate_monitor_tuples(self, monitors):
+    def generate_monitor_tuples(self, monitors: list[Monitor]):
         tuples = []
         for monitor in monitors:
+            assert monitor.current_mode is not None
             options = {}
             if monitor.color_mode:
                 options["color-mode"] = GLib.Variant(
@@ -1279,15 +1404,16 @@ class Config:
             tuples.append(
                 (
                     monitor.connector,
-                    monitor.mode.name,
+                    monitor.current_mode.name,
                     options,
                 )
             )
         return tuples
 
-    def generate_logical_monitor_tuples(self):
-        tuples = []
+    def generate_logical_monitor_tuples(self) -> list[tuple]:
+        tuples: list[tuple] = []
         for logical_monitor in self.logical_monitors:
+            assert logical_monitor.position is not None
             x, y = logical_monitor.position
             scale = logical_monitor.scale
             transform = logical_monitor.transform.value
@@ -1308,7 +1434,7 @@ class Config:
             )
         return tuples
 
-    def generate_monitors_for_lease_tuples(self):
+    def generate_monitors_for_lease_tuples(self) -> list[tuple]:
         tuples = []
         for monitor in self.monitors_for_lease:
             tuples.append(
@@ -1324,7 +1450,7 @@ class Config:
 
 class GroupAction(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
-        if len(values) == 1:
+        if values and len(values) == 1:
             (value,) = values
             namespace._current_group = {
                 "key": value,
@@ -1680,6 +1806,54 @@ if __name__ == "__main__":
         nargs=1,
     )
 
+    save_parser = subparser.add_parser(
+        "save", help="Save current config as a profile"
+    )
+    save_parser.add_argument(
+        "profile", type=str, help="Name of profile to save"
+    )
+    save_parser.add_argument(
+        "-f",
+        "--force",
+        action="store_true",
+        help="Overwrite profile if it already exists",
+    )
+    save_parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Display all available information",
+    )
+
+    load_parser = subparser.add_parser("load", help="Load profile and apply it")
+    load_parser.add_argument(
+        "profile", type=str, help="Name of profile to load"
+    )
+    load_parser.add_argument(
+        "-P",
+        "--persistent",
+        action=AppendToGlobal,
+        const=True,
+        nargs=0,
+        default=False,
+    )
+    load_parser.add_argument(
+        "-v",
+        "--verbose",
+        action=AppendToGlobal,
+        const=True,
+        nargs=0,
+        default=False,
+    )
+    load_parser.add_argument(
+        "-V",
+        "--verify",
+        action=AppendToGlobal,
+        const=True,
+        nargs=0,
+        default=False,
+    )
+
     if argcomplete:
         for action in [
             GroupAction,
@@ -1735,7 +1909,11 @@ if __name__ == "__main__":
                 sys.exit(1)
 
             try:
-                config = generate_configuration(monitors_state, args)
+                config_dict = args_to_dict(args)
+                print(json.dumps(config_dict, indent=4))
+                config = generate_configuration(
+                    monitors_state, args_to_dict(args)
+                )
                 config_method = derive_config_method(args)
                 if args.verbose:
                     print_config(config)
@@ -1784,3 +1962,90 @@ if __name__ == "__main__":
                 if "backlight" in monitor_prefs:
                     (value,) = monitor_prefs["backlight"]
                     display_config.set_backlight(monitor, value)
+        case "save":
+            try:
+                display_config = DisplayConfig()
+                monitors_state = MonitorsState(display_config)
+            except GLib.Error as e:
+                if e.domain == GLib.quark_to_string(Gio.DBusError.quark()):
+                    error_message = strip_dbus_error_prefix(e.message)
+                    print(
+                        f"Failed to retrieve current state: {error_message}",
+                        file=sys.stderr,
+                    )
+                sys.exit(1)
+
+            if not PROFILE_DIR_PATH.exists():
+                PROFILE_DIR_PATH.mkdir(parents=True)
+            if not PROFILE_DIR_PATH.is_dir():
+                print(
+                    f"{PROFILE_DIR_PATH} should be a directory, but it's not",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+
+            profile_path = PROFILE_DIR_PATH / f"{args.profile}.json"
+            if profile_path.exists() and not args.force:
+                print(
+                    f"Profile {args.profile} already exists; use '--force' to overwrite",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+
+            config_json = monitors_state.to_profile_dict()
+            if args.verbose:
+                print(json.dumps(config_json, indent=4))
+
+            try:
+                with profile_path.open("w") as file:
+                    json.dump(config_json, file, indent=4)
+            except Exception as e:
+                print(
+                    f"Failed to save file {profile_path}: {e}", file=sys.stderr
+                )
+
+            print(f"Successfully saved profile {args.profile}")
+
+        case "load":
+            try:
+                display_config = DisplayConfig()
+                monitors_state = MonitorsState(display_config)
+            except GLib.Error as e:
+                if e.domain == GLib.quark_to_string(Gio.DBusError.quark()):
+                    error_message = strip_dbus_error_prefix(e.message)
+                    print(
+                        f"Failed to retrieve current state: {error_message}",
+                        file=sys.stderr,
+                    )
+                sys.exit(1)
+
+            try:
+                profile_path = PROFILE_DIR_PATH / f"{args.profile}.json"
+                with profile_path.open("r") as file:
+                    config_json = json.load(file)
+            except OSError:
+                print(f"Failed to load profile {args.profile}", file=sys.stderr)
+                sys.exit(1)
+
+            try:
+                config = generate_configuration(monitors_state, config_json)
+                config_method = derive_config_method(args)
+                if args.verbose:
+                    print_config(config)
+                display_config.apply_monitors_config(config, config_method)
+            except ValueError as e:
+                print(f"Failed to create configuration: {e}", file=sys.stderr)
+                sys.exit(1)
+            except GLib.Error as e:
+                if e.domain == GLib.quark_to_string(Gio.DBusError.quark()):
+                    error_message = strip_dbus_error_prefix(e.message)
+                    print(
+                        f"Failed to apply configuration: {error_message}",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(
+                        f"Failed to apply configuration: {e.message}",
+                        file=sys.stderr,
+                    )
+                sys.exit(1)
