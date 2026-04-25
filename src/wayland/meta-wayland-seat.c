@@ -198,8 +198,23 @@ default_get_focus_surface (MetaWaylandEventHandler *handler,
     {
       role = clutter_sprite_get_role (CLUTTER_SPRITE (focus));
 
-      if (role == CLUTTER_SPRITE_ROLE_POINTER)
-        surface = meta_wayland_pointer_get_implicit_grab_surface (seat->pointer);
+      switch (role)
+        {
+        case CLUTTER_SPRITE_ROLE_POINTER:
+          surface = meta_wayland_pointer_get_implicit_grab_surface (seat->pointer);
+          break;
+        case CLUTTER_SPRITE_ROLE_TABLET:
+          {
+            ClutterInputDevice *device;
+
+            device = clutter_sprite_get_sprite_device (CLUTTER_SPRITE (focus));
+            surface = meta_wayland_tablet_seat_get_implicit_grab_surface (seat->tablet_seat,
+                                                                          device);
+            break;
+          }
+        default:
+          break;
+        }
     }
 
   if (!surface)
