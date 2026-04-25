@@ -4166,8 +4166,8 @@ meta_window_find_monitor_from_id (MetaWindow *window)
 
 /* This is called when the monitor setup has changed. The window->monitor
  * reference is still "valid", but refer to the previous monitor setup */
-void
-meta_window_update_for_monitors_changed (MetaWindow *window)
+static void
+force_update_monitor (MetaWindow *window)
 {
 #ifndef G_DISABLE_ASSERT
   MetaContext *context = meta_display_get_context (window->display);
@@ -4229,6 +4229,19 @@ out:
   g_assert (!window->monitor ||
             g_list_find (meta_monitor_manager_get_logical_monitors (monitor_manager),
                          window->monitor));
+}
+
+void
+meta_window_notify_monitors_changed (MetaWindow *window)
+{
+  meta_window_queue (window, META_QUEUE_MOVE_RESIZE);
+
+  force_update_monitor (window);
+
+  if (META_WINDOW_GET_CLASS (window)->notify_monitors_changed)
+    META_WINDOW_GET_CLASS (window)->notify_monitors_changed (window);
+
+  meta_window_recalc_features (window);
 }
 
 void

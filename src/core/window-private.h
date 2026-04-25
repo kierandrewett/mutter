@@ -643,6 +643,8 @@ struct _MetaWindowClass
   MetaGravity (* get_gravity) (MetaWindow *window);
 
   void (* save_rect) (MetaWindow *window);
+
+  void (* notify_monitors_changed) (MetaWindow *window);
 };
 
 void        meta_window_unmanage           (MetaWindow  *window,
@@ -742,7 +744,8 @@ int meta_window_stack_position_compare (gconstpointer window_a,
 void meta_window_set_user_time (MetaWindow *window,
                                 guint32     timestamp);
 
-void meta_window_update_for_monitors_changed (MetaWindow *window);
+void meta_window_notify_monitors_changed (MetaWindow *window);
+
 void meta_window_on_all_workspaces_changed (MetaWindow *window);
 
 gboolean meta_window_can_tile_side_by_side   (MetaWindow *window,

@@ -2575,32 +2575,14 @@ meta_display_foreach_window (MetaDisplay           *display,
 }
 
 static void
-meta_display_resize_func (MetaWindow *window,
-                          gpointer    user_data)
-{
-  if (window->struts)
-    {
-      meta_window_update_struts (window);
-    }
-  meta_window_queue (window, META_QUEUE_MOVE_RESIZE);
-
-  meta_window_recalc_features (window);
-}
-
-static void
 on_monitors_changed_internal (MetaMonitorManager *monitor_manager,
                               MetaDisplay        *display)
 {
   meta_workspace_manager_reload_work_areas (display->workspace_manager);
 
-  /* Fix up monitor for all windows on this display */
   meta_display_foreach_window (display, META_LIST_INCLUDE_OVERRIDE_REDIRECT,
                                (MetaDisplayWindowFunc)
-                               meta_window_update_for_monitors_changed, 0);
-
-  /* Queue a resize on all the windows */
-  meta_display_foreach_window (display, META_LIST_DEFAULT,
-                               meta_display_resize_func, 0);
+                               meta_window_notify_monitors_changed, NULL);
 
   meta_display_queue_check_fullscreen (display);
 }

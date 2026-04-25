@@ -2069,6 +2069,13 @@ meta_window_x11_save_rect (MetaWindow *window)
     }
 }
 
+static void
+meta_window_x11_notify_monitors_changed (MetaWindow *window)
+{
+  if (window->struts)
+    meta_window_update_struts (window);
+}
+
 gboolean
 meta_window_x11_is_ssd (MetaWindow *window)
 {
@@ -2242,6 +2249,7 @@ meta_window_x11_class_init (MetaWindowX11Class *klass)
   window_class->protocol_to_stage_size = meta_window_x11_protocol_to_stage_size;
   window_class->get_gravity = meta_window_x11_get_gravity;
   window_class->save_rect = meta_window_x11_save_rect;
+  window_class->notify_monitors_changed = meta_window_x11_notify_monitors_changed;
 
   klass->freeze_commits = meta_window_x11_impl_freeze_commits;
   klass->thaw_commits = meta_window_x11_impl_thaw_commits;
