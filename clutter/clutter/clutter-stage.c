@@ -107,8 +107,6 @@ typedef struct _ClutterStagePrivate
 
   GSList *pending_relayouts;
 
-  int update_freeze_count;
-
   gboolean update_scheduled;
 
   GPtrArray *all_active_gestures;
