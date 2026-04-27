@@ -55,6 +55,12 @@ G_DEFINE_TYPE (MetaColorStore, meta_color_store,
                G_TYPE_OBJECT)
 
 static void
+pending_device_profile_queue_free (GQueue *queue)
+{
+  g_queue_free_full (queue, g_object_unref);
+}
+
+static void
 meta_color_store_finalize (GObject *object)
 {
   MetaColorStore *color_store = META_COLOR_STORE (object);
@@ -442,7 +448,8 @@ meta_color_store_new (MetaColorManager *color_manager)
   color_store->device_profiles =
     g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
   color_store->pending_device_profiles =
-    g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+    g_hash_table_new_full (g_str_hash, g_str_equal, g_free,
+                           (GDestroyNotify) pending_device_profile_queue_free);
   color_store->pending_local_profiles =
     g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
 
@@ -466,27 +473,45 @@ on_profile_generated (GObject      *source_object,
 {
   MetaColorDevice *color_device = META_COLOR_DEVICE (source_object);
   g_autoptr (GTask) task = G_TASK (user_data);
+  EnsureDeviceProfileData *data = g_task_get_task_data (task);
+  MetaColorStore *color_store = data->color_store;
+  g_autofree char *stolen_key = NULL;
+  GQueue *waiting_tasks = NULL;
   g_autoptr (GError) error = NULL;
-  MetaColorProfile *color_profile;
+  g_autoptr (MetaColorProfile) color_profile = NULL;
+
+  if (!g_hash_table_steal_extended (color_store->pending_device_profiles,
+                                    data->key,
+                                    (gpointer *) &stolen_key,
+                                    (gpointer *) &waiting_tasks))
+    g_warn_if_reached ();
 
   color_profile = meta_color_device_generate_profile_finish (color_device,
                                                              res,
                                                              &error);
-  if (!color_profile)
-    {
-      if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
-        {
-          g_task_return_error (task, g_steal_pointer (&error));
-          return;
-        }
 
-      g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_FAILED,
-                               "Failed to generate and read ICC profile: %s",
-                               error->message);
-      return;
+  while (waiting_tasks && !g_queue_is_empty (waiting_tasks))
+    {
+      g_autoptr (GTask) waiting_task = g_queue_pop_head (waiting_tasks);
+
+      if (!color_profile)
+        {
+          if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+            g_task_return_error (waiting_task, g_error_copy (error));
+          else
+            g_task_return_new_error (waiting_task, G_IO_ERROR, G_IO_ERROR_FAILED,
+                                     "Failed to generate and read ICC profile: %s",
+                                     error->message);
+        }
+      else
+        {
+          g_task_return_pointer (waiting_task,
+                                 g_object_ref (color_profile),
+                                 g_object_unref);
+        }
     }
 
-  g_task_return_pointer (task, color_profile, g_object_unref);
+  g_clear_pointer (&waiting_tasks, g_queue_free);
 }
 
 gboolean
@@ -503,6 +528,7 @@ meta_color_store_ensure_device_profile (MetaColorStore      *color_store,
   g_autofree char *file_path = NULL;
   EnsureDeviceProfileData *data;
   MetaColorProfile *color_profile;
+  GQueue *waiting_tasks;
 
   monitor = meta_color_device_get_monitor (color_device);
   device_id = meta_color_device_get_id (color_device);
@@ -553,14 +579,18 @@ meta_color_store_ensure_device_profile (MetaColorStore      *color_store,
       return TRUE;
     }
 
-  if (g_hash_table_contains (color_store->pending_device_profiles, data->key))
+  waiting_tasks = g_hash_table_lookup (color_store->pending_device_profiles,
+                                       data->key);
+  if (waiting_tasks)
     {
-      g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_FAILED,
-                               "Profile generation already in progress");
+      g_queue_push_tail (waiting_tasks, g_steal_pointer (&task));
       return TRUE;
     }
 
-  g_hash_table_add (color_store->pending_device_profiles, g_strdup (data->key));
+  waiting_tasks = g_queue_new ();
+  g_queue_push_tail (waiting_tasks, g_object_ref (task));
+  g_hash_table_insert (color_store->pending_device_profiles,
+                       g_strdup (data->key), waiting_tasks);
 
   meta_color_device_generate_profile (color_device,
                                       file_path,
