@@ -190,6 +190,9 @@ static guint display_signals [LAST_SIGNAL] = { 0 };
 static void on_monitors_changed_internal (MetaMonitorManager *monitor_manager,
                                           MetaDisplay        *display);
 
+static void on_monitors_changed (MetaMonitorManager *monitor_manager,
+                                 MetaDisplay        *display);
+
 static void    prefs_changed_callback    (MetaPreference pref,
                                           void          *data);
 
@@ -830,6 +833,8 @@ meta_display_new (MetaContext  *context,
   monitor_manager = meta_backend_get_monitor_manager (backend);
   g_signal_connect (monitor_manager, "monitors-changed-internal",
                     G_CALLBACK (on_monitors_changed_internal), display);
+  g_signal_connect_after (monitor_manager, "monitors-changed",
+                          G_CALLBACK (on_monitors_changed), display);
   g_signal_connect_object (monitor_manager, "monitor-privacy-screen-changed",
                            G_CALLBACK (on_monitor_privacy_screen_changed),
                            display, G_CONNECT_SWAPPED);
@@ -2579,7 +2584,12 @@ on_monitors_changed_internal (MetaMonitorManager *monitor_manager,
                               MetaDisplay        *display)
 {
   meta_workspace_manager_reload_work_areas (display->workspace_manager);
+}
 
+static void
+on_monitors_changed (MetaMonitorManager *monitor_manager,
+                     MetaDisplay        *display)
+{
   meta_display_foreach_window (display, META_LIST_INCLUDE_OVERRIDE_REDIRECT,
                                (MetaDisplayWindowFunc)
                                meta_window_notify_monitors_changed, NULL);
