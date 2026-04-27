@@ -327,8 +327,8 @@ on_switch_workspace_effect_stopped (ClutterTimeline *timeline,
 }
 
 static void
-on_monitors_changed (MetaMonitorManager *monitor_manager,
-                     MetaPlugin         *plugin)
+on_monitors_changed_internal (MetaMonitorManager *monitor_manager,
+                              MetaPlugin         *plugin)
 {
   MetaDefaultPlugin *self = META_DEFAULT_PLUGIN (plugin);
   MetaDisplay *display = meta_plugin_get_display (plugin);
@@ -494,10 +494,10 @@ start (MetaPlugin *plugin)
   clutter_actor_insert_child_below (meta_compositor_get_window_group (compositor),
                                     self->priv->background_group, NULL);
 
-  g_signal_connect (monitor_manager, "monitors-changed",
-                    G_CALLBACK (on_monitors_changed), plugin);
+  g_signal_connect (monitor_manager, "monitors-changed-internal",
+                    G_CALLBACK (on_monitors_changed_internal), plugin);
 
-  on_monitors_changed (monitor_manager, plugin);
+  on_monitors_changed_internal (monitor_manager, plugin);
 
   g_signal_connect (backend, "reset-keymap-description",
                     G_CALLBACK (on_reset_keymap_description), self);

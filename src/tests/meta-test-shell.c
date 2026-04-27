@@ -306,8 +306,8 @@ reload_backgrounds (MetaTestShell *test_shell)
 }
 
 static void
-on_monitors_changed (MetaMonitorManager *monitor_manager,
-                     MetaPlugin         *plugin)
+on_monitors_changed_internal (MetaMonitorManager *monitor_manager,
+                              MetaPlugin         *plugin)
 {
   MetaTestShell *test_shell = META_TEST_SHELL (plugin);
 
@@ -358,9 +358,9 @@ meta_test_shell_start (MetaPlugin *plugin)
   clutter_actor_insert_child_below (meta_compositor_get_window_group (compositor),
                                     test_shell->background_group, NULL);
 
-  g_signal_connect (monitor_manager, "monitors-changed",
-                    G_CALLBACK (on_monitors_changed), plugin);
-  on_monitors_changed (monitor_manager, plugin);
+  g_signal_connect (monitor_manager, "monitors-changed-internal",
+                    G_CALLBACK (on_monitors_changed_internal), plugin);
+  on_monitors_changed_internal (monitor_manager, plugin);
 
   g_signal_connect (display, "overlay-key",
                     G_CALLBACK (on_overlay_key), plugin);
