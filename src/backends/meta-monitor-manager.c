@@ -82,9 +82,9 @@ static GParamSpec *obj_props[PROP_LAST];
 
 enum
 {
-  MONITORS_CHANGED,
-  MONITORS_CHANGED_INTERNAL,
   MONITORS_CHANGING,
+  MONITORS_CHANGED_INTERNAL,
+  MONITORS_CHANGED,
   POWER_SAVE_MODE_CHANGED,
   CONFIRM_DISPLAY_CHANGE,
   MONITOR_PRIVACY_SCREEN_CHANGED,
@@ -1506,8 +1506,8 @@ meta_monitor_manager_class_init (MetaMonitorManagerClass *klass)
   klass->read_edid = meta_monitor_manager_real_read_edid;
   klass->read_current_state = meta_monitor_manager_real_read_current_state;
 
-  signals[MONITORS_CHANGED] =
-    g_signal_new ("monitors-changed",
+  signals[MONITORS_CHANGING] =
+    g_signal_new ("monitors-changing",
                   G_TYPE_FROM_CLASS (object_class),
                   G_SIGNAL_RUN_LAST,
                   0,
@@ -1522,8 +1522,8 @@ meta_monitor_manager_class_init (MetaMonitorManagerClass *klass)
                   NULL, NULL, NULL,
                   G_TYPE_NONE, 0);
 
-  signals[MONITORS_CHANGING] =
-    g_signal_new ("monitors-changing",
+  signals[MONITORS_CHANGED] =
+    g_signal_new ("monitors-changed",
                   G_TYPE_FROM_CLASS (object_class),
                   G_SIGNAL_RUN_LAST,
                   0,
