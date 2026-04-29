@@ -1209,6 +1209,7 @@ process_selection_clear (MetaX11Display *x11_display,
   return TRUE;
 }
 
+#if defined(HAVE_X11) && !defined(HAVE_XWAYLAND)
 static void
 notify_bell (MetaX11Display *x11_display,
              XkbAnyEvent    *xkb_ev)
@@ -1238,6 +1239,7 @@ notify_bell (MetaX11Display *x11_display,
                           xkb_bell_event->percent);
     }
 }
+#endif /* defined(HAVE_X11) && !defined(HAVE_XWAYLAND) */
 
 static void
 handle_other_xevent (MetaX11Display *x11_display,
@@ -1741,6 +1743,7 @@ handle_other_xevent (MetaX11Display *x11_display,
       }
       break;
     default:
+#if defined(HAVE_X11) && !defined(HAVE_XWAYLAND)
       if (event->type == x11_display->xkb_base_event_type)
         {
           XkbAnyEvent *xkb_ev = (XkbAnyEvent *) event;
@@ -1758,7 +1761,7 @@ handle_other_xevent (MetaX11Display *x11_display,
               break;
             }
         }
-
+#endif /* defined(HAVE_X11) && !defined(HAVE_XWAYLAND) */
       break;
     }
 }
