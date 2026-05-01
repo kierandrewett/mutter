@@ -323,7 +323,9 @@ static MtkRegion *
 offset_scale_and_clamp_region (const MtkRegion *region,
                                int              offset_x,
                                int              offset_y,
-                               float            scale)
+                               float            scale,
+                               int              fb_width,
+                               int              fb_height)
 {
   int n_rects, i;
   MtkRectangle *rects;
@@ -343,6 +345,7 @@ offset_scale_and_clamp_region (const MtkRegion *region,
     {
       MtkRectangle *rect = &rects[i];
       graphene_rect_t tmp;
+      int x1, y1, x2, y2;
 
       *rect = mtk_region_get_rectangle (region, i);
 
@@ -351,6 +354,16 @@ offset_scale_and_clamp_region (const MtkRegion *region,
       graphene_rect_scale (&tmp, scale, scale, &tmp);
       mtk_rectangle_from_graphene_rect (&tmp, MTK_ROUNDING_STRATEGY_GROW,
                                         rect);
+
+      x1 = MAX (rect->x, 0);
+      y1 = MAX (rect->y, 0);
+      x2 = MIN (rect->x + rect->width, fb_width);
+      y2 = MIN (rect->y + rect->height, fb_height);
+
+      rect->x = x1;
+      rect->y = y1;
+      rect->width = MAX (0, x2 - x1);
+      rect->height = MAX (0, y2 - y1);
     }
 
   return mtk_region_create_rectangles (rects, n_rects);
@@ -552,7 +565,9 @@ meta_stage_impl_redraw_view_primary (MetaStageImpl    *stage_impl,
       fb_clip_region = offset_scale_and_clamp_region (redraw_clip,
                                                       -view_rect.x,
                                                       -view_rect.y,
-                                                      fb_scale);
+                                                      fb_scale,
+                                                      fb_width,
+                                                      fb_height);
 
       if (G_UNLIKELY (paint_debug_flags & CLUTTER_DEBUG_PAINT_DAMAGE_REGION))
         {
