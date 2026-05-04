@@ -29,6 +29,7 @@
 #include "backends/native/meta-output-kms.h"
 #include "backends/native/meta-kms-device.h"
 #include "backends/native/meta-kms-mode.h"
+#include "backends/native/meta-kms-plane-private.h"
 #include "backends/native/meta-kms-plane.h"
 #include "backends/native/meta-kms-update.h"
 #include "backends/native/meta-kms.h"
@@ -277,29 +278,30 @@ crtc_assigned_plane (MetaCrtcKms      *crtc_kms,
 }
 
 static gboolean
-is_plane_active (MetaKmsDevice *kms_device,
-                 MetaKmsPlane  *kms_plane)
+is_plane_active (MetaKmsDevice  *kms_device,
+                 MetaKmsPlane   *kms_plane,
+                 MetaKmsCrtc   **owner_kms_crtc)
 {
-  MetaKmsPlaneType kms_plane_type = meta_kms_plane_get_plane_type (kms_plane);
+  uint32_t current_crtc_id = meta_kms_plane_get_current_crtc_id (kms_plane);
   GList *l;
+
+  *owner_kms_crtc = NULL;
+
+  if (current_crtc_id == 0)
+    return FALSE;
 
   for (l = meta_kms_device_get_crtcs (kms_device); l; l = l->next)
     {
       MetaKmsCrtc *kms_crtc = l->data;
-      MetaCrtcKms *crtc_kms = meta_crtc_kms_from_kms_crtc (kms_crtc);
 
-      if (crtc_assigned_plane (crtc_kms, kms_plane_type) == kms_plane)
-        {
-          meta_topic (META_DEBUG_KMS,
-                      "Plane %u is currently active as %s for CRTC %u\n",
-                      meta_kms_plane_get_id (kms_plane),
-                      meta_kms_plane_type_to_string(kms_plane_type),
-                      meta_kms_crtc_get_id (kms_crtc));
-          return TRUE;
-        }
+      if (meta_kms_crtc_get_id (kms_crtc) != current_crtc_id)
+        continue;
+
+      *owner_kms_crtc = kms_crtc;
+      return TRUE;
     }
 
-  return FALSE;
+  return TRUE;
 }
 
 static MetaKmsPlane *
@@ -312,18 +314,17 @@ find_unassigned_plane (MetaCrtcKms      *crtc_kms,
   MetaKmsPlane *assigned_plane = crtc_assigned_plane (crtc_kms, kms_plane_type);
   GList *l;
 
-  if (assigned_plane)
+  if (assigned_plane &&
+      (meta_kms_plane_get_current_crtc_id (assigned_plane) == 0 ||
+       meta_kms_plane_get_current_crtc_id (assigned_plane) == meta_kms_crtc_get_id (kms_crtc)))
     {
-      meta_topic (META_DEBUG_KMS, "Reusing assigned %s plane %u for CRTC %u\n",
-                  meta_kms_plane_type_to_string (kms_plane_type),
-                  meta_kms_plane_get_id (assigned_plane),
-                  meta_kms_crtc_get_id (kms_crtc));
       return assigned_plane;
     }
 
   for (l = meta_kms_device_get_planes (kms_device); l; l = l->next)
     {
       MetaKmsPlane *kms_plane = l->data;
+      MetaKmsCrtc *active_kms_crtc = NULL;
 
       if (meta_kms_plane_get_plane_type (kms_plane) != kms_plane_type)
         continue;
@@ -335,14 +336,13 @@ find_unassigned_plane (MetaCrtcKms      *crtc_kms,
                              crtc_assignments))
         continue;
 
-      if (is_plane_active (kms_device, kms_plane))
-        continue;
+      if (is_plane_active (kms_device, kms_plane, &active_kms_crtc))
+        {
+          if (active_kms_crtc == kms_crtc)
+            return kms_plane;
 
-      meta_topic (META_DEBUG_KMS,
-                  "Plane %u is unassigned and can be used as %s for CRTC %u\n",
-                  meta_kms_plane_get_id (kms_plane),
-                  meta_kms_plane_type_to_string (kms_plane_type),
-                  meta_kms_crtc_get_id (kms_crtc));
+          continue;
+        }
 
       return kms_plane;
     }
