@@ -335,10 +335,8 @@ update_internal_xkb_state (MetaKeyboardA11y *keyboard_a11y,
                            xkb_mod_mask_t    new_locked_mask)
 {
   MetaSeatImpl *seat_impl = keyboard_a11y->seat_impl;
-  xkb_mod_mask_t depressed_mods;
-  xkb_mod_mask_t latched_mods;
-  xkb_mod_mask_t locked_mods;
-  xkb_mod_mask_t group_mods;
+  xkb_mod_mask_t affect_latched_mask;
+  xkb_mod_mask_t affect_locked_mask;
   struct xkb_state *xkb_state;
 
   if (keyboard_a11y->stickykeys_latched_mask == new_latched_mask &&
@@ -348,26 +346,16 @@ update_internal_xkb_state (MetaKeyboardA11y *keyboard_a11y,
   g_rw_lock_writer_lock (&seat_impl->state_lock);
 
   xkb_state = meta_seat_impl_get_xkb_state_in_impl (seat_impl);
-  depressed_mods = xkb_state_serialize_mods (xkb_state, XKB_STATE_MODS_DEPRESSED);
-  latched_mods = xkb_state_serialize_mods (xkb_state, XKB_STATE_MODS_LATCHED);
-  locked_mods = xkb_state_serialize_mods (xkb_state, XKB_STATE_MODS_LOCKED);
 
-  latched_mods &= ~keyboard_a11y->stickykeys_latched_mask;
-  locked_mods &= ~keyboard_a11y->stickykeys_locked_mask;
+  affect_latched_mask = keyboard_a11y->stickykeys_latched_mask | new_latched_mask;
+  affect_locked_mask = keyboard_a11y->stickykeys_locked_mask | new_locked_mask;
 
   keyboard_a11y->stickykeys_latched_mask = new_latched_mask;
   keyboard_a11y->stickykeys_locked_mask = new_locked_mask;
 
-  latched_mods |= keyboard_a11y->stickykeys_latched_mask;
-  locked_mods |= keyboard_a11y->stickykeys_locked_mask;
-
-  group_mods = xkb_state_serialize_layout (xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
-
-  xkb_state_update_mask (xkb_state,
-                         depressed_mods,
-                         latched_mods,
-                         locked_mods,
-                         0, 0, group_mods);
+  xkb_state_update_latched_locked (xkb_state,
+                                   affect_latched_mask, new_latched_mask, FALSE, 0,
+                                   affect_locked_mask, new_locked_mask, FALSE, 0);
   notify_stickykeys_mask (keyboard_a11y);
 
   g_rw_lock_writer_unlock (&seat_impl->state_lock);
@@ -472,7 +460,12 @@ handle_stickykeys_press (ClutterEvent     *event,
   struct xkb_state *xkb_state;
 
   if (!key_event_is_modifier (event))
-    return NULL;
+    {
+      /* The xkb state automatically resets the latches on a non-modifier
+         key press. Update our internal state as well. */
+      keyboard_a11y->stickykeys_latched_mask = 0;
+      return NULL;
+    }
 
   if (keyboard_a11y->stickykeys_depressed_mask &&
       (keyboard_a11y->a11y_flags & META_A11Y_STICKY_KEYS_TWO_KEY_OFF))
@@ -508,39 +501,31 @@ handle_stickykeys_release (ClutterEvent     *event,
    */
   keyboard_a11y->stickykeys_depressed_mask = 0;
 
-  if (key_event_is_modifier (event))
+  if (!key_event_is_modifier (event))
+    return NULL;
+
+  if (!depressed_mods)
+    return NULL;
+
+  new_latched_mask = keyboard_a11y->stickykeys_latched_mask;
+  new_locked_mask = keyboard_a11y->stickykeys_locked_mask;
+
+  if (new_locked_mask & depressed_mods)
     {
-      if (!depressed_mods)
-        return NULL;
-
-      new_latched_mask = keyboard_a11y->stickykeys_latched_mask;
-      new_locked_mask = keyboard_a11y->stickykeys_locked_mask;
-
-      if (new_locked_mask & depressed_mods)
-        {
-          new_locked_mask &= ~depressed_mods;
-        }
-      else if (new_latched_mask & depressed_mods)
-        {
-          new_locked_mask |= depressed_mods;
-          new_latched_mask &= ~depressed_mods;
-        }
-      else
-        {
-          new_latched_mask |= depressed_mods;
-        }
-
-      if (keyboard_a11y->a11y_flags & META_A11Y_STICKY_KEYS_BEEP)
-        meta_keyboard_a11y_bell_notify (keyboard_a11y);
+      new_locked_mask &= ~depressed_mods;
+    }
+  else if (new_latched_mask & depressed_mods)
+    {
+      new_locked_mask |= depressed_mods;
+      new_latched_mask &= ~depressed_mods;
     }
   else
     {
-      if (!keyboard_a11y->stickykeys_latched_mask)
-        return NULL;
-
-      new_latched_mask = 0;
-      new_locked_mask = keyboard_a11y->stickykeys_locked_mask;
+      new_latched_mask |= depressed_mods;
     }
+
+  if (keyboard_a11y->a11y_flags & META_A11Y_STICKY_KEYS_BEEP)
+    meta_keyboard_a11y_bell_notify (keyboard_a11y);
 
   return rewrite_stickykeys_event (event, keyboard_a11y,
                                    new_latched_mask, new_locked_mask);
