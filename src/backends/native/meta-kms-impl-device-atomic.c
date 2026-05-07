@@ -1248,6 +1248,16 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
 
   fd = meta_kms_impl_device_get_fd (impl_device);
   ret = drmModeAtomicCommit (fd, req, commit_flags, impl_device);
+  if (ret == -EBUSY)
+    {
+      int retries;
+
+      for (retries = 0; retries < 3 && ret == -EBUSY; retries++)
+        {
+          g_usleep (1000); /* 1 ms */
+          ret = drmModeAtomicCommit (fd, req, commit_flags, impl_device);
+        }
+    }
   if (ret < 0)
     {
       g_set_error (&error, G_IO_ERROR, g_io_error_from_errno (-ret),
@@ -1335,11 +1345,6 @@ meta_kms_impl_device_atomic_handle_page_flip_callback (MetaKmsImplDevice   *impl
   meta_kms_page_flip_data_flipped_in_impl (page_flip_data);
 }
 
-static void
-meta_kms_impl_device_atomic_discard_pending_page_flips (MetaKmsImplDevice *impl_device)
-{
-}
-
 static gboolean
 dispose_page_flip_data (gpointer key,
                         gpointer value,
@@ -1352,6 +1357,20 @@ dispose_page_flip_data (gpointer key,
   meta_kms_impl_device_unhold_fd (impl_device);
 
   return TRUE;
+}
+
+static void
+meta_kms_impl_device_atomic_discard_pending_page_flips (MetaKmsImplDevice *impl_device)
+{
+  MetaKmsImplDeviceAtomic *impl_device_atomic =
+    META_KMS_IMPL_DEVICE_ATOMIC (impl_device);
+
+  if (g_hash_table_size (impl_device_atomic->page_flip_datas) == 0)
+    return;
+
+  g_hash_table_foreach_remove (impl_device_atomic->page_flip_datas,
+                               dispose_page_flip_data,
+                               impl_device);
 }
 
 static void

@@ -312,6 +312,12 @@ meta_wayland_cursor_surface_constructed (GObject *object)
 }
 
 static void
+meta_wayland_cursor_surface_notify_subsurface_state_changed (MetaWaylandSurfaceRole *surface_role)
+{
+  /* Cursor surfaces don't need to react to subsurface state changes */
+}
+
+static void
 meta_wayland_cursor_surface_init (MetaWaylandCursorSurface *role)
 {
   MetaWaylandCursorSurfacePrivate *priv =
@@ -335,6 +341,8 @@ meta_wayland_cursor_surface_class_init (MetaWaylandCursorSurfaceClass *klass)
     meta_wayland_cursor_surface_is_on_logical_monitor;
   surface_role_class->get_preferred_scale_monitor =
     meta_wayland_cursor_surface_get_preferred_scale_monitor;
+  surface_role_class->notify_subsurface_state_changed =
+    meta_wayland_cursor_surface_notify_subsurface_state_changed;
 
   object_class->constructed = meta_wayland_cursor_surface_constructed;
   object_class->dispose = meta_wayland_cursor_surface_dispose;
