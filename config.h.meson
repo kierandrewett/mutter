@@ -40,6 +40,9 @@
 /* Building with gudev for device type detection */
 #mesondefine HAVE_LIBGUDEV
 
+/* Building with libinput-config for custom device configuration */
+#mesondefine HAVE_LIBINPUT_CONFIG
+
 /* Building with libwacom for advanced tablet management */
 #mesondefine HAVE_LIBWACOM
 

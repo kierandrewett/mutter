@@ -24,6 +24,10 @@
 #include <linux/input-event-codes.h>
 #include <libinput.h>
 
+#ifdef HAVE_LIBINPUT_CONFIG
+#include <libinput-config.h>
+#endif
+
 #include "backends/native/meta-backend-native.h"
 #include "backends/native/meta-input-thread.h"
 #include "backends/native/meta-input-settings-native.h"
@@ -32,6 +36,10 @@ struct _MetaInputSettingsNative
 {
   MetaInputSettings parent_instance;
   MetaSeatImpl *seat_impl;
+
+#ifdef HAVE_LIBINPUT_CONFIG
+  struct libinput_config *libinput_config;
+#endif
 };
 
 G_DEFINE_FINAL_TYPE (MetaInputSettingsNative,
@@ -812,11 +820,46 @@ meta_input_settings_native_set_trackball_middle_click_emulation (MetaInputSettin
 }
 
 static void
+meta_input_settings_native_set_custom_settings (MetaInputSettings  *settings,
+                                                ClutterInputDevice *device)
+{
+#ifdef HAVE_LIBINPUT_CONFIG
+  MetaInputSettingsNative *input_settings_native;
+  struct libinput_device *libinput_device;
+
+  input_settings_native = META_INPUT_SETTINGS_NATIVE (settings);
+  if (!input_settings_native->libinput_config)
+    return;
+
+  libinput_device = meta_input_device_native_get_libinput_device (device);
+  if (!libinput_device)
+    return;
+
+  libinput_config_apply_for_device (input_settings_native->libinput_config, libinput_device);
+#endif
+}
+
+static void
+meta_input_settings_native_dispose (GObject *object)
+{
+#ifdef HAVE_LIBINPUT_CONFIG
+  MetaInputSettingsNative *input_settings_native;
+
+  input_settings_native = META_INPUT_SETTINGS_NATIVE (object);
+
+  libinput_config_unref (input_settings_native->libinput_config);
+#endif
+
+  G_OBJECT_CLASS (meta_input_settings_native_parent_class)->dispose (object);
+}
+
+static void
 meta_input_settings_native_class_init (MetaInputSettingsNativeClass *klass)
 {
   MetaInputSettingsClass *input_settings_class = META_INPUT_SETTINGS_CLASS (klass);
   GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
+  object_class->dispose = meta_input_settings_native_dispose;
   object_class->set_property = meta_input_settings_native_set_property;
   object_class->get_property = meta_input_settings_native_get_property;
 
@@ -854,6 +897,8 @@ meta_input_settings_native_class_init (MetaInputSettingsNativeClass *klass)
   input_settings_class->set_touchpad_middle_click_emulation = meta_input_settings_native_set_touchpad_middle_click_emulation;
   input_settings_class->set_trackball_middle_click_emulation = meta_input_settings_native_set_trackball_middle_click_emulation;
 
+  input_settings_class->set_custom_settings = meta_input_settings_native_set_custom_settings;
+
   input_settings_class->has_two_finger_scroll = meta_input_settings_native_has_two_finger_scroll;
 
   props[PROP_SEAT_IMPL] =
@@ -866,9 +911,39 @@ meta_input_settings_native_class_init (MetaInputSettingsNativeClass *klass)
   g_object_class_install_properties (object_class, N_PROPS, props);
 }
 
+#ifdef HAVE_LIBINPUT_CONFIG
+static void
+meta_libinput_config_log_handler (enum libinput_config_log_priority   priority,
+                                  const char                         *message)
+{
+  int message_length = strlen (message);
+
+  if (priority >= LIBINPUT_CONFIG_LOG_PRIORITY_ERROR)
+    g_critical ("libinput-config: %.*s", message_length, message);
+  else if (priority >= LIBINPUT_CONFIG_LOG_PRIORITY_WARNING)
+    g_warning ("libinput-config: %.*s", message_length, message);
+  else if (priority >= LIBINPUT_CONFIG_LOG_PRIORITY_INFO)
+    g_info ("libinput-config: %.*s", message_length, message);
+  else
+    meta_topic (META_DEBUG_INPUT, "libinput-config: %.*s", message_length, message);
+}
+#endif
+
 static void
 meta_input_settings_native_init (MetaInputSettingsNative *settings)
 {
+#ifdef HAVE_LIBINPUT_CONFIG
+  {
+    struct libinput_config_builder *builder;
+
+    builder = libinput_config_builder_new ();
+    libinput_config_builder_set_log_handler(builder, meta_libinput_config_log_handler);
+    libinput_config_builder_set_log_priority (builder, LIBINPUT_CONFIG_LOG_PRIORITY_DEBUG);
+    libinput_config_builder_add_default_paths (builder);
+    settings->libinput_config = libinput_config_new (builder);
+    libinput_config_builder_unref (builder);
+  }
+#endif
 }
 
 MetaInputSettings *

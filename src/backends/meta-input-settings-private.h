@@ -162,6 +162,9 @@ struct _MetaInputSettingsClass
                                       ClutterInputDevice *device);
   gboolean (* is_pointing_stick_device) (MetaInputSettings  *settings,
                                          ClutterInputDevice *device);
+
+  void (* set_custom_settings) (MetaInputSettings  *settings,
+                                ClutterInputDevice *device);
 };
 
 void meta_input_settings_maybe_save_numlock_state (MetaInputSettings *input_settings,
