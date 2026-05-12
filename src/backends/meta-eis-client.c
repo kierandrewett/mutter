@@ -226,6 +226,7 @@ configure_rel (MetaEisClient     *client,
   eis_device_configure_capability (eis_device, EIS_DEVICE_CAP_POINTER);
   eis_device_configure_capability (eis_device, EIS_DEVICE_CAP_BUTTON);
   eis_device_configure_capability (eis_device, EIS_DEVICE_CAP_SCROLL);
+  eis_device_configure_capability (eis_device, EIS_DEVICE_CAP_GESTURES);
 }
 
 static void
@@ -785,6 +786,163 @@ handle_touch_up (MetaEisClient    *client,
 }
 
 static void
+handle_swipe_begin (MetaEisClient    *client,
+                    struct eis_event *event)
+{
+  struct eis_device *eis_device = eis_event_get_device (event);
+  MetaEisDevice *device = eis_device_get_user_data (eis_device);
+  uint32_t n_fingers;
+
+  n_fingers = eis_event_swipe_get_finger_count (event);
+
+  clutter_virtual_input_device_notify_swipe_gesture (device->device,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                                                     n_fingers,
+                                                     0.0, 0.0);
+}
+
+static void
+handle_swipe_update (MetaEisClient    *client,
+                     struct eis_event *event)
+{
+  struct eis_device *eis_device = eis_event_get_device (event);
+  MetaEisDevice *device = eis_device_get_user_data (eis_device);
+  uint32_t n_fingers;
+  double dx, dy;
+
+  n_fingers = eis_event_swipe_get_finger_count (event);
+  dx = eis_event_swipe_get_dx (event);
+  dy = eis_event_swipe_get_dy (event);
+
+  clutter_virtual_input_device_notify_swipe_gesture (device->device,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE,
+                                                     n_fingers,
+                                                     dx, dy);
+}
+
+static void
+handle_swipe_end (MetaEisClient    *client,
+                  struct eis_event *event)
+{
+  struct eis_device *eis_device = eis_event_get_device (event);
+  MetaEisDevice *device = eis_device_get_user_data (eis_device);
+  uint32_t n_fingers;
+  ClutterTouchpadGesturePhase phase;
+
+  n_fingers = eis_event_swipe_get_finger_count (event);
+  phase = eis_event_swipe_get_is_cancelled (event)
+    ? CLUTTER_TOUCHPAD_GESTURE_PHASE_CANCEL
+    : CLUTTER_TOUCHPAD_GESTURE_PHASE_END;
+
+  clutter_virtual_input_device_notify_swipe_gesture (device->device,
+                                                     g_get_monotonic_time (),
+                                                     phase,
+                                                     n_fingers,
+                                                     0.0, 0.0);
+}
+
+static void
+handle_pinch_begin (MetaEisClient    *client,
+                    struct eis_event *event)
+{
+  struct eis_device *eis_device = eis_event_get_device (event);
+  MetaEisDevice *device = eis_device_get_user_data (eis_device);
+  uint32_t n_fingers;
+
+  n_fingers = eis_event_pinch_get_finger_count (event);
+
+  clutter_virtual_input_device_notify_pinch_gesture (device->device,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                                                     n_fingers,
+                                                     0.0, 0.0,
+                                                     1.0, 0.0);
+}
+
+static void
+handle_pinch_update (MetaEisClient    *client,
+                     struct eis_event *event)
+{
+  struct eis_device *eis_device = eis_event_get_device (event);
+  MetaEisDevice *device = eis_device_get_user_data (eis_device);
+  uint32_t n_fingers;
+  double dx, dy, scale, rotation;
+
+  n_fingers = eis_event_pinch_get_finger_count (event);
+  dx = eis_event_pinch_get_dx (event);
+  dy = eis_event_pinch_get_dy (event);
+  scale = eis_event_pinch_get_scale (event);
+  rotation = eis_event_pinch_get_rotation (event);
+
+  clutter_virtual_input_device_notify_pinch_gesture (device->device,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE,
+                                                     n_fingers,
+                                                     dx, dy,
+                                                     scale, rotation);
+}
+
+static void
+handle_pinch_end (MetaEisClient    *client,
+                  struct eis_event *event)
+{
+  struct eis_device *eis_device = eis_event_get_device (event);
+  MetaEisDevice *device = eis_device_get_user_data (eis_device);
+  uint32_t n_fingers;
+  ClutterTouchpadGesturePhase phase;
+
+  n_fingers = eis_event_pinch_get_finger_count (event);
+  phase = eis_event_pinch_get_is_cancelled (event)
+    ? CLUTTER_TOUCHPAD_GESTURE_PHASE_CANCEL
+    : CLUTTER_TOUCHPAD_GESTURE_PHASE_END;
+
+  clutter_virtual_input_device_notify_pinch_gesture (device->device,
+                                                     g_get_monotonic_time (),
+                                                     phase,
+                                                     n_fingers,
+                                                     0.0, 0.0,
+                                                     1.0, 0.0);
+}
+
+static void
+handle_hold_begin (MetaEisClient    *client,
+                   struct eis_event *event)
+{
+  struct eis_device *eis_device = eis_event_get_device (event);
+  MetaEisDevice *device = eis_device_get_user_data (eis_device);
+  uint32_t n_fingers;
+
+  n_fingers = eis_event_hold_get_finger_count (event);
+
+  clutter_virtual_input_device_notify_hold_gesture (device->device,
+                                                    g_get_monotonic_time (),
+                                                    CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                                                    n_fingers);
+}
+
+static void
+handle_hold_end (MetaEisClient    *client,
+                 struct eis_event *event)
+{
+  struct eis_device *eis_device = eis_event_get_device (event);
+  MetaEisDevice *device = eis_device_get_user_data (eis_device);
+  uint32_t n_fingers;
+  ClutterTouchpadGesturePhase phase;
+
+  n_fingers = eis_event_hold_get_finger_count (event);
+  phase = eis_event_hold_get_is_cancelled (event)
+    ? CLUTTER_TOUCHPAD_GESTURE_PHASE_CANCEL
+    : CLUTTER_TOUCHPAD_GESTURE_PHASE_END;
+
+  clutter_virtual_input_device_notify_hold_gesture (device->device,
+                                                    g_get_monotonic_time (),
+                                                    phase,
+                                                    n_fingers);
+}
+
+static void
 on_keymap_changed (MetaBackend *backend,
                    gpointer     data)
 {
@@ -1091,6 +1249,30 @@ meta_eis_client_process_event (MetaEisClient    *client,
     case EIS_EVENT_TOUCH_UP:
       handle_touch_up (client, event);
       break;
+    case EIS_EVENT_SWIPE_BEGIN:
+      handle_swipe_begin (client, event);
+      break;
+    case EIS_EVENT_SWIPE_UPDATE:
+      handle_swipe_update (client, event);
+      break;
+    case EIS_EVENT_SWIPE_END:
+      handle_swipe_end (client, event);
+      break;
+    case EIS_EVENT_PINCH_BEGIN:
+      handle_pinch_begin (client, event);
+      break;
+    case EIS_EVENT_PINCH_UPDATE:
+      handle_pinch_update (client, event);
+      break;
+    case EIS_EVENT_PINCH_END:
+      handle_pinch_end (client, event);
+      break;
+    case EIS_EVENT_HOLD_BEGIN:
+      handle_hold_begin (client, event);
+      break;
+    case EIS_EVENT_HOLD_END:
+      handle_hold_end (client, event);
+      break;
     case EIS_EVENT_FRAME:
       /* FIXME: we should be accumulating the above events */
       break;
@@ -1173,6 +1355,7 @@ meta_eis_client_new (MetaEis           *eis,
       eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_POINTER_ABSOLUTE);
       eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_BUTTON);
       eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_SCROLL);
+      eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_GESTURES);
     }
 
   if (meta_eis_get_device_types (eis) & META_EIS_DEVICE_TYPE_TOUCHSCREEN)

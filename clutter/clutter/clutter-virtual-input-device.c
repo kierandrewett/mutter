@@ -59,9 +59,11 @@ clutter_virtual_input_device_notify_relative_motion (ClutterVirtualInputDevice *
                                                      double                     dx,
                                                      double                     dy)
 {
-  ClutterVirtualInputDeviceClass *klass =
-    CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+  ClutterVirtualInputDeviceClass *klass;
 
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
   klass->notify_relative_motion (virtual_device, time_us, dx, dy);
 }
 
@@ -71,9 +73,11 @@ clutter_virtual_input_device_notify_absolute_motion (ClutterVirtualInputDevice *
                                                      double                     x,
                                                      double                     y)
 {
-  ClutterVirtualInputDeviceClass *klass =
-    CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+  ClutterVirtualInputDeviceClass *klass;
 
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
   klass->notify_absolute_motion (virtual_device, time_us, x, y);
 }
 
@@ -83,9 +87,11 @@ clutter_virtual_input_device_notify_button (ClutterVirtualInputDevice *virtual_d
                                             uint32_t                   button,
                                             ClutterButtonState         button_state)
 {
-  ClutterVirtualInputDeviceClass *klass =
-    CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+  ClutterVirtualInputDeviceClass *klass;
 
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
   klass->notify_button (virtual_device, time_us, button, button_state);
 }
 
@@ -95,9 +101,11 @@ clutter_virtual_input_device_notify_key (ClutterVirtualInputDevice *virtual_devi
                                          uint32_t                   key,
                                          ClutterKeyState            key_state)
 {
-  ClutterVirtualInputDeviceClass *klass =
-    CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+  ClutterVirtualInputDeviceClass *klass;
 
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
   klass->notify_key (virtual_device, time_us, key, key_state);
 }
 
@@ -107,9 +115,11 @@ clutter_virtual_input_device_notify_keyval (ClutterVirtualInputDevice *virtual_d
                                             uint32_t                   keyval,
                                             ClutterKeyState            key_state)
 {
-  ClutterVirtualInputDeviceClass *klass =
-    CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+  ClutterVirtualInputDeviceClass *klass;
 
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
   klass->notify_keyval (virtual_device, time_us, keyval, key_state);
 }
 
@@ -119,9 +129,11 @@ clutter_virtual_input_device_notify_discrete_scroll (ClutterVirtualInputDevice *
                                                      ClutterScrollDirection     direction,
                                                      ClutterScrollSource        scroll_source)
 {
-  ClutterVirtualInputDeviceClass *klass =
-    CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+  ClutterVirtualInputDeviceClass *klass;
 
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
   klass->notify_discrete_scroll (virtual_device, time_us,
                                  direction, scroll_source);
 }
@@ -134,9 +146,11 @@ clutter_virtual_input_device_notify_scroll_continuous (ClutterVirtualInputDevice
                                                        ClutterScrollSource        scroll_source,
                                                        ClutterScrollFinishFlags   finish_flags)
 {
-  ClutterVirtualInputDeviceClass *klass =
-    CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+  ClutterVirtualInputDeviceClass *klass;
 
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
   klass->notify_scroll_continuous (virtual_device, time_us,
                                    dx, dy, scroll_source, finish_flags);
 }
@@ -148,13 +162,13 @@ clutter_virtual_input_device_notify_touch_down (ClutterVirtualInputDevice *virtu
                                                 double                     x,
                                                 double                     y)
 {
-  ClutterVirtualInputDeviceClass *klass =
-    CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+  ClutterVirtualInputDeviceClass *klass;
 
   g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
   g_return_if_fail (slot >= 0 &&
                     slot < CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS);
 
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
   klass->notify_touch_down (virtual_device, time_us,
                             slot, x, y);
 }
@@ -166,13 +180,13 @@ clutter_virtual_input_device_notify_touch_motion (ClutterVirtualInputDevice *vir
                                                   double                     x,
                                                   double                     y)
 {
-  ClutterVirtualInputDeviceClass *klass =
-    CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+  ClutterVirtualInputDeviceClass *klass;
 
   g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
   g_return_if_fail (slot >= 0 &&
                     slot < CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS);
 
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
   klass->notify_touch_motion (virtual_device, time_us,
                               slot, x, y);
 }
@@ -182,15 +196,68 @@ clutter_virtual_input_device_notify_touch_up (ClutterVirtualInputDevice *virtual
                                               uint64_t                   time_us,
                                               int                        slot)
 {
-  ClutterVirtualInputDeviceClass *klass =
-    CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+  ClutterVirtualInputDeviceClass *klass;
 
   g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
   g_return_if_fail (slot >= 0 &&
                     slot < CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS);
 
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
   klass->notify_touch_up (virtual_device, time_us,
                           slot);
+}
+
+void
+clutter_virtual_input_device_notify_swipe_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                   uint64_t                    time_us,
+                                                   ClutterTouchpadGesturePhase phase,
+                                                   uint32_t                    n_fingers,
+                                                   double                      dx,
+                                                   double                      dy)
+{
+  ClutterVirtualInputDeviceClass *klass;
+
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+
+  klass->notify_swipe_gesture (virtual_device, time_us, phase,
+                               n_fingers, dx, dy);
+}
+
+void
+clutter_virtual_input_device_notify_pinch_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                   uint64_t                    time_us,
+                                                   ClutterTouchpadGesturePhase phase,
+                                                   uint32_t                    n_fingers,
+                                                   double                      dx,
+                                                   double                      dy,
+                                                   double                      scale,
+                                                   double                      angle_delta)
+{
+  ClutterVirtualInputDeviceClass *klass;
+
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+
+  klass->notify_pinch_gesture (virtual_device, time_us, phase,
+                               n_fingers, dx, dy, scale, angle_delta);
+}
+
+void
+clutter_virtual_input_device_notify_hold_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                  uint64_t                    time_us,
+                                                  ClutterTouchpadGesturePhase phase,
+                                                  uint32_t                    n_fingers)
+{
+  ClutterVirtualInputDeviceClass *klass;
+
+  g_return_if_fail (CLUTTER_IS_VIRTUAL_INPUT_DEVICE (virtual_device));
+
+  klass = CLUTTER_VIRTUAL_INPUT_DEVICE_GET_CLASS (virtual_device);
+
+  klass->notify_hold_gesture (virtual_device, time_us, phase, n_fingers);
 }
 
 int

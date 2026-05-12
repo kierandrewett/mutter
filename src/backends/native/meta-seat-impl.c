@@ -1456,6 +1456,90 @@ meta_seat_impl_notify_touch_event_in_impl (MetaSeatImpl       *seat_impl,
   queue_event (seat_impl, event);
 }
 
+void
+meta_seat_impl_notify_swipe_gesture_in_impl (MetaSeatImpl                *seat_impl,
+                                             ClutterInputDevice          *input_device,
+                                             ClutterTouchpadGesturePhase  phase,
+                                             uint64_t                     time_us,
+                                             uint32_t                     n_fingers,
+                                             double                       dx,
+                                             double                       dy)
+{
+  MetaSeatImplPrivate *priv;
+  ClutterEvent *event;
+
+  priv = meta_seat_impl_get_instance_private (seat_impl);
+
+  event =
+    clutter_event_touchpad_swipe_new (CLUTTER_EVENT_NONE,
+                                      time_us,
+                                      input_device,
+                                      phase,
+                                      n_fingers,
+                                      priv->pointer_state,
+                                      GRAPHENE_POINT_INIT ((float) dx,
+                                                           (float) dy),
+                                      GRAPHENE_POINT_INIT ((float) dx,
+                                                           (float) dy));
+
+  queue_event (seat_impl, event);
+}
+
+void
+meta_seat_impl_notify_pinch_gesture_in_impl (MetaSeatImpl                *seat_impl,
+                                             ClutterInputDevice          *input_device,
+                                             ClutterTouchpadGesturePhase  phase,
+                                             uint64_t                     time_us,
+                                             uint32_t                     n_fingers,
+                                             double                       dx,
+                                             double                       dy,
+                                             double                       angle_delta,
+                                             double                       scale)
+{
+  MetaSeatImplPrivate *priv;
+  ClutterEvent *event;
+
+  priv = meta_seat_impl_get_instance_private (seat_impl);
+
+  event =
+    clutter_event_touchpad_pinch_new (CLUTTER_EVENT_NONE,
+                                      time_us,
+                                      input_device,
+                                      phase,
+                                      n_fingers,
+                                      priv->pointer_state,
+                                      GRAPHENE_POINT_INIT ((float) dx,
+                                                           (float) dy),
+                                      GRAPHENE_POINT_INIT ((float) dx,
+                                                           (float) dy),
+                                      (float) angle_delta,
+                                      (float) scale);
+
+  queue_event (seat_impl, event);
+}
+
+void
+meta_seat_impl_notify_hold_gesture_in_impl (MetaSeatImpl                *seat_impl,
+                                            ClutterInputDevice          *input_device,
+                                            ClutterTouchpadGesturePhase  phase,
+                                            uint64_t                     time_us,
+                                            uint32_t                     n_fingers)
+{
+  MetaSeatImplPrivate *priv;
+  ClutterEvent *event;
+
+  priv = meta_seat_impl_get_instance_private (seat_impl);
+
+  event = clutter_event_touchpad_hold_new (CLUTTER_EVENT_NONE,
+                                           time_us,
+                                           input_device,
+                                           phase,
+                                           n_fingers,
+                                           priv->pointer_state);
+
+  queue_event (seat_impl, event);
+}
+
 static void
 meta_seat_impl_constrain_pointer (MetaSeatImpl     *seat_impl,
                                   uint64_t          time_us,

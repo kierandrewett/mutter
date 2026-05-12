@@ -130,6 +130,187 @@ meta_test_remote_desktop_keyboard_layout (void)
   meta_wait_test_process (subprocess);
 }
 
+typedef struct
+{
+  ClutterEventType type;
+  ClutterTouchpadGesturePhase phase;
+  uint32_t n_fingers;
+  double dx;
+  double dy;
+  double scale;
+  double angle_delta;
+} GestureEventLog;
+
+static gboolean
+gesture_event_filter_cb (const ClutterEvent *event,
+                         ClutterActor       *event_actor,
+                         gpointer            user_data)
+{
+  GArray *gesture_events = user_data;
+  ClutterEventType type = clutter_event_type (event);
+
+  if (type == CLUTTER_TOUCHPAD_SWIPE ||
+      type == CLUTTER_TOUCHPAD_PINCH ||
+      type == CLUTTER_TOUCHPAD_HOLD)
+    {
+      GestureEventLog entry = { 0 };
+      double dx = 0, dy = 0;
+
+      entry.type = type;
+      entry.phase = clutter_event_get_gesture_phase (event);
+      entry.n_fingers =
+        clutter_event_get_touchpad_gesture_finger_count (event);
+      clutter_event_get_gesture_motion_delta (event, &dx, &dy);
+      entry.dx = dx;
+      entry.dy = dy;
+
+      if (type == CLUTTER_TOUCHPAD_PINCH)
+        {
+          entry.scale = clutter_event_get_gesture_pinch_scale (event);
+          entry.angle_delta =
+            clutter_event_get_gesture_pinch_angle_delta (event);
+        }
+
+      g_array_append_val (gesture_events, entry);
+    }
+
+  return CLUTTER_EVENT_PROPAGATE;
+}
+
+static void
+assert_gesture_event (GArray                      *events,
+                      int                          index,
+                      ClutterEventType             expected_type,
+                      ClutterTouchpadGesturePhase  expected_phase,
+                      uint32_t                     expected_n_fingers,
+                      double                       expected_dx,
+                      double                       expected_dy,
+                      double                       expected_scale,
+                      double                       expected_angle_delta)
+{
+  const GestureEventLog *entry;
+
+  g_assert_cmpint (index, <, (int) events->len);
+
+  entry = &g_array_index (events, GestureEventLog, index);
+  g_assert_cmpint (entry->type, ==, expected_type);
+  g_assert_cmpint (entry->phase, ==, expected_phase);
+  g_assert_cmpuint (entry->n_fingers, ==, expected_n_fingers);
+  g_assert_cmpfloat_with_epsilon (entry->dx, expected_dx, DBL_EPSILON);
+  g_assert_cmpfloat_with_epsilon (entry->dy, expected_dy, DBL_EPSILON);
+
+  if (expected_type == CLUTTER_TOUCHPAD_PINCH)
+    {
+      g_assert_cmpfloat_with_epsilon (entry->scale, expected_scale, DBL_EPSILON);
+      g_assert_cmpfloat_with_epsilon (entry->angle_delta, expected_angle_delta,
+                                      DBL_EPSILON);
+    }
+}
+
+static void
+meta_test_remote_desktop_gestures (void)
+{
+  g_autoptr (GSubprocess) subprocess = NULL;
+  g_autoptr (GArray) gesture_events = NULL;
+  guint filter_id;
+  int i;
+
+  gesture_events = g_array_new (FALSE, TRUE, sizeof (GestureEventLog));
+
+  filter_id = clutter_event_add_filter (NULL,
+                                        gesture_event_filter_cb,
+                                        NULL,
+                                        gesture_events);
+
+  subprocess = meta_launch_test_executable (G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                                            G_SUBPROCESS_FLAGS_STDIN_PIPE,
+                                            "mutter-remote-desktop-tests-client",
+                                            "gestures",
+                                            NULL);
+  meta_test_process_watch_commands (subprocess,
+                                    remote_desktop_test_client_command,
+                                    NULL);
+  meta_wait_test_process (subprocess);
+
+  clutter_event_remove_filter (filter_id);
+
+  i = 0;
+
+  /* Swipe gesture: begin, update, end (3 fingers) */
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_SWIPE,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                        3, 0.0, 0.0, 0.0, 0.0);
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_SWIPE,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE,
+                        3, 10.0, 20.0, 0.0, 0.0);
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_SWIPE,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_END,
+                        3, 0.0, 0.0, 0.0, 0.0);
+
+  /* Pinch gesture: begin, update, end (2 fingers) */
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_PINCH,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                        2, 0.0, 0.0, 1.0, 0.0);
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_PINCH,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE,
+                        2, 5.0, 5.0, 1.5, 45.0);
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_PINCH,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_END,
+                        2, 0.0, 0.0, 1.0, 0.0);
+
+  /* Hold gesture: begin, end (4 fingers) */
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_HOLD,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                        4, 0.0, 0.0, 0.0, 0.0);
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_HOLD,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_END,
+                        4, 0.0, 0.0, 0.0, 0.0);
+
+  /* Cancelled swipe gesture (3 fingers) */
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_SWIPE,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                        3, 0.0, 0.0, 0.0, 0.0);
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_SWIPE,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE,
+                        3, 1.0, 2.0, 0.0, 0.0);
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_SWIPE,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_CANCEL,
+                        3, 0.0, 0.0, 0.0, 0.0);
+
+  /* Cancelled pinch gesture (2 fingers) */
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_PINCH,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                        2, 0.0, 0.0, 1.0, 0.0);
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_PINCH,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_CANCEL,
+                        2, 0.0, 0.0, 1.0, 0.0);
+
+  /* Cancelled hold gesture (3 fingers) */
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_HOLD,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                        3, 0.0, 0.0, 0.0, 0.0);
+  assert_gesture_event (gesture_events, i++,
+                        CLUTTER_TOUCHPAD_HOLD,
+                        CLUTTER_TOUCHPAD_GESTURE_PHASE_CANCEL,
+                        3, 0.0, 0.0, 0.0, 0.0);
+
+  g_assert_cmpint (gesture_events->len, ==, i);
+}
+
 static void
 meta_test_remote_desktop_change_viewport (void)
 {
@@ -169,6 +350,8 @@ init_tests (void)
                    meta_test_remote_desktop_emit_after_unbind);
   g_test_add_func ("/backends/native/remote-desktop/keyboard-layout",
                    meta_test_remote_desktop_keyboard_layout);
+  g_test_add_func ("/backends/native/remote-desktop/gestures",
+                   meta_test_remote_desktop_gestures);
   g_test_add_func ("/backends/native/remote-desktop/change-viewport",
                    meta_test_remote_desktop_change_viewport);
 }

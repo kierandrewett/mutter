@@ -67,6 +67,14 @@ typedef struct _Event
     uint32_t key;
     gboolean is_press;
   } key;
+  struct {
+    uint32_t finger_count;
+    double dx;
+    double dy;
+    double scale;
+    double rotation;
+    gboolean is_cancelled;
+  } gesture;
 } Event;
 
 typedef struct _InputCaptureSession
@@ -264,6 +272,46 @@ record_event (InputCaptureSession *session,
     case EI_EVENT_KEYBOARD_KEY:
       g_assert_cmpint (event->key.key, ==, expected_event->key.key);
       break;
+    case EI_EVENT_SWIPE_BEGIN:
+    case EI_EVENT_PINCH_BEGIN:
+    case EI_EVENT_HOLD_BEGIN:
+      g_assert_cmpuint (event->gesture.finger_count, ==,
+                        expected_event->gesture.finger_count);
+      break;
+    case EI_EVENT_SWIPE_UPDATE:
+      g_assert_cmpuint (event->gesture.finger_count, ==,
+                        expected_event->gesture.finger_count);
+      g_assert_cmpfloat_with_epsilon (event->gesture.dx,
+                                      expected_event->gesture.dx,
+                                      DBL_EPSILON);
+      g_assert_cmpfloat_with_epsilon (event->gesture.dy,
+                                      expected_event->gesture.dy,
+                                      DBL_EPSILON);
+      break;
+    case EI_EVENT_PINCH_UPDATE:
+      g_assert_cmpuint (event->gesture.finger_count, ==,
+                        expected_event->gesture.finger_count);
+      g_assert_cmpfloat_with_epsilon (event->gesture.dx,
+                                      expected_event->gesture.dx,
+                                      DBL_EPSILON);
+      g_assert_cmpfloat_with_epsilon (event->gesture.dy,
+                                      expected_event->gesture.dy,
+                                      DBL_EPSILON);
+      g_assert_cmpfloat_with_epsilon (event->gesture.scale,
+                                      expected_event->gesture.scale,
+                                      DBL_EPSILON);
+      g_assert_cmpfloat_with_epsilon (event->gesture.rotation,
+                                      expected_event->gesture.rotation,
+                                      DBL_EPSILON);
+      break;
+    case EI_EVENT_SWIPE_END:
+    case EI_EVENT_PINCH_END:
+    case EI_EVENT_HOLD_END:
+      g_assert_cmpuint (event->gesture.finger_count, ==,
+                        expected_event->gesture.finger_count);
+      g_assert_cmpint (event->gesture.is_cancelled, ==,
+                       expected_event->gesture.is_cancelled);
+      break;
     case EI_EVENT_FRAME:
       break;
     default:
@@ -287,11 +335,13 @@ process_ei_event (InputCaptureSession *session,
         g_assert_true (ei_seat_has_capability (ei_seat, EI_DEVICE_CAP_KEYBOARD));
         g_assert_true (ei_seat_has_capability (ei_seat, EI_DEVICE_CAP_BUTTON));
         g_assert_true (ei_seat_has_capability (ei_seat, EI_DEVICE_CAP_SCROLL));
+        g_assert_true (ei_seat_has_capability (ei_seat, EI_DEVICE_CAP_GESTURES));
         ei_seat_bind_capabilities (ei_seat,
                                    EI_DEVICE_CAP_POINTER,
                                    EI_DEVICE_CAP_BUTTON,
                                    EI_DEVICE_CAP_SCROLL,
                                    EI_DEVICE_CAP_KEYBOARD,
+                                   EI_DEVICE_CAP_GESTURES,
                                    NULL);
         break;
       }
@@ -339,6 +389,71 @@ process_ei_event (InputCaptureSession *session,
                     &(Event) {
                       .type = EI_EVENT_KEYBOARD_KEY,
                       .key.key = ei_event_keyboard_get_key (ei_event),
+                    });
+      break;
+    case EI_EVENT_SWIPE_BEGIN:
+      record_event (session,
+                    &(Event) {
+                      .type = EI_EVENT_SWIPE_BEGIN,
+                      .gesture.finger_count = ei_event_swipe_get_finger_count (ei_event),
+                    });
+      break;
+    case EI_EVENT_SWIPE_UPDATE:
+      record_event (session,
+                    &(Event) {
+                      .type = EI_EVENT_SWIPE_UPDATE,
+                      .gesture.finger_count = ei_event_swipe_get_finger_count (ei_event),
+                      .gesture.dx = ei_event_swipe_get_dx (ei_event),
+                      .gesture.dy = ei_event_swipe_get_dy (ei_event),
+                    });
+      break;
+    case EI_EVENT_SWIPE_END:
+      record_event (session,
+                    &(Event) {
+                      .type = EI_EVENT_SWIPE_END,
+                      .gesture.finger_count = ei_event_swipe_get_finger_count (ei_event),
+                      .gesture.is_cancelled = ei_event_swipe_get_is_cancelled (ei_event),
+                    });
+      break;
+    case EI_EVENT_PINCH_BEGIN:
+      record_event (session,
+                    &(Event) {
+                      .type = EI_EVENT_PINCH_BEGIN,
+                      .gesture.finger_count = ei_event_pinch_get_finger_count (ei_event),
+                    });
+      break;
+    case EI_EVENT_PINCH_UPDATE:
+      record_event (session,
+                    &(Event) {
+                      .type = EI_EVENT_PINCH_UPDATE,
+                      .gesture.finger_count = ei_event_pinch_get_finger_count (ei_event),
+                      .gesture.dx = ei_event_pinch_get_dx (ei_event),
+                      .gesture.dy = ei_event_pinch_get_dy (ei_event),
+                      .gesture.scale = ei_event_pinch_get_scale (ei_event),
+                      .gesture.rotation = ei_event_pinch_get_rotation (ei_event),
+                    });
+      break;
+    case EI_EVENT_PINCH_END:
+      record_event (session,
+                    &(Event) {
+                      .type = EI_EVENT_PINCH_END,
+                      .gesture.finger_count = ei_event_pinch_get_finger_count (ei_event),
+                      .gesture.is_cancelled = ei_event_pinch_get_is_cancelled (ei_event),
+                    });
+      break;
+    case EI_EVENT_HOLD_BEGIN:
+      record_event (session,
+                    &(Event) {
+                      .type = EI_EVENT_HOLD_BEGIN,
+                      .gesture.finger_count = ei_event_hold_get_finger_count (ei_event),
+                    });
+      break;
+    case EI_EVENT_HOLD_END:
+      record_event (session,
+                    &(Event) {
+                      .type = EI_EVENT_HOLD_END,
+                      .gesture.finger_count = ei_event_hold_get_finger_count (ei_event),
+                      .gesture.is_cancelled = ei_event_hold_get_is_cancelled (ei_event),
                     });
       break;
     case EI_EVENT_FRAME:
@@ -949,6 +1064,127 @@ test_events (void)
 }
 
 static void
+test_gesture_events (void)
+{
+  InputCapture *input_capture;
+  InputCaptureSession *session;
+  g_autolist (Zone) zones = NULL;
+  Event expected_events[] = {
+    /* Pointer motion that triggers the barrier */
+    {
+      .type = EI_EVENT_POINTER_MOTION,
+      .motion = { .dx = -10.0, .dy = -10.0 },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_SWIPE_BEGIN,
+      .gesture = { .finger_count = 3 },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_SWIPE_UPDATE,
+      .gesture = { .finger_count = 3, .dx = 10.0, .dy = 5.0 },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_SWIPE_UPDATE,
+      .gesture = { .finger_count = 3, .dx = 20.0, .dy = 10.0 },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_SWIPE_END,
+      .gesture = { .finger_count = 3, .is_cancelled = FALSE },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_PINCH_BEGIN,
+      .gesture = { .finger_count = 2 },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_PINCH_UPDATE,
+      .gesture = { .finger_count = 2, .dx = 5.0, .dy = 5.0,
+                   .scale = 1.5, .rotation = 30.0 },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_PINCH_END,
+      .gesture = { .finger_count = 2, .is_cancelled = FALSE },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_HOLD_BEGIN,
+      .gesture = { .finger_count = 3 },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_HOLD_END,
+      .gesture = { .finger_count = 3, .is_cancelled = FALSE },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_HOLD_BEGIN,
+      .gesture = { .finger_count = 4 },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+    {
+      .type = EI_EVENT_HOLD_END,
+      .gesture = { .finger_count = 4, .is_cancelled = TRUE },
+    },
+    {
+      .type = EI_EVENT_FRAME,
+    },
+  };
+
+  input_capture = input_capture_new ();
+  session = input_capture_create_session (input_capture);
+
+  input_capture_session_connect_to_eis (session);
+  zones = input_capture_session_get_zones (session);
+  input_capture_session_add_barrier (session, 0, 0, 0, 600);
+
+  while (!session->has_pointer ||
+         !session->has_keyboard)
+    g_main_context_iteration (NULL, TRUE);
+
+  input_capture_session_enable (session);
+
+  set_expected_events (session,
+                       expected_events,
+                       G_N_ELEMENTS (expected_events));
+
+  write_state (session, "1");
+
+  while (session->next_event < session->n_expected_events)
+    g_main_context_iteration (NULL, TRUE);
+
+  input_capture_session_close (session);
+  input_capture_free (input_capture);
+}
+
+static void
 test_a11y (void)
 {
   InputCapture *input_capture;
@@ -1101,6 +1337,7 @@ static const struct
   { "clear-barriers", test_clear_barriers, },
   { "cancel-keybinding", test_cancel_keybinding, },
   { "events", test_events, },
+  { "gesture-events", test_gesture_events, },
   { "a11y", test_a11y, },
   { "disconnect", test_disconnect, },
 };

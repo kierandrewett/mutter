@@ -104,6 +104,10 @@ struct _MetaInputCaptureSession
   gboolean cancel_requested;
   unsigned int buttons_pressed;
   unsigned int keys_pressed;
+
+  struct eis_swipe *eis_swipe;
+  struct eis_pinch *eis_pinch;
+  struct eis_hold *eis_hold;
 };
 
 static void initable_init_iface (GInitableIface *iface);
@@ -180,6 +184,7 @@ setup_client (MetaInputCaptureSession *session,
   eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_BUTTON);
   eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_SCROLL);
   eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_KEYBOARD);
+  eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_GESTURES);
   eis_seat_add (eis_seat);
 
   session->eis_seat = eis_seat;
@@ -221,6 +226,7 @@ ensure_eis_pointer (MetaInputCaptureSession *session)
   eis_device_configure_capability (eis_pointer, EIS_DEVICE_CAP_POINTER);
   eis_device_configure_capability (eis_pointer, EIS_DEVICE_CAP_BUTTON);
   eis_device_configure_capability (eis_pointer, EIS_DEVICE_CAP_SCROLL);
+  eis_device_configure_capability (eis_pointer, EIS_DEVICE_CAP_GESTURES);
   ensure_eis_pointer_regions (session, eis_pointer);
   eis_device_add (eis_pointer);
   eis_device_resume (eis_pointer);
@@ -318,6 +324,10 @@ clear_eis_pointer (MetaInputCaptureSession *session)
 {
   if (!session->eis_pointer)
     return;
+
+  g_clear_pointer (&session->eis_swipe, eis_swipe_unref);
+  g_clear_pointer (&session->eis_pinch, eis_pinch_unref);
+  g_clear_pointer (&session->eis_hold, eis_hold_unref);
 
   eis_device_remove (session->eis_pointer);
   g_clear_pointer (&session->eis_pointer, eis_device_unref);
@@ -1557,6 +1567,146 @@ meta_input_capture_session_process_event (MetaInputCaptureSession *session,
                                false);
       eis_device_frame (session->eis_keyboard, eis_now (session->eis));
       break;
+    case CLUTTER_TOUCHPAD_SWIPE:
+      {
+        ClutterTouchpadGesturePhase phase;
+        uint32_t fingers;
+
+        if (!session->eis_pointer)
+          return TRUE;
+
+        phase = clutter_event_get_gesture_phase (event);
+        fingers = clutter_event_get_touchpad_gesture_finger_count (event);
+
+        switch (phase)
+          {
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN:
+            g_clear_pointer (&session->eis_swipe, eis_swipe_unref);
+            session->eis_swipe = eis_device_swipe_new (session->eis_pointer,
+                                                       fingers);
+            eis_swipe_begin (session->eis_swipe);
+            eis_device_frame (session->eis_pointer, eis_now (session->eis));
+            break;
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE:
+            if (session->eis_swipe)
+              {
+                clutter_event_get_gesture_motion_delta (event, &dx, &dy);
+                eis_swipe_update (session->eis_swipe, dx, dy);
+                eis_device_frame (session->eis_pointer, eis_now (session->eis));
+              }
+            break;
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_END:
+            if (session->eis_swipe)
+              {
+                eis_swipe_end (session->eis_swipe);
+                eis_device_frame (session->eis_pointer, eis_now (session->eis));
+                g_clear_pointer (&session->eis_swipe, eis_swipe_unref);
+              }
+            break;
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_CANCEL:
+            if (session->eis_swipe)
+              {
+                eis_swipe_cancel (session->eis_swipe);
+                eis_device_frame (session->eis_pointer, eis_now (session->eis));
+                g_clear_pointer (&session->eis_swipe, eis_swipe_unref);
+              }
+            break;
+          }
+        break;
+      }
+    case CLUTTER_TOUCHPAD_PINCH:
+      {
+        ClutterTouchpadGesturePhase phase;
+        uint32_t fingers;
+
+        if (!session->eis_pointer)
+          return TRUE;
+
+        phase = clutter_event_get_gesture_phase (event);
+        fingers = clutter_event_get_touchpad_gesture_finger_count (event);
+
+        switch (phase)
+          {
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN:
+            g_clear_pointer (&session->eis_pinch, eis_pinch_unref);
+            session->eis_pinch = eis_device_pinch_new (session->eis_pointer,
+                                                       fingers);
+            eis_pinch_begin (session->eis_pinch);
+            eis_device_frame (session->eis_pointer, eis_now (session->eis));
+            break;
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE:
+            if (session->eis_pinch)
+              {
+                double scale, angle;
+
+                clutter_event_get_gesture_motion_delta (event, &dx, &dy);
+                scale = clutter_event_get_gesture_pinch_scale (event);
+                angle = clutter_event_get_gesture_pinch_angle_delta (event);
+                eis_pinch_update (session->eis_pinch, dx, dy, scale, angle);
+                eis_device_frame (session->eis_pointer, eis_now (session->eis));
+              }
+            break;
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_END:
+            if (session->eis_pinch)
+              {
+                eis_pinch_end (session->eis_pinch);
+                eis_device_frame (session->eis_pointer, eis_now (session->eis));
+                g_clear_pointer (&session->eis_pinch, eis_pinch_unref);
+              }
+            break;
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_CANCEL:
+            if (session->eis_pinch)
+              {
+                eis_pinch_cancel (session->eis_pinch);
+                eis_device_frame (session->eis_pointer, eis_now (session->eis));
+                g_clear_pointer (&session->eis_pinch, eis_pinch_unref);
+              }
+            break;
+          }
+        break;
+      }
+    case CLUTTER_TOUCHPAD_HOLD:
+      {
+        ClutterTouchpadGesturePhase phase;
+        uint32_t fingers;
+
+        if (!session->eis_pointer)
+          return TRUE;
+
+        phase = clutter_event_get_gesture_phase (event);
+        fingers = clutter_event_get_touchpad_gesture_finger_count (event);
+
+        switch (phase)
+          {
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN:
+            g_clear_pointer (&session->eis_hold, eis_hold_unref);
+            session->eis_hold = eis_device_hold_new (session->eis_pointer,
+                                                     fingers);
+            eis_hold_begin (session->eis_hold);
+            eis_device_frame (session->eis_pointer, eis_now (session->eis));
+            break;
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE:
+            /* Hold gestures have no update */
+            break;
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_END:
+            if (session->eis_hold)
+              {
+                eis_hold_end (session->eis_hold);
+                eis_device_frame (session->eis_pointer, eis_now (session->eis));
+                g_clear_pointer (&session->eis_hold, eis_hold_unref);
+              }
+            break;
+          case CLUTTER_TOUCHPAD_GESTURE_PHASE_CANCEL:
+            if (session->eis_hold)
+              {
+                eis_hold_cancel (session->eis_hold);
+                eis_device_frame (session->eis_pointer, eis_now (session->eis));
+                g_clear_pointer (&session->eis_hold, eis_hold_unref);
+              }
+            break;
+          }
+        break;
+      }
     default:
       return FALSE;
     }

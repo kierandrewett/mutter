@@ -465,6 +465,88 @@ meta_test_input_capture_events (void)
 }
 
 static void
+meta_test_input_capture_gesture_events (void)
+{
+  MetaBackend *backend = meta_context_get_backend (test_context);
+  ClutterSeat *seat = meta_backend_get_default_seat (backend);
+  g_autoptr (MetaVirtualMonitor) virtual_monitor = NULL;
+  g_autoptr (ClutterVirtualInputDevice) virtual_pointer = NULL;
+  g_autoptr (ClutterVirtualInputDevice) virtual_keyboard = NULL;
+  InputCaptureTestClient *test_client;
+
+  virtual_monitor = meta_create_test_monitor (test_context, 800, 600, 20.0);
+
+  virtual_pointer = clutter_seat_create_virtual_device (seat,
+                                                        CLUTTER_POINTER_DEVICE);
+  clutter_virtual_input_device_notify_absolute_motion (virtual_pointer,
+                                                       g_get_monotonic_time (),
+                                                       10.0, 10.0);
+  virtual_keyboard = clutter_seat_create_virtual_device (seat,
+                                                         CLUTTER_KEYBOARD_DEVICE);
+
+  test_client = input_capture_test_client_new ("gesture-events");
+  input_capture_test_client_wait_for_state (test_client, "1");
+
+  /* Hit the barrier to activate the input capture */
+  clutter_virtual_input_device_notify_relative_motion (virtual_pointer,
+                                                       g_get_monotonic_time (),
+                                                       -20.0, -20.0);
+
+  clutter_virtual_input_device_notify_swipe_gesture (virtual_pointer,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                                                     3, 0.0, 0.0);
+  clutter_virtual_input_device_notify_swipe_gesture (virtual_pointer,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE,
+                                                     3, 10.0, 5.0);
+  clutter_virtual_input_device_notify_swipe_gesture (virtual_pointer,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE,
+                                                     3, 20.0, 10.0);
+  clutter_virtual_input_device_notify_swipe_gesture (virtual_pointer,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_END,
+                                                     3, 0.0, 0.0);
+
+  clutter_virtual_input_device_notify_pinch_gesture (virtual_pointer,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                                                     2, 0.0, 0.0,
+                                                     1.0, 0.0);
+  clutter_virtual_input_device_notify_pinch_gesture (virtual_pointer,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_UPDATE,
+                                                     2, 5.0, 5.0,
+                                                     1.5, 30.0);
+  clutter_virtual_input_device_notify_pinch_gesture (virtual_pointer,
+                                                     g_get_monotonic_time (),
+                                                     CLUTTER_TOUCHPAD_GESTURE_PHASE_END,
+                                                     2, 0.0, 0.0,
+                                                     1.0, 0.0);
+
+  clutter_virtual_input_device_notify_hold_gesture (virtual_pointer,
+                                                    g_get_monotonic_time (),
+                                                    CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                                                    3);
+  clutter_virtual_input_device_notify_hold_gesture (virtual_pointer,
+                                                    g_get_monotonic_time (),
+                                                    CLUTTER_TOUCHPAD_GESTURE_PHASE_END,
+                                                    3);
+
+  clutter_virtual_input_device_notify_hold_gesture (virtual_pointer,
+                                                    g_get_monotonic_time (),
+                                                    CLUTTER_TOUCHPAD_GESTURE_PHASE_BEGIN,
+                                                    4);
+  clutter_virtual_input_device_notify_hold_gesture (virtual_pointer,
+                                                    g_get_monotonic_time (),
+                                                    CLUTTER_TOUCHPAD_GESTURE_PHASE_CANCEL,
+                                                    4);
+
+  input_capture_test_client_finish (test_client);
+}
+
+static void
 on_a11y_timeout_started (ClutterSeat                   *seat,
                          ClutterInputDevice            *device,
                          ClutterPointerA11yTimeoutType  timeout_type,
@@ -616,6 +698,8 @@ init_tests (void)
                    meta_test_input_capture_cancel_keybinding);
   g_test_add_func ("/backends/native/input-capture/events",
                    meta_test_input_capture_events);
+  g_test_add_func ("/backends/native/input-capture/gesture-events",
+                   meta_test_input_capture_gesture_events);
   g_test_add_func ("/backends/native/input-capture/a11y",
                    meta_test_input_capture_a11y);
   g_test_add_func ("/backends/native/input-capture/disconnect",

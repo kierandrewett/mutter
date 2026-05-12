@@ -96,6 +96,17 @@ typedef struct
   double y;
 } MetaVirtualEventTouch;
 
+typedef struct
+{
+  uint64_t time_us;
+  ClutterTouchpadGesturePhase phase;
+  uint32_t n_fingers;
+  double dx;
+  double dy;
+  double scale;
+  double angle_delta;
+} MetaVirtualEventGesture;
+
 G_DEFINE_TYPE (MetaVirtualInputDeviceNative,
                meta_virtual_input_device_native,
                CLUTTER_TYPE_VIRTUAL_INPUT_DEVICE)
@@ -971,6 +982,174 @@ meta_virtual_input_device_native_notify_touch_up (ClutterVirtualInputDevice *vir
   g_object_unref (task);
 }
 
+static gboolean
+notify_swipe_gesture_in_impl (GTask *task)
+{
+  MetaVirtualInputDeviceNative *virtual_native =
+    g_task_get_source_object (task);
+  MetaSeatNative *seat_native =
+    meta_virtual_input_device_native_get_seat_native (virtual_native);
+  MetaSeatImpl *seat = seat_native->impl;
+  MetaVirtualEventGesture *event = g_task_get_task_data (task);
+
+  if (event->time_us == CLUTTER_CURRENT_TIME)
+    event->time_us = g_get_monotonic_time ();
+
+  meta_seat_impl_notify_swipe_gesture_in_impl (seat,
+                                               virtual_native->impl_state->device,
+                                               event->phase,
+                                               event->time_us,
+                                               event->n_fingers,
+                                               event->dx,
+                                               event->dy);
+
+  g_task_return_boolean (task, TRUE);
+  return G_SOURCE_REMOVE;
+}
+
+static void
+meta_virtual_input_device_native_notify_swipe_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                       uint64_t                    time_us,
+                                                       ClutterTouchpadGesturePhase phase,
+                                                       uint32_t                    n_fingers,
+                                                       double                      dx,
+                                                       double                      dy)
+{
+  MetaVirtualEventGesture *event;
+  MetaVirtualInputDeviceNative *virtual_native =
+    META_VIRTUAL_INPUT_DEVICE_NATIVE (virtual_device);
+  MetaSeatNative *seat_native =
+    meta_virtual_input_device_native_get_seat_native (virtual_native);
+  GTask *task;
+
+  g_return_if_fail (virtual_native->impl_state != NULL);
+
+  event = g_new0 (MetaVirtualEventGesture, 1);
+  event->time_us = time_us;
+  event->phase = phase;
+  event->n_fingers = n_fingers;
+  event->dx = dx;
+  event->dy = dy;
+
+  task = g_task_new (virtual_device, NULL, NULL, NULL);
+  g_task_set_task_data (task, event, g_free);
+  meta_seat_impl_run_input_task (seat_native->impl, task,
+                                 (GSourceFunc) notify_swipe_gesture_in_impl);
+  g_object_unref (task);
+}
+
+static gboolean
+notify_pinch_gesture_in_impl (GTask *task)
+{
+  MetaVirtualInputDeviceNative *virtual_native =
+    g_task_get_source_object (task);
+  MetaSeatNative *seat_native =
+    meta_virtual_input_device_native_get_seat_native (virtual_native);
+  MetaSeatImpl *seat = seat_native->impl;
+  MetaVirtualEventGesture *event = g_task_get_task_data (task);
+
+  if (event->time_us == CLUTTER_CURRENT_TIME)
+    event->time_us = g_get_monotonic_time ();
+
+  meta_seat_impl_notify_pinch_gesture_in_impl (seat,
+                                               virtual_native->impl_state->device,
+                                               event->phase,
+                                               event->time_us,
+                                               event->n_fingers,
+                                               event->dx,
+                                               event->dy,
+                                               event->angle_delta,
+                                               event->scale);
+
+  g_task_return_boolean (task, TRUE);
+  return G_SOURCE_REMOVE;
+}
+
+static void
+meta_virtual_input_device_native_notify_pinch_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                       uint64_t                    time_us,
+                                                       ClutterTouchpadGesturePhase phase,
+                                                       uint32_t                    n_fingers,
+                                                       double                      dx,
+                                                       double                      dy,
+                                                       double                      scale,
+                                                       double                      angle_delta)
+{
+  MetaVirtualEventGesture *event;
+  MetaVirtualInputDeviceNative *virtual_native =
+    META_VIRTUAL_INPUT_DEVICE_NATIVE (virtual_device);
+  MetaSeatNative *seat_native =
+    meta_virtual_input_device_native_get_seat_native (virtual_native);
+  GTask *task;
+
+  g_return_if_fail (virtual_native->impl_state != NULL);
+
+  event = g_new0 (MetaVirtualEventGesture, 1);
+  event->time_us = time_us;
+  event->phase = phase;
+  event->n_fingers = n_fingers;
+  event->dx = dx;
+  event->dy = dy;
+  event->scale = scale;
+  event->angle_delta = angle_delta;
+
+  task = g_task_new (virtual_device, NULL, NULL, NULL);
+  g_task_set_task_data (task, event, g_free);
+  meta_seat_impl_run_input_task (seat_native->impl, task,
+                                 (GSourceFunc) notify_pinch_gesture_in_impl);
+  g_object_unref (task);
+}
+
+static gboolean
+notify_hold_gesture_in_impl (GTask *task)
+{
+  MetaVirtualInputDeviceNative *virtual_native =
+    g_task_get_source_object (task);
+  MetaSeatNative *seat_native =
+    meta_virtual_input_device_native_get_seat_native (virtual_native);
+  MetaSeatImpl *seat = seat_native->impl;
+  MetaVirtualEventGesture *event = g_task_get_task_data (task);
+
+  if (event->time_us == CLUTTER_CURRENT_TIME)
+    event->time_us = g_get_monotonic_time ();
+
+  meta_seat_impl_notify_hold_gesture_in_impl (seat,
+                                              virtual_native->impl_state->device,
+                                              event->phase,
+                                              event->time_us,
+                                              event->n_fingers);
+
+  g_task_return_boolean (task, TRUE);
+  return G_SOURCE_REMOVE;
+}
+
+static void
+meta_virtual_input_device_native_notify_hold_gesture (ClutterVirtualInputDevice  *virtual_device,
+                                                      uint64_t                    time_us,
+                                                      ClutterTouchpadGesturePhase phase,
+                                                      uint32_t                    n_fingers)
+{
+  MetaVirtualEventGesture *event;
+  MetaVirtualInputDeviceNative *virtual_native =
+    META_VIRTUAL_INPUT_DEVICE_NATIVE (virtual_device);
+  MetaSeatNative *seat_native =
+    meta_virtual_input_device_native_get_seat_native (virtual_native);
+  GTask *task;
+
+  g_return_if_fail (virtual_native->impl_state != NULL);
+
+  event = g_new0 (MetaVirtualEventGesture, 1);
+  event->time_us = time_us;
+  event->phase = phase;
+  event->n_fingers = n_fingers;
+
+  task = g_task_new (virtual_device, NULL, NULL, NULL);
+  g_task_set_task_data (task, event, g_free);
+  meta_seat_impl_run_input_task (seat_native->impl, task,
+                                 (GSourceFunc) notify_hold_gesture_in_impl);
+  g_object_unref (task);
+}
+
 static void
 meta_virtual_input_device_native_get_property (GObject    *object,
                                                guint       prop_id,
@@ -1126,6 +1305,9 @@ meta_virtual_input_device_native_class_init (MetaVirtualInputDeviceNativeClass *
   virtual_input_device_class->notify_touch_down = meta_virtual_input_device_native_notify_touch_down;
   virtual_input_device_class->notify_touch_motion = meta_virtual_input_device_native_notify_touch_motion;
   virtual_input_device_class->notify_touch_up = meta_virtual_input_device_native_notify_touch_up;
+  virtual_input_device_class->notify_swipe_gesture = meta_virtual_input_device_native_notify_swipe_gesture;
+  virtual_input_device_class->notify_pinch_gesture = meta_virtual_input_device_native_notify_pinch_gesture;
+  virtual_input_device_class->notify_hold_gesture = meta_virtual_input_device_native_notify_hold_gesture;
 
   obj_props[PROP_SLOT_BASE] = g_param_spec_uint ("slot-base", NULL, NULL,
                                                  0, G_MAXUINT, 0,
