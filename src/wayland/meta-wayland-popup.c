@@ -98,6 +98,12 @@ meta_wayland_popup_surface_get_surface (MetaWaylandPopupSurface *popup_surface)
   return META_WAYLAND_POPUP_SURFACE_GET_IFACE (popup_surface)->get_surface (popup_surface);
 }
 
+static gboolean
+meta_wayland_popup_surface_is_grabbing (MetaWaylandPopupSurface *popup_surface)
+{
+  return META_WAYLAND_POPUP_SURFACE_GET_IFACE (popup_surface)->is_grabbing (popup_surface);
+}
+
 static MetaWaylandSurface *
 popup_grab_get_focus_surface (MetaWaylandEventHandler *handler,
                               ClutterFocus            *focus,
@@ -249,15 +255,26 @@ meta_wayland_popup_grab_has_popups (MetaWaylandPopupGrab *grab)
   return !wl_list_empty (&grab->all_popups);
 }
 
+gboolean
+meta_wayland_popup_grab_matches_client (MetaWaylandPopupGrab *grab,
+                                        MetaWaylandSurface   *surface)
+{
+  return grab->grab_client == meta_wayland_surface_get_client (surface);
+}
+
 MetaWaylandSurface *
 meta_wayland_popup_grab_get_top_popup (MetaWaylandPopupGrab *grab)
 {
-  MetaWaylandPopup *popup;
+  MetaWaylandPopup *popup, *next;
 
-  g_assert (!wl_list_empty (&grab->all_popups));
-  popup = wl_container_of (grab->all_popups.next, popup, link);
+  wl_list_for_each_safe (popup, next, &grab->all_popups, link)
+    {
+      if (meta_wayland_popup_surface_is_grabbing (popup->popup_surface))
+        return meta_wayland_popup_surface_get_surface (popup->popup_surface);
+    }
 
-  return meta_wayland_popup_surface_get_surface (popup->popup_surface);
+  g_assert_not_reached ();
+  return NULL;
 }
 
 void
@@ -308,13 +325,7 @@ MetaWaylandPopup *
 meta_wayland_popup_create (MetaWaylandPopupSurface *popup_surface,
                            MetaWaylandPopupGrab    *grab)
 {
-  MetaWaylandSurface *surface =
-    meta_wayland_popup_surface_get_surface (popup_surface);
   MetaWaylandPopup *popup;
-
-  /* Don't allow creating popups if the grab has a different client. */
-  if (grab->grab_client != meta_wayland_surface_get_client (surface))
-    return NULL;
 
   popup = g_new0 (MetaWaylandPopup, 1);
   popup->grab = grab;

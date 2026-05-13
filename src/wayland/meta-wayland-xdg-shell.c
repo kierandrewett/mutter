@@ -134,6 +134,7 @@ struct _MetaWaylandXdgPopup
 
   uint32_t pending_reposition_token;
   gboolean pending_repositioned;
+  gboolean is_grabbing;
 
   MetaWaylandPopup *popup;
 
@@ -1285,6 +1286,19 @@ meta_wayland_xdg_popup_place (MetaWaylandXdgPopup *xdg_popup,
   meta_window_place_with_placement_rule (window, &scaled_placement_rule);
 }
 
+static gboolean
+is_surface_popup_in_grab (MetaWaylandSurface *surface)
+{
+  MetaWaylandXdgPopup *xdg_popup;
+
+  if (!META_IS_WAYLAND_XDG_POPUP (surface->role))
+    return FALSE;
+
+  xdg_popup = meta_wayland_xdg_popup_from_surface (surface);
+
+  return xdg_popup->popup != NULL;
+}
+
 static void
 finish_popup_setup (MetaWaylandXdgPopup *xdg_popup)
 {
@@ -1299,7 +1313,10 @@ finish_popup_setup (MetaWaylandXdgPopup *xdg_popup)
     meta_wayland_xdg_surface_get_wm_base_resource (xdg_surface);
   MetaWaylandSurface *surface =
     meta_wayland_surface_role_get_surface (surface_role);
+  MetaWaylandPopupSurface *popup_surface =
+    META_WAYLAND_POPUP_SURFACE (surface->role);
   MetaWaylandSurface *parent_surface;
+  MetaWaylandPopupGrab *popup_grab;
   MetaWaylandSeat *seat;
   uint32_t serial;
   MetaDisplay *display = display_from_surface (surface);
@@ -1345,6 +1362,7 @@ finish_popup_setup (MetaWaylandXdgPopup *xdg_popup)
         }
     }
 
+  xdg_popup->is_grabbing = seat != NULL;
   xdg_popup->parent_surface = parent_surface;
 
   if (xdg_popup->resource)
@@ -1366,35 +1384,9 @@ finish_popup_setup (MetaWaylandXdgPopup *xdg_popup)
                                               parent_window);
   meta_wayland_xdg_popup_place (xdg_popup, &placement_rule);
 
-  if (seat)
-    {
-      MetaWaylandPopupSurface *popup_surface;
-      MetaWaylandPopup *popup;
+  popup_grab = xdg_shell_client->popup_grab;
 
-      meta_window_focus (window, meta_display_get_current_time (display));
-      popup_surface = META_WAYLAND_POPUP_SURFACE (surface->role);
-
-      if (!xdg_shell_client->popup_grab)
-        {
-          xdg_shell_client->popup_grab =
-            meta_wayland_popup_grab_create (seat, popup_surface);
-        }
-
-      popup = meta_wayland_popup_create (popup_surface,
-                                         xdg_shell_client->popup_grab);
-
-      if (popup == NULL)
-        {
-          if (xdg_popup->resource)
-            xdg_popup_send_popup_done (xdg_popup->resource);
-
-          meta_wayland_shell_surface_destroy_window (shell_surface);
-          return;
-        }
-
-      xdg_popup->popup = popup;
-    }
-  else
+  if (!seat)
     {
       /* The keyboard focus semantics for non-grabbing xdg_wm_base popups
        * is pretty undefined. Same applies for subsurfaces, but in practice,
@@ -1405,6 +1397,40 @@ finish_popup_setup (MetaWaylandXdgPopup *xdg_popup)
        */
       window->input = FALSE;
     }
+
+  if (!seat && !popup_grab)
+    return;
+
+  if (popup_grab)
+    {
+      /* Don't allow creating popups if the grab has a different client. */
+      if (seat && !meta_wayland_popup_grab_matches_client (popup_grab, surface))
+        {
+          if (xdg_popup->resource)
+            xdg_popup_send_popup_done (xdg_popup->resource);
+
+          meta_wayland_shell_surface_destroy_window (shell_surface);
+          return;
+        }
+      else if (!seat && !is_surface_popup_in_grab (parent_surface))
+        {
+          /* Non-grabbing popups unrelated to the existing grab
+           * don't get their lifetime tracked
+           */
+          return;
+        }
+    }
+  else
+    {
+      g_assert (seat != NULL);
+      meta_window_focus (window, meta_display_get_current_time (display));
+
+      xdg_shell_client->popup_grab = popup_grab =
+        meta_wayland_popup_grab_create (seat, popup_surface);
+    }
+
+  g_assert (popup_grab != NULL);
+  xdg_popup->popup = meta_wayland_popup_create (popup_surface, popup_grab);
 }
 
 static void
@@ -1708,7 +1734,7 @@ meta_wayland_xdg_popup_dismiss (MetaWaylandPopupSurface *popup_surface)
   MetaWaylandSurface *top_popup;
 
   top_popup = meta_wayland_popup_get_top_popup (xdg_popup->popup);
-  if (surface != top_popup)
+  if (xdg_popup->is_grabbing && surface != top_popup)
     {
       wl_resource_post_error (xdg_wm_base_resource,
                               XDG_WM_BASE_ERROR_NOT_THE_TOPMOST_POPUP,
@@ -1748,6 +1774,14 @@ meta_wayland_xdg_popup_get_surface (MetaWaylandPopupSurface *popup_surface)
   return meta_wayland_surface_role_get_surface (surface_role);
 }
 
+static gboolean
+meta_wayland_xdg_popup_is_grabbing (MetaWaylandPopupSurface *popup_surface)
+{
+  MetaWaylandXdgPopup *xdg_popup = META_WAYLAND_XDG_POPUP (popup_surface);
+
+  return xdg_popup->is_grabbing;
+}
+
 static void
 popup_surface_iface_init (MetaWaylandPopupSurfaceInterface *iface)
 {
@@ -1755,6 +1789,7 @@ popup_surface_iface_init (MetaWaylandPopupSurfaceInterface *iface)
   iface->dismiss = meta_wayland_xdg_popup_dismiss;
   iface->finish = meta_wayland_xdg_popup_finish;
   iface->get_surface = meta_wayland_xdg_popup_get_surface;
+  iface->is_grabbing = meta_wayland_xdg_popup_is_grabbing;
 }
 
 static void
