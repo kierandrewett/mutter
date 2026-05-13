@@ -337,6 +337,8 @@ mutter_sources = [
   'core/meta-border.h',
   'core/meta-clipboard-manager.c',
   'core/meta-clipboard-manager.h',
+  'core/meta-primary-manager.c',
+  'core/meta-primary-manager.h',
   'core/meta-close-dialog.c',
   'core/meta-context-main.c',
   'core/meta-context-main.h',

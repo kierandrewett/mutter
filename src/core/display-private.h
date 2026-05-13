@@ -156,6 +156,12 @@ struct _MetaDisplay
   gchar *saved_clipboard_mimetype;
   MetaSelection *selection;
   GCancellable *saved_clipboard_cancellable;
+
+  MetaSelectionSource *primary_selection_source;
+  GBytes *saved_primary;
+  gchar *saved_primary_mimetype;
+  GCancellable *saved_primary_cancellable;
+  guint primary_expiry_id;
 };
 
 struct _MetaDisplayClass

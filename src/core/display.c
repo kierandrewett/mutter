@@ -51,6 +51,7 @@
 #include "core/events.h"
 #include "core/keybindings-private.h"
 #include "core/meta-clipboard-manager.h"
+#include "core/meta-primary-manager.h"
 #include "core/meta-workspace-manager-private.h"
 #include "core/util-private.h"
 #include "core/window-private.h"
@@ -870,6 +871,7 @@ meta_display_new (MetaContext  *context,
 
   display->selection = meta_selection_new (display);
   meta_clipboard_manager_init (display);
+  meta_primary_manager_init (display);
 
 
 #ifdef HAVE_XWAYLAND
@@ -884,8 +886,8 @@ meta_display_new (MetaContext  *context,
   if (x11_display_policy == META_X11_DISPLAY_POLICY_MANDATORY)
     {
       meta_display_init_x11 (display, NULL,
-                              (GAsyncReadyCallback) on_mandatory_x11_initialized,
-                              NULL);
+                             (GAsyncReadyCallback) on_mandatory_x11_initialized,
+                             NULL);
     }
 #endif /* HAVE_XWAYLAND */
   timestamp = meta_display_get_current_time_roundtrip (display);
@@ -1091,6 +1093,7 @@ meta_display_close (MetaDisplay *display,
   g_clear_object (&display->workspace_manager);
   g_clear_object (&display->sound_player);
 
+  meta_primary_manager_shutdown (display);
   meta_clipboard_manager_shutdown (display);
   g_clear_object (&display->selection);
   g_clear_object (&display->pad_action_mapper);
