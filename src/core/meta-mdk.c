@@ -148,7 +148,8 @@ maybe_launch_devkit (gpointer  dependency,
                                             NULL);
   if (!subprocess)
     {
-      g_warning ("Failed to launch devkit: %s", error->message);
+      g_prefix_error (&error, "Failed to launch devkit: ");
+      meta_context_terminate_with_error (context, g_steal_pointer (&error));
       return;
     }
 
