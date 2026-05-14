@@ -685,9 +685,16 @@ on_parent_surface_unmapped (MetaWaylandSurface  *parent_surface,
   MetaWaylandShellSurface *shell_surface =
     META_WAYLAND_SHELL_SURFACE (xdg_popup);
 
-  wl_resource_post_error (xdg_wm_base_resource,
-                          XDG_WM_BASE_ERROR_NOT_THE_TOPMOST_POPUP,
-                          "destroyed popup not top most popup");
+  /* Send error for grabbing popups */
+  if (xdg_popup->popup)
+    {
+      wl_resource_post_error (xdg_wm_base_resource,
+                              XDG_WM_BASE_ERROR_NOT_THE_TOPMOST_POPUP,
+                              "destroyed popup not top most popup");
+      meta_wayland_popup_dismiss (xdg_popup->popup);
+      xdg_popup->popup = NULL;
+    }
+
   xdg_popup->parent_surface = NULL;
 
   meta_wayland_shell_surface_destroy_window (shell_surface);
