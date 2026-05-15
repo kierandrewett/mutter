@@ -105,6 +105,7 @@ typedef struct _ClutterStageViewPrivate
   guint dirty_viewport   : 1;
   guint dirty_projection : 1;
   guint needs_update_devices : 1;
+  guint use_hw_color_pipeline : 1;
 } ClutterStageViewPrivate;
 
 G_DEFINE_TYPE_WITH_PRIVATE (ClutterStageView, clutter_stage_view, G_TYPE_OBJECT)
@@ -259,11 +260,14 @@ ensure_stage_view_offscreen_pipeline (ClutterStageView *view)
       cogl_pipeline_set_layer_matrix (pipeline, 0, &matrix);
     }
 
-  clutter_color_state_add_pipeline_transform (priv->color_state,
-                                              priv->output_color_state,
-                                              pipeline,
-                                              CLUTTER_COLOR_STATE_TRANSFORM_OPAQUE);
+  if (!priv->use_hw_color_pipeline)
+    {
 
+      clutter_color_state_add_pipeline_transform (priv->color_state,
+                                                    priv->output_color_state,
+                                                    pipeline,
+                                                    CLUTTER_COLOR_STATE_TRANSFORM_OPAQUE);
+    }
   g_set_object (&priv->offscreen_pipeline, g_steal_pointer (&pipeline));
 }
 
@@ -293,9 +297,12 @@ clutter_stage_view_invalidate_offscreen (ClutterStageView *view)
       clutter_stage_view_schedule_update (view);
     }
 
-  if (priv->transform == MTK_MONITOR_TRANSFORM_NORMAL &&
-      !clutter_color_state_needs_mapping (priv->color_state,
-                                          priv->output_color_state))
+  if (priv->transform == MTK_MONITOR_TRANSFORM_NORMAL
+    && (
+      priv->use_hw_color_pipeline ||
+       !clutter_color_state_needs_mapping (priv->color_state,
+                                           priv->output_color_state))
+      )
     {
       g_clear_object (&priv->offscreen_pipeline);
       g_clear_object (&priv->offscreen);
@@ -352,6 +359,29 @@ clutter_stage_view_set_output_color_state (ClutterStageView  *view,
                    obj_props[PROP_OUTPUT_COLOR_STATE],
                    &priv->output_color_state,
                    color_state);
+}
+
+void
+clutter_stage_view_set_use_hw_color_pipeline (ClutterStageView *view,
+                                              gboolean          use_hw)
+{
+  ClutterStageViewPrivate *priv =
+    clutter_stage_view_get_instance_private (view);
+
+  if (priv->use_hw_color_pipeline == !!use_hw)
+    return;
+
+  priv->use_hw_color_pipeline = !!use_hw;
+  clutter_stage_view_invalidate_offscreen (view);
+}
+
+gboolean
+clutter_stage_view_get_use_hw_color_pipeline (ClutterStageView *view)
+{
+  ClutterStageViewPrivate *priv =
+    clutter_stage_view_get_instance_private (view);
+
+  return priv->use_hw_color_pipeline;
 }
 
 static void

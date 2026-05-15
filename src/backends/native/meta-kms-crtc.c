@@ -134,6 +134,16 @@ meta_kms_crtc_set_is_leased (MetaKmsCrtc *crtc,
   crtc->is_leased = leased;
 }
 
+gboolean
+meta_kms_crtc_has_color_pipeline (MetaKmsCrtc *crtc)
+{
+  const MetaKmsCrtcState *state = &crtc->current_state;
+
+  return state->degamma.supported &&
+         state->ctm.supported &&
+         state->gamma.supported;
+}
+
 static void
 read_crtc_lut (MetaKmsCrtc        *crtc,
                MetaKmsImplDevice  *impl_device,
@@ -300,6 +310,8 @@ read_crtc_ctm (MetaKmsCrtc       *crtc,
   if (!prop_ctm->prop_id)
     return;
 
+  crtc_state->ctm.supported = TRUE;
+
   blob_id = prop_ctm->value;
   if (blob_id == 0)
     return;
@@ -317,8 +329,6 @@ read_crtc_ctm (MetaKmsCrtc       *crtc,
 
   drm_ctm = blob->data;
 
-  /* Allocate internal structure for CTM */
-  crtc_state->ctm.supported = TRUE;
   crtc_state->ctm.value = meta_ctm_new ();
 
   /* Copy the 3x3 matrix from KMS blob */

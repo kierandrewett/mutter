@@ -80,6 +80,8 @@ gboolean meta_kms_crtc_is_active (MetaKmsCrtc *crtc);
 
 gboolean meta_kms_crtc_is_leased (MetaKmsCrtc *crtc);
 
+gboolean meta_kms_crtc_has_color_pipeline (MetaKmsCrtc *crtc);
+
 void meta_kms_crtc_set_presentation_time (MetaKmsCrtc *crtc,
                                           int64_t      presentation_us);
 

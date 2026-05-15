@@ -189,4 +189,17 @@ void clutter_color_state_params_do_tone_mapping (ClutterColorState *color_state,
                                                  float             *data,
                                                  int                n_samples);
 
+CLUTTER_EXPORT
+float clutter_eotf_apply (ClutterEOTF eotf,
+                          float       input);
+
+CLUTTER_EXPORT
+float clutter_eotf_apply_inv (ClutterEOTF eotf,
+                              float       input);
+
+CLUTTER_EXPORT
+void clutter_color_state_params_get_color_space_mapping (ClutterColorStateParams *color_state_params,
+                                                         ClutterColorStateParams *target_color_state_params,
+                                                         graphene_matrix_t       *out_color_space_mapping);
+
 G_END_DECLS
