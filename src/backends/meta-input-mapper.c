@@ -88,11 +88,6 @@ struct _MetaMapperOutputInfo
   GList *input_devices;
 };
 
-struct _MappingHelper
-{
-  GArray *device_maps;
-};
-
 struct _DeviceMatch
 {
   MetaMonitor *monitor;
@@ -101,11 +96,9 @@ struct _DeviceMatch
 
 struct _DeviceCandidates
 {
-  MetaMapperInputInfo *input;
-
   GArray *matches; /* Array of DeviceMatch */
 
-  int best;
+  uint32_t best_score;
 };
 
 enum
@@ -300,23 +293,10 @@ mapper_output_info_clear_inputs (MetaMapperOutputInfo *output)
 }
 
 static void
-clear_candidates (DeviceCandidates *candidates)
+free_candidates (DeviceCandidates *candidates)
 {
   g_clear_pointer (&candidates->matches, g_array_unref);
-}
-
-static void
-mapping_helper_init (MappingHelper *helper)
-{
-  helper->device_maps = g_array_new (FALSE, FALSE, sizeof (DeviceCandidates));
-  g_array_set_clear_func (helper->device_maps,
-                          (GDestroyNotify) clear_candidates);
-}
-
-static void
-mapping_helper_release (MappingHelper *helper)
-{
-  g_array_unref (helper->device_maps);
+  g_free (candidates);
 }
 
 static gboolean
@@ -469,7 +449,7 @@ sort_by_score (DeviceMatch *match1,
 static void
 guess_candidates (MetaInputMapper     *mapper,
                   MetaMapperInputInfo *input,
-                  DeviceCandidates    *info)
+                  DeviceCandidates    *candidates)
 {
   GList *monitors, *l;
   gboolean builtin = FALSE;
@@ -522,10 +502,10 @@ guess_candidates (MetaInputMapper     *mapper,
         match.score |= 1 << META_MATCH_CONFIG;
 
       if (match.score > 0)
-        g_array_append_val (info->matches, match);
+        g_array_append_val (candidates->matches, match);
     }
 
-  if (info->matches->len == 0)
+  if (candidates->matches->len == 0)
     {
       if (clutter_input_device_get_device_type (input->device) ==
           CLUTTER_TOUCHSCREEN_DEVICE)
@@ -536,125 +516,97 @@ guess_candidates (MetaInputMapper     *mapper,
             meta_monitor_manager_get_builtin_monitor (mapper->monitor_manager);
 
           if (match.monitor != NULL)
-            g_array_append_val (info->matches, match);
+            g_array_append_val (candidates->matches, match);
         }
 
-      info->best = 0;
+      candidates->best_score = 0;
     }
   else
     {
       DeviceMatch *best;
 
-      g_array_sort (info->matches, (GCompareFunc) sort_by_score);
-      best = &g_array_index (info->matches, DeviceMatch, 0);
-      info->best = best->score;
+      g_array_sort (candidates->matches, (GCompareFunc) sort_by_score);
+      best = &g_array_index (candidates->matches, DeviceMatch, 0);
+      candidates->best_score = best->score;
     }
 }
 
-static void
-mapping_helper_add (MappingHelper       *helper,
-		    MetaMapperInputInfo *input,
-                    MetaInputMapper     *mapper)
+static DeviceCandidates *
+mapper_find_candidates (MetaInputMapper     *mapper,
+                        MetaMapperInputInfo *input)
 {
-  DeviceCandidates info = { 0, };
-  guint i, pos = 0;
+  DeviceCandidates *candidates = g_new0 (DeviceCandidates, 1);
 
-  info.input = input;
-  info.matches = g_array_new (FALSE, TRUE, sizeof (DeviceMatch));
+  candidates->matches = g_array_new (FALSE, TRUE, sizeof (DeviceMatch));
 
-  guess_candidates (mapper, input, &info);
+  guess_candidates (mapper, input, candidates);
 
-  for (i = 0; i < helper->device_maps->len; i++)
-    {
-      DeviceCandidates *elem;
-
-      elem = &g_array_index (helper->device_maps, DeviceCandidates, i);
-
-      if (elem->best > info.best)
-        pos = i;
-    }
-
-  if (pos >= helper->device_maps->len)
-    g_array_append_val (helper->device_maps, info);
-  else
-    g_array_insert_val (helper->device_maps, pos, info);
+  return candidates;
 }
 
 static void
-mapping_helper_apply (MappingHelper   *helper,
-                      MetaInputMapper *mapper)
+mapper_apply_candidates (MetaInputMapper     *mapper,
+                         MetaMapperInputInfo *input,
+                         DeviceCandidates    *candidates)
 {
-  guint i, j;
+  guint j;
 
-  /* Now, decide which input claims which output */
-  for (i = 0; i < helper->device_maps->len; i++)
+  g_debug ("Applying mapping  input device '%s', type %d",
+           clutter_input_device_get_device_name (input->device),
+           clutter_input_device_get_device_type (input->device));
+
+  for (j = 0; j < candidates->matches->len; j++)
     {
-      DeviceCandidates *info;
+      MetaLogicalMonitor *logical_monitor;
+      MetaMapperOutputInfo *output;
+      MetaMonitor *monitor;
+      DeviceMatch *match;
 
-      info = &g_array_index (helper->device_maps, DeviceCandidates, i);
-      g_debug ("Applying mapping %d to input device '%s', type %d", i,
-               clutter_input_device_get_device_name (info->input->device),
-               clutter_input_device_get_device_type (info->input->device));
+      match = &g_array_index (candidates->matches, DeviceMatch, j);
+      g_debug ("Output candidate '%s', score %x",
+               meta_monitor_get_display_name (match->monitor),
+               match->score);
 
-      for (j = 0; j < info->matches->len; j++)
-        {
-          MetaLogicalMonitor *logical_monitor;
-          MetaMapperOutputInfo *output;
-          MetaMonitor *monitor;
-          DeviceMatch *match;
+      monitor = match->monitor;
+      logical_monitor = meta_monitor_get_logical_monitor (monitor);
+      output = g_hash_table_lookup (mapper->output_devices,
+                                    logical_monitor);
 
-          match = &g_array_index (info->matches, DeviceMatch, j);
-          g_debug ("Output candidate '%s', score %x",
-                   meta_monitor_get_display_name (match->monitor),
-                   match->score);
+      if (!output)
+        continue;
 
-          monitor = match->monitor;
-          logical_monitor = meta_monitor_get_logical_monitor (monitor);
-          output = g_hash_table_lookup (mapper->output_devices,
-                                        logical_monitor);
-
-          if (!output)
-            continue;
-
-          g_debug ("Matched input '%s' with output '%s'",
-                   clutter_input_device_get_device_name (info->input->device),
-                   meta_monitor_get_display_name (match->monitor));
-          mapper_output_info_add_input (output, info->input, monitor);
-          break;
-        }
-
-      if (j >= info->matches->len)
-        mapper_input_info_set_output (info->input, NULL, NULL);
+      g_debug ("Matched input '%s' with output '%s'",
+               clutter_input_device_get_device_name (input->device),
+               meta_monitor_get_display_name (match->monitor));
+      mapper_output_info_add_input (output, input, monitor);
+      break;
     }
+
+  if (j >= candidates->matches->len)
+    mapper_input_info_set_output (input, NULL, NULL);
 }
 
 static void
 mapper_recalculate_candidates (MetaInputMapper *mapper)
 {
   MetaMapperInputInfo *input;
-  MappingHelper helper;
   GHashTableIter iter;
 
-  mapping_helper_init (&helper);
   g_hash_table_iter_init (&iter, mapper->input_devices);
 
   while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &input))
-    mapping_helper_add (&helper, input, mapper);
-
-  mapping_helper_apply (&helper, mapper);
-  mapping_helper_release (&helper);
+    mapper_recalculate_input (mapper, input);
 }
 
 static void
 mapper_recalculate_input (MetaInputMapper     *mapper,
                           MetaMapperInputInfo *input)
 {
-  MappingHelper helper;
+  DeviceCandidates *candidates;
 
-  mapping_helper_init (&helper);
-  mapping_helper_add (&helper, input, mapper);
-  mapping_helper_apply (&helper, mapper);
-  mapping_helper_release (&helper);
+  candidates = mapper_find_candidates (mapper, input);
+  mapper_apply_candidates (mapper, input, candidates);
+  free_candidates (candidates);
 }
 
 static void
