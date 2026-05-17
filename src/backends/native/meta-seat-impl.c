@@ -2968,7 +2968,13 @@ open_restricted (const char *path,
   if (!device_file)
     {
       g_warning ("Could not open device %s: %s", path, error->message);
-      return -1;
+
+      if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED))
+        return -EOPNOTSUPP;
+      else if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND))
+        return -ENOENT;
+      else
+        return -EPERM;
     }
 
   fd = meta_device_file_get_fd (device_file);
