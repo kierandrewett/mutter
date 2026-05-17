@@ -100,6 +100,25 @@ typedef struct _ClutterLuminance
   float mastering_max;
 } ClutterLuminance;
 
+/*
+ * Optional mastering display metadata, describing the color volume the
+ * content was actually authored for. Unlike the container colorimetry and
+ * luminance, these values are hints and may exceed the container volume
+ * (extended target volume).
+ */
+typedef struct _ClutterColorMasteringMetadata
+{
+  gboolean has_primaries;
+  ClutterPrimaries primaries;
+  gboolean has_luminance;
+  float min_lum;
+  float max_lum;
+  gboolean has_max_cll;
+  float max_cll;
+  gboolean has_max_fall;
+  float max_fall;
+} ClutterColorMasteringMetadata;
+
 typedef enum
 {
   CLUTTER_CICP_PRIMARIES_SRGB = 1,
@@ -161,6 +180,13 @@ ClutterColorState * clutter_color_state_params_new_from_primitives (ClutterConte
                                                                     ClutterLuminance    luminance);
 
 CLUTTER_EXPORT
+ClutterColorState * clutter_color_state_params_new_with_mastering (ClutterContext                      *context,
+                                                                   ClutterColorimetry                   colorimetry,
+                                                                   ClutterEOTF                          eotf,
+                                                                   ClutterLuminance                     luminance,
+                                                                   const ClutterColorMasteringMetadata *mastering);
+
+CLUTTER_EXPORT
 ClutterColorState * clutter_color_state_params_new_from_cicp (ClutterContext     *context,
                                                               const ClutterCicp  *cicp,
                                                               GError            **error);
@@ -173,6 +199,9 @@ const ClutterEOTF * clutter_color_state_params_get_eotf (ClutterColorStateParams
 
 CLUTTER_EXPORT
 const ClutterLuminance * clutter_color_state_params_get_luminance (ClutterColorStateParams *color_state_params);
+
+CLUTTER_EXPORT
+const ClutterColorMasteringMetadata * clutter_color_state_params_get_mastering_metadata (ClutterColorStateParams *color_state_params);
 
 CLUTTER_EXPORT
 const ClutterLuminance * clutter_eotf_get_default_luminance (ClutterEOTF eotf);
