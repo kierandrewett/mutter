@@ -1004,6 +1004,7 @@ struct _ClutterLayerNode
   CoglFramebuffer *offscreen;
 
   guint8 opacity;
+  gboolean skip_color_state_transform;
 };
 
 struct _ClutterLayerNodeClass
@@ -1062,7 +1063,8 @@ clutter_layer_node_post_draw (ClutterPaintNode    *node,
 
   fb = clutter_paint_context_get_framebuffer (paint_context);
 
-  if (!cogl_pipeline_has_capability (lnode->pipeline,
+  if (!lnode->skip_color_state_transform &&
+      !cogl_pipeline_has_capability (lnode->pipeline,
                                      CLUTTER_PIPELINE_CAPABILITY,
                                      CLUTTER_PIPELINE_CAPABILITY_COLOR_STATE))
     {
@@ -1369,6 +1371,11 @@ struct _ClutterBlurNode
   ClutterLayerNode parent_instance;
 
   ClutterBlur *blur;
+  CoglFramebuffer *source_framebuffer;
+  int source_x;
+  int source_y;
+  int source_width;
+  int source_height;
 };
 
 G_DEFINE_TYPE (ClutterBlurNode, clutter_blur_node, CLUTTER_TYPE_LAYER_NODE)
@@ -1380,8 +1387,30 @@ clutter_blur_node_post_draw (ClutterPaintNode    *node,
   ClutterPaintNodeClass *parent_class =
     CLUTTER_PAINT_NODE_CLASS (clutter_blur_node_parent_class);
   ClutterBlurNode *blur_node = CLUTTER_BLUR_NODE (node);
+  gboolean should_blur = TRUE;
 
-  clutter_blur_apply (blur_node->blur);
+  if (blur_node->source_framebuffer)
+    {
+      ClutterLayerNode *layer_node = CLUTTER_LAYER_NODE (node);
+      g_autoptr (GError) error = NULL;
+
+      should_blur =
+        cogl_framebuffer_blit (blur_node->source_framebuffer,
+                               layer_node->offscreen,
+                               blur_node->source_x,
+                               blur_node->source_y,
+                               0,
+                               0,
+                               blur_node->source_width,
+                               blur_node->source_height,
+                               &error);
+      if (!should_blur)
+        g_warning ("Failed to capture blur node framebuffer: %s",
+                   error->message);
+    }
+
+  if (should_blur)
+    clutter_blur_apply (blur_node->blur);
 
   parent_class->post_draw (node, paint_context);
 }
@@ -1392,6 +1421,7 @@ clutter_blur_node_finalize (ClutterPaintNode *node)
   ClutterBlurNode *blur_node = CLUTTER_BLUR_NODE (node);
 
   g_clear_pointer (&blur_node->blur, clutter_blur_free);
+  g_clear_object (&blur_node->source_framebuffer);
 
   CLUTTER_PAINT_NODE_CLASS (clutter_blur_node_parent_class)->finalize (node);
 }
@@ -1484,4 +1514,50 @@ clutter_blur_node_new (unsigned int width,
 
 out:
   return (ClutterPaintNode *) blur_node;
+}
+
+/**
+ * clutter_blur_node_new_from_framebuffer:
+ * @framebuffer: the source framebuffer
+ * @src_x: source x position in [method@Cogl.Framebuffer.blit] coordinates
+ * @src_y: source y position in [method@Cogl.Framebuffer.blit] coordinates
+ * @width: width of the source region
+ * @height: height of the source region
+ * @radius: radius (in pixels) of the blur
+ *
+ * Creates a new #ClutterBlurNode that captures a source framebuffer region
+ * instead of rendering child nodes into the blur layer.
+ *
+ * Return value: (transfer full): the newly created #ClutterBlurNode.
+ *   Use clutter_paint_node_unref() when done.
+ */
+ClutterPaintNode *
+clutter_blur_node_new_from_framebuffer (CoglFramebuffer *framebuffer,
+                                        int              src_x,
+                                        int              src_y,
+                                        unsigned int     width,
+                                        unsigned int     height,
+                                        float            radius)
+{
+  ClutterPaintNode *node;
+  ClutterBlurNode *blur_node;
+
+  g_return_val_if_fail (COGL_IS_FRAMEBUFFER (framebuffer), NULL);
+  g_return_val_if_fail (width > 0, NULL);
+  g_return_val_if_fail (height > 0, NULL);
+  g_return_val_if_fail (radius >= 0.0, NULL);
+
+  node = clutter_blur_node_new (width, height, radius);
+  if (!node)
+    return NULL;
+
+  blur_node = CLUTTER_BLUR_NODE (node);
+  blur_node->source_framebuffer = g_object_ref (framebuffer);
+  blur_node->source_x = src_x;
+  blur_node->source_y = src_y;
+  blur_node->source_width = width;
+  blur_node->source_height = height;
+  CLUTTER_LAYER_NODE (blur_node)->skip_color_state_transform = TRUE;
+
+  return node;
 }

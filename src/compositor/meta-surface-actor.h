@@ -46,6 +46,16 @@ void meta_surface_actor_set_opaque_region (MetaSurfaceActor *self,
                                            MtkRegion        *region);
 MtkRegion * meta_surface_actor_get_opaque_region (MetaSurfaceActor *self);
 
+void meta_surface_actor_set_background_blur_region (MetaSurfaceActor *self,
+                                                    MtkRegion        *region);
+void meta_surface_actor_paint_background_effects (MetaSurfaceActor    *self,
+                                                  ClutterPaintNode    *root_node,
+                                                  ClutterPaintContext *paint_context,
+                                                  ClutterActorBox     *content_box,
+                                                  int                  content_width,
+                                                  int                  content_height,
+                                                  MtkRegion           *clip_region);
+
 void meta_surface_actor_schedule_update (MetaSurfaceActor *self);
 
 void meta_surface_actor_process_damage (MetaSurfaceActor   *actor,
