@@ -1979,12 +1979,14 @@ meta_seat_impl_take_device (MetaSeatImpl       *seat_impl,
     device_is_tablet_switch (META_INPUT_DEVICE_NATIVE (device));
   is_pointer = device_type_is_pointer (type);
 
-  seat_impl->has_touchscreen |= is_touchscreen;
-  seat_impl->has_tablet_switch |= is_tablet_switch;
-  seat_impl->has_pointer |= is_pointer;
+  if (g_strcmp0 (clutter_input_device_get_device_name (device), "Virtual pointer device for seat") != 0) {
+    seat_impl->has_touchscreen |= is_touchscreen;
+    seat_impl->has_tablet_switch |= is_tablet_switch;
+    seat_impl->has_pointer |= is_pointer;
 
-  if (is_touchscreen || is_tablet_switch || is_pointer)
-    update_touch_mode (seat_impl);
+    if (is_touchscreen || is_tablet_switch || is_pointer)
+      update_touch_mode (seat_impl);
+  }
 
   if (type == CLUTTER_KEYBOARD_DEVICE)
     {
