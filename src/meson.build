@@ -13,7 +13,6 @@ mutter_lib_deps = [
 ]
 
 mutter_pkg_deps = [
-  cairo_dep,
   gio_unix_dep,
   glib_dep,
   gsettings_desktop_schemas_dep,
@@ -103,6 +102,7 @@ if have_xwayland
   ]
 
   mutter_pkg_private_deps += [
+    cairo_dep,
     xrandr_dep,
     xinerama_dep,
     xext_dep,
