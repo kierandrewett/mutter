@@ -52,7 +52,7 @@ _cogl_blit_texture_render_begin (CoglBlitData *data)
   CoglFramebuffer *fb;
   CoglPipeline *pipeline;
   unsigned int dst_width, dst_height;
-  GError *ignore_error = NULL;
+  g_autoptr (GError) ignore_error = NULL;
 
   offscreen = _cogl_offscreen_new_with_texture_full
     (data->dst_tex, COGL_OFFSCREEN_DISABLE_DEPTH_AND_STENCIL, 0 /* level */);
@@ -60,7 +60,6 @@ _cogl_blit_texture_render_begin (CoglBlitData *data)
   fb = COGL_FRAMEBUFFER (offscreen);
   if (!cogl_framebuffer_allocate (fb, &ignore_error))
     {
-      g_error_free (ignore_error);
       g_object_unref (fb);
       return FALSE;
     }
@@ -150,9 +149,10 @@ _cogl_blit_framebuffer_begin (CoglBlitData *data)
 {
   CoglContext *ctx = cogl_texture_get_context (data->src_tex);
   CoglDriver *driver = cogl_context_get_driver (ctx);
-  CoglOffscreen *dst_offscreen = NULL, *src_offscreen = NULL;
+  g_autoptr (CoglOffscreen) dst_offscreen = NULL;
+  g_autoptr (CoglOffscreen) src_offscreen = NULL;
   CoglFramebuffer *dst_fb, *src_fb;
-  GError *ignore_error = NULL;
+  g_autoptr (GError) ignore_error = NULL;
 
   /* We can only blit between FBOs if both textures have the same
      premult convention and the blit framebuffer extension is
@@ -167,10 +167,7 @@ _cogl_blit_framebuffer_begin (CoglBlitData *data)
 
   dst_fb = COGL_FRAMEBUFFER (dst_offscreen);
   if (!cogl_framebuffer_allocate (dst_fb, &ignore_error))
-    {
-      g_error_free (ignore_error);
-      goto error;
-    }
+    return FALSE;
 
   src_offscreen= _cogl_offscreen_new_with_texture_full
     (data->src_tex,
@@ -179,22 +176,12 @@ _cogl_blit_framebuffer_begin (CoglBlitData *data)
 
   src_fb = COGL_FRAMEBUFFER (src_offscreen);
   if (!cogl_framebuffer_allocate (src_fb, &ignore_error))
-    {
-      g_error_free (ignore_error);
-      goto error;
-    }
+    return FALSE;
 
-  data->src_fb = src_fb;
-  data->dest_fb = dst_fb;
+  data->src_fb = g_steal_pointer (&src_fb);
+  data->dest_fb = g_steal_pointer (&dst_fb);
 
   return TRUE;
-
-error:
-
-  g_clear_object (&dst_offscreen);
-  g_clear_object (&src_offscreen);
-
-  return FALSE;
 }
 
 static void
@@ -226,7 +213,7 @@ _cogl_blit_copy_tex_sub_image_begin (CoglBlitData *data)
 {
   CoglOffscreen *offscreen;
   CoglFramebuffer *fb;
-  GError *ignore_error = NULL;
+  g_autoptr (GError) ignore_error = NULL;
 
   /* This will only work if the target texture is a CoglTexture2D */
   if (!COGL_IS_TEXTURE_2D (data->dst_tex))
@@ -238,7 +225,6 @@ _cogl_blit_copy_tex_sub_image_begin (CoglBlitData *data)
   fb = COGL_FRAMEBUFFER (offscreen);
   if (!cogl_framebuffer_allocate (fb, &ignore_error))
     {
-      g_error_free (ignore_error);
       g_object_unref (fb);
       return FALSE;
     }
