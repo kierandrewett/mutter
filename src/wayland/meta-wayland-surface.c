@@ -539,6 +539,7 @@ meta_wayland_surface_state_merge_into (MetaWaylandSurfaceState *from,
 
       to->newly_attached = TRUE;
       to->buffer = g_steal_pointer (&from->buffer);
+      // Add thing to clear error status here I think
 
       g_clear_object (&to->texture);
       to->texture = g_steal_pointer (&from->texture);

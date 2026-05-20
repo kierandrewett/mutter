@@ -50,3 +50,8 @@ gboolean meta_drm_timeline_is_signaled (MetaDrmTimeline  *timeline,
                                         uint64_t          sync_point,
                                         gboolean         *is_signaled,
                                         GError          **error);
+
+int
+meta_drm_timeline_get_fence_error (MetaDrmTimeline *timeline,
+                                   int *fence_error);
+

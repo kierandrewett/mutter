@@ -88,6 +88,25 @@ meta_drm_timeline_get_property (GObject    *object,
       break;
     }
 }
+#define DRM_SYNCOBJ_QUERY_FLAGS_ERROR (1 << 1)
+
+int
+meta_drm_timeline_get_fence_error (MetaDrmTimeline *timeline, int *fence_error)
+{
+  int ret;
+
+  uint32_t handles = timeline->drm_syncobj;
+  uint64_t points;
+
+  ret = drmSyncobjQuery2(timeline->drm_syncobj_fd, &handles, &points, 1, DRM_SYNCOBJ_QUERY_FLAGS_ERROR);
+
+  if (ret < 0) // Negative return could mean feature is not available so it's possible nothing is wrong
+    return ret;
+
+  *fence_error = handles;
+  return 0;
+
+}
 
 static void
 meta_drm_timeline_set_property (GObject      *object,

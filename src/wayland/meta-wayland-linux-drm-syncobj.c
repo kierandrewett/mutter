@@ -188,6 +188,12 @@ meta_wayland_sync_timeline_get_eventfd (MetaWaylandSyncobjTimeline  *timeline,
                                         error);
 }
 
+int
+meta_wayland_sync_timeline_has_fence_error (MetaWaylandSyncobjTimeline *timeline, int *fence_error)
+{
+  return meta_drm_timeline_get_fence_error(timeline->drm_timeline, fence_error);
+}
+
 static void
 syncobj_surface_handle_destroy (struct wl_client   *client,
                                 struct wl_resource *resource)
