@@ -4,7 +4,7 @@ include:
     ref: '145b1bc7ef1702d2bd71584010d7113c6786a506'
   - project: 'Infrastructure/freedesktop-ci-templates'
     file: 'templates/ci-fairy.yml'
-    ref: 'aec7a6ce7bb38902c70641526f6611e27141784a'
+    ref: 'baa94a8f673dd1f11f81377106310752936d3672'
   - component: gitlab.gnome.org/GNOME/citemplates/release-service@master
     inputs:
       job-stage: deploy
