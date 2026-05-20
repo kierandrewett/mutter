@@ -272,7 +272,8 @@ are_all_modes_equally_sized (MetaOutputInfo *output_info)
         meta_crtc_mode_get_info (output_info->modes[i]);
 
       if (base->width != mode_info->width ||
-          base->height != mode_info->height)
+          base->height != mode_info->height ||
+          base->refresh_rate != mode_info->refresh_rate)
         return FALSE;
     }
 
