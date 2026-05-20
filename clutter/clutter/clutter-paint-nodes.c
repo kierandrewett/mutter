@@ -1249,12 +1249,12 @@ clutter_blit_node_draw (ClutterPaintNode    *node,
 
           cogl_framebuffer_blit (blit_node->src,
                                  framebuffer,
-                                 (int) op->op.texrect[0],
-                                 (int) op->op.texrect[1],
-                                 (int) op->op.texrect[4],
-                                 (int) op->op.texrect[5],
-                                 (int) op_width,
-                                 (int) op_height,
+                                 (int) floorf (op->op.texrect[0]),
+                                 (int) floorf (op->op.texrect[1]),
+                                 (int) floorf (op->op.texrect[4]),
+                                 (int) floorf (op->op.texrect[5]),
+                                 (int) ceilf (op_width),
+                                 (int) ceilf (op_height),
                                  &error);
 
           if (error)
