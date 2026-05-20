@@ -312,8 +312,10 @@ meta_wayland_input_attach_event_handler (MetaWaylandInput                *input,
                                 G_CALLBACK (on_grab_revocation_change),
                                 input);
     }
-
-  meta_wayland_input_invalidate_all_focus (input);
+  else
+    {
+      meta_wayland_input_invalidate_all_focus (input);
+    }
 
   return handler;
 }
