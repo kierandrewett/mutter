@@ -448,6 +448,23 @@ meta_test_monitor_dbus_get_state (void)
                       "show", "--modes", NULL);
   check_gdctl_output ("show-verbose",
                       "show", "--verbose", NULL);
+  check_gdctl_output ("show-current-mode",
+                      "show", "--current-mode", NULL);
+  check_gdctl_output ("show-current-mode-properties",
+                      "show", "--current-mode", "--properties", NULL);
+
+  check_gdctl_output ("show-json",
+                      "show", "--format=json", NULL);
+  check_gdctl_output ("show-properties-json",
+                      "show", "--properties", "--format=json", NULL);
+  check_gdctl_output ("show-modes-json",
+                      "show", "--modes", "--format=json", NULL);
+  check_gdctl_output ("show-verbose-json",
+                      "show", "--verbose", "--format=json", NULL);
+  check_gdctl_output ("show-current-mode-json",
+                      "show", "--current-mode", "--format=json", NULL);
+  check_gdctl_output ("show-current-mode-properties-json",
+                      "show", "--current-mode", "--properties", "--format=json", NULL);
 }
 
 static void

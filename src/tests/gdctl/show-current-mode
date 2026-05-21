@@ -1,0 +1,59 @@
+Monitors:
+├──DP-1 (MetaProduct's Inc. 14"):
+│   ├──Vendor: MetaProduct's Inc.
+│   ├──Product: MetaMonitor
+│   ├──Serial: 0x1012000
+│   ├──Current mode:
+│   │   ├──Name: 3840x2160@60.000
+│   │   ├──Resolution: 3840x2160
+│   │   ├──Refresh rate: 60.0
+│   │   ├──Preferred scale: 2.5
+│   │   └──Supported scales: (12)
+│   │       ├──1.0
+│   │       ├──1.25
+│   │       ├──1.3333333730697632
+│   │       ├──1.5
+│   │       ├──1.6666666269302368
+│   │       ├──2.0
+│   │       ├──2.5
+│   │       ├──2.6666667461395264
+│   │       ├──3.0
+│   │       ├──3.3333332538604736
+│   │       ├──3.75
+│   │       └──4.0
+│   └──Preferences:
+│       └──Backlight: None
+└──DP-2 (MetaProduct's Inc. 13"):
+    ├──Vendor: MetaProduct's Inc.
+    ├──Product: MetaMonitor
+    ├──Serial: 0x1012001
+    ├──Current mode:
+    │   ├──Name: 2560x1440@60.000
+    │   ├──Resolution: 2560x1440
+    │   ├──Refresh rate: 60.0
+    │   ├──Preferred scale: 1.6666666269302368
+    │   └──Supported scales: (7)
+    │       ├──1.0
+    │       ├──1.25
+    │       ├──1.3333333730697632
+    │       ├──1.6666666269302368
+    │       ├──2.0
+    │       ├──2.5
+    │       └──2.6666667461395264
+    └──Preferences:
+        └──Backlight: None
+Logical monitors:
+├──Logical monitor #1:
+│   ├──Monitors: (1)
+│   │   └──DP-1 (MetaProduct's Inc. 14")
+│   ├──Scale: 2.5
+│   ├──Position: (0, 0)
+│   ├──Transform: normal
+│   └──Primary: yes
+└──Logical monitor #2:
+    ├──Monitors: (1)
+    │   └──DP-2 (MetaProduct's Inc. 13")
+    ├──Scale: 1.6666666269302368
+    ├──Position: (1536, 0)
+    ├──Transform: normal
+    └──Primary: no
