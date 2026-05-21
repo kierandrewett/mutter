@@ -111,7 +111,7 @@ variables:
     - .skip-git-clone
   variables:
     FDO_DISTRIBUTION_VERSION: 44
-    BASE_TAG: '2026-04-16.0'
+    BASE_TAG: '2026-05-15.0'
     MUTTER_USER: 'meta-user'
     FDO_DISTRIBUTION_PACKAGES:
       accountsservice-devel
@@ -202,6 +202,10 @@ variables:
         --commit=8723146fca06edd5584d0a9e16668356af6ce308 \
         https://gitlab.gnome.org/GNOME/gtk.git \
         gtk-3-24
+
+      ./.gitlab-ci/install-meson-project.sh \
+        https://gitlab.freedesktop.org/libinput/libei.git \
+        1.6.0
 
       ./.gitlab-ci/install-common-dependencies.sh
 

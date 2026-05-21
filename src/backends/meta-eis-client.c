@@ -25,6 +25,7 @@
 #include "backends/meta-backend-private.h"
 #include "backends/meta-monitor-manager-private.h"
 #include "backends/native/meta-keymap-native.h"
+#include "clutter/clutter-event-private.h"
 #include "clutter/clutter-mutter.h"
 #include "mtk/mtk.h"
 
@@ -62,6 +63,7 @@ struct _MetaEisClient
   GHashTable *eis_devices; /* eis_device => MetaEisDevice*/
   MetaEisDevice *pointer_device;
   MetaEisDevice *keyboard_device;
+  MetaEisDevice *text_device;
   gulong keymap_changed_handler_id;
   gulong keymap_state_changed_handler_id;
   gboolean have_abs_pointer_devices;
@@ -109,6 +111,20 @@ notify_key (MetaEisDevice *device,
                                            g_get_monotonic_time (),
                                            key,
                                            state);
+}
+
+static void
+notify_keyval (MetaEisDevice *device,
+               uint32_t       keyval,
+               gboolean       is_press)
+{
+  ClutterKeyState state;
+
+  state = is_press ? CLUTTER_KEY_STATE_PRESSED : CLUTTER_KEY_STATE_RELEASED;
+  clutter_virtual_input_device_notify_keyval (device->device,
+                                              g_get_monotonic_time (),
+                                              keyval,
+                                              state);
 }
 
 static void
@@ -293,6 +309,14 @@ configure_keyboard (MetaEisClient     *client,
       eis_keymap_add (eis_keymap);
       eis_keymap_unref (eis_keymap);
     }
+}
+
+static void
+configure_text (MetaEisClient     *client,
+                struct eis_device *eis_device,
+                gpointer           user_data)
+{
+  eis_device_configure_capability (eis_device, EIS_DEVICE_CAP_TEXT);
 }
 
 static gboolean
@@ -671,6 +695,45 @@ handle_key (MetaEisClient    *client,
   notify_key (device, key, is_press);
 }
 
+static void
+handle_text_keysym (MetaEisClient    *client,
+                    struct eis_event *event)
+{
+  struct eis_device *eis_device = eis_event_get_device (event);
+  MetaEisDevice *device = eis_device_get_user_data (eis_device);
+  uint32_t keysym;
+  gboolean is_press;
+
+  keysym = eis_event_text_get_keysym (event);
+  is_press = eis_event_text_get_keysym_is_press (event);
+
+  notify_keyval (device, keysym, is_press);
+}
+
+static void
+handle_text_utf8 (MetaEisClient    *client,
+                  struct eis_event *event)
+{
+  MetaBackend *backend = meta_eis_get_backend (client->eis);
+  ClutterSeat *seat = meta_backend_get_default_seat (backend);
+  ClutterEvent *clutter_event;
+  const char *text;
+
+  text = eis_event_text_get_utf8 (event);
+  if (!text)
+    return;
+
+  clutter_event = clutter_event_im_new (CLUTTER_IM_COMMIT,
+                                        CLUTTER_EVENT_FLAG_INPUT_METHOD,
+                                        CLUTTER_CURRENT_TIME,
+                                        seat,
+                                        text,
+                                        0, 0, 0,
+                                        CLUTTER_PREEDIT_RESET_CLEAR);
+  clutter_event_put (clutter_event);
+  clutter_event_free (clutter_event);
+}
+
 static int
 acquire_slot (MetaEisDevice *device,
               uint32_t       eis_touch_id)
@@ -907,6 +970,7 @@ meta_eis_client_process_event (MetaEisClient    *client,
         struct eis_seat *eis_seat;
         gboolean wants_pointer_device;
         gboolean wants_keyboard_device;
+        gboolean wants_text_device;
         gboolean wants_abs_pointer_devices;
         gboolean wants_touch_devices;
 
@@ -920,6 +984,8 @@ meta_eis_client_process_event (MetaEisClient    *client,
           eis_event_seat_has_capability (event, EIS_DEVICE_CAP_POINTER_ABSOLUTE);
         wants_touch_devices =
           eis_event_seat_has_capability (event, EIS_DEVICE_CAP_TOUCH);
+        wants_text_device =
+          eis_event_seat_has_capability (event, EIS_DEVICE_CAP_TEXT);
 
         if (wants_pointer_device && !client->pointer_device)
           {
@@ -989,6 +1055,30 @@ meta_eis_client_process_event (MetaEisClient    *client,
                                     keymap);
           }
 
+        if (wants_text_device && !client->text_device)
+          {
+            meta_topic (META_DEBUG_EIS,
+                        "Seat %s bindings updated, creating text device",
+                        eis_seat_get_name (eis_seat));
+
+            client->text_device = add_device (client,
+                                              eis_seat,
+                                              CLUTTER_KEYBOARD_DEVICE,
+                                              "virtual text",
+                                              configure_text, NULL);
+          }
+        else if (!wants_text_device && client->text_device)
+          {
+            MetaEisDevice *text;
+
+            meta_topic (META_DEBUG_EIS,
+                        "Seat %s bindings updated, destroying text device",
+                        eis_seat_get_name (eis_seat));
+
+            text = g_steal_pointer (&client->text_device);
+            eis_device_remove (text->eis_device);
+          }
+
         if (wants_abs_pointer_devices && !client->have_abs_pointer_devices)
           {
             meta_topic (META_DEBUG_EIS,
@@ -1053,6 +1143,10 @@ meta_eis_client_process_event (MetaEisClient    *client,
             g_clear_signal_handler (&client->keymap_state_changed_handler_id,
                                     keymap);
           }
+        else if (client->text_device == device)
+          {
+            client->text_device = NULL;
+          }
 
         remove_device (client, eis_device, TRUE);
 
@@ -1090,6 +1184,12 @@ meta_eis_client_process_event (MetaEisClient    *client,
       break;
     case EIS_EVENT_TOUCH_UP:
       handle_touch_up (client, event);
+      break;
+    case EIS_EVENT_TEXT_KEYSYM:
+      handle_text_keysym (client, event);
+      break;
+    case EIS_EVENT_TEXT_UTF8:
+      handle_text_utf8 (client, event);
       break;
     case EIS_EVENT_FRAME:
       /* FIXME: we should be accumulating the above events */
@@ -1165,7 +1265,10 @@ meta_eis_client_new (MetaEis           *eis,
   eis_seat = eis_client_new_seat (eis_client, "mutter default seat");
 
   if (meta_eis_get_device_types (eis) & META_EIS_DEVICE_TYPE_KEYBOARD)
-    eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_KEYBOARD);
+    {
+      eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_KEYBOARD);
+      eis_seat_configure_capability (eis_seat, EIS_DEVICE_CAP_TEXT);
+    }
 
   if (meta_eis_get_device_types (eis) & META_EIS_DEVICE_TYPE_POINTER)
     {
