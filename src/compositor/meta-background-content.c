@@ -721,6 +721,12 @@ meta_background_content_paint_content (ClutterContent      *content,
             {
               region = mtk_region_copy (redraw_clip);
               mtk_region_intersect_rectangle (region, &rect_within_stage);
+
+              if (mtk_region_is_empty (region))
+                {
+                  g_clear_pointer (&region, mtk_region_unref);
+                  region = mtk_region_create_rectangle (&rect_within_stage);
+                }
             }
           else
             {
