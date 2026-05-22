@@ -563,6 +563,7 @@ typedef enum /*< prefix=CLUTTER >*/
   CLUTTER_IM_DELETE,
   CLUTTER_IM_PREEDIT,
   CLUTTER_KEY_STATE,
+  CLUTTER_WARP,
 
   CLUTTER_EVENT_LAST            /* helper */
 } ClutterEventType;

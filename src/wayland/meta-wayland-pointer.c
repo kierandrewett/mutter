@@ -459,6 +459,42 @@ meta_wayland_pointer_send_motion (MetaWaylandPointer *pointer,
 }
 
 static void
+meta_wayland_pointer_send_warp (MetaWaylandPointer *pointer,
+                                const ClutterEvent *event)
+{
+  struct wl_resource *resource;
+  float x, y, sx, sy;
+
+  if (!pointer->focus_client)
+    return;
+
+  clutter_event_get_coords (event, &x, &y);
+  meta_wayland_surface_get_relative_coordinates (pointer->focus_surface,
+                                                 x, y, &sx, &sy);
+
+  if (pointer->last_rel_x != sx ||
+      pointer->last_rel_y != sy)
+    {
+      wl_resource_for_each (resource, &pointer->focus_client->pointer_resources)
+        {
+          int client_version = wl_resource_get_version (resource);
+
+          if (client_version < WL_POINTER_WARP_SINCE_VERSION)
+            continue;
+
+          wl_pointer_send_warp (resource,
+                                wl_fixed_from_double (sx),
+                                wl_fixed_from_double (sy));
+
+          pointer->last_rel_x = sx;
+          pointer->last_rel_y = sy;
+        }
+    }
+
+  meta_wayland_pointer_broadcast_frame (pointer);
+}
+
+static void
 meta_wayland_pointer_send_button (MetaWaylandPointer *pointer,
                                   const ClutterEvent *event)
 {
@@ -752,6 +788,13 @@ handle_motion_event (MetaWaylandPointer *pointer,
 }
 
 static void
+handle_warp_event (MetaWaylandPointer *pointer,
+                   const ClutterEvent *event)
+{
+  meta_wayland_pointer_send_warp (pointer, event);
+}
+
+static void
 handle_button_event (MetaWaylandPointer *pointer,
                      const ClutterEvent *event)
 {
@@ -990,6 +1033,11 @@ meta_wayland_pointer_handle_event (MetaWaylandPointer *pointer,
       return pointer->focus_surface ?
         CLUTTER_EVENT_STOP : CLUTTER_EVENT_PROPAGATE;
 
+    case CLUTTER_WARP:
+      handle_warp_event (pointer, event);
+      return pointer->focus_surface ?
+        CLUTTER_EVENT_STOP : CLUTTER_EVENT_PROPAGATE;
+
     case CLUTTER_BUTTON_PRESS:
     case CLUTTER_BUTTON_RELEASE:
       handle_button_event (pointer, event);
@@ -1034,6 +1082,9 @@ meta_wayland_pointer_send_enter (MetaWaylandPointer *pointer,
                          serial,
                          surface->resource,
                          sx, sy);
+
+  pointer->last_rel_x = sx;
+  pointer->last_rel_y = sy;
 }
 
 static void

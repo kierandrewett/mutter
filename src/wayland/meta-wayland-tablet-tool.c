@@ -82,7 +82,7 @@ struct _MetaWaylandTabletTool
 };
 
 static void meta_wayland_tablet_tool_set_current_surface (MetaWaylandTabletTool *tool,
-							  MetaWaylandSurface    *surface);
+                                                          MetaWaylandSurface    *surface);
 
 static MetaBackend *
 backend_from_tool (MetaWaylandTabletTool *tool)

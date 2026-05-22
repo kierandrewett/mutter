@@ -58,3 +58,6 @@ void clutter_sprite_invalidate_cursor (ClutterSprite *sprite);
 
 CLUTTER_EXPORT
 ClutterCursor * clutter_sprite_get_cursor (ClutterSprite *sprite);
+
+void clutter_sprite_update_relative (ClutterSprite          *sprite,
+                                     const graphene_point_t *point);

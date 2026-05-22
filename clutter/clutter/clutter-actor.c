@@ -11971,6 +11971,7 @@ clutter_actor_event (ClutterActor       *actor,
       detail = quark_im;
     case CLUTTER_DEVICE_ADDED:
     case CLUTTER_DEVICE_REMOVED:
+    case CLUTTER_WARP:
       break;
     case CLUTTER_EVENT_LAST:  /* Just keep compiler warnings quiet */
       break;
