@@ -113,6 +113,12 @@ typedef struct _RenderSource
   GHashTable *frames;
 } RenderSource;
 
+typedef struct _DeferredSwap {
+  ClutterFrame *frame;
+  CoglFrameInfo *frame_info;
+  MtkRegion *region;
+} DeferredSwap;
+
 typedef struct _KmsProperty
 {
   gboolean invalidated;
@@ -135,6 +141,8 @@ struct _MetaOnscreenNative
   ClutterFrame *posted_frame;
   ClutterFrame *superseded_frame;
   ClutterFrame *next_frame;
+
+  DeferredSwap deferred_swap;
 
   struct {
     struct gbm_surface *surface;
@@ -1790,6 +1798,23 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
   COGL_TRACE_BEGIN_SCOPED (MetaRendererNativeSwapBuffers,
                            "Meta::OnscreenNative::swap_buffers_with_damage()");
 
+  if (!clutter_frame_has_result (frame))
+    clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_PENDING_PRESENTED);
+
+  if (onscreen_native->next_frame &&
+      onscreen_native->render_source)
+    {
+      /* Defer eglSwapBuffers until after gbm_surface_lock_front_buffer to avoid
+       * the nvidia driver blocking in it.
+       */
+      cogl_framebuffer_flush (framebuffer);
+      g_warn_if_fail (onscreen_native->deferred_swap.frame == NULL);
+      onscreen_native->deferred_swap.frame = clutter_frame_ref (frame);
+      g_set_object (&onscreen_native->deferred_swap.frame_info, frame_info);
+      onscreen_native->deferred_swap.region = mtk_region_copy (region);
+      return;
+    }
+
   assign_next_frame (onscreen_native, frame);
 
   secondary_gpu_fb =
@@ -1811,9 +1836,6 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
 
   sync_fd = cogl_context_get_latest_sync_fd (cogl_context);
 
-  clutter_frame_set_result (frame,
-                            CLUTTER_FRAME_RESULT_PENDING_PRESENTED);
-
   meta_frame_native_set_damage (frame_native, region);
 
   if (sync_fd >= 0)
@@ -1829,6 +1851,24 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
       maybe_post_next_frame (onscreen);
     }
 }
+
+static void
+handle_deferred_swap (DeferredSwap *deferred_swap)
+{
+  MetaOnscreenNative *onscreen_native =
+    _cogl_container_of (deferred_swap, MetaOnscreenNative, deferred_swap);
+  g_autoptr (MtkRegion) region = g_steal_pointer (&deferred_swap->region);
+  g_autoptr (CoglFrameInfo) frame_info =
+    g_steal_pointer (&deferred_swap->frame_info);
+  g_autoptr (ClutterFrame) frame = g_steal_pointer (&deferred_swap->frame);
+
+  meta_onscreen_native_swap_buffers_with_damage (COGL_ONSCREEN (onscreen_native),
+                                                 region,
+                                                 frame_info,
+                                                 frame);
+}
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (DeferredSwap, handle_deferred_swap)
 
 static void
 maybe_post_next_frame (CoglOnscreen *onscreen)
@@ -1852,6 +1892,7 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
   MetaKmsDevice *kms_device;
   MetaKmsUpdate *kms_update;
   g_autoptr (MetaKmsFeedback) kms_feedback = NULL;
+  g_autoptr (DeferredSwap) deferred_swap = NULL;
   g_autoptr (ClutterFrame) frame = NULL;
   MetaFrameNative *frame_native;
   MtkRegion *region;
@@ -1982,6 +2023,9 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
       listener = &swap_buffer_result_listener_vtable;
       flip_flags = META_KMS_ASSIGN_PLANE_FLAG_NONE;
     }
+
+  if (onscreen_native->deferred_swap.frame)
+    deferred_swap = &onscreen_native->deferred_swap;
 
   power_save_mode = meta_monitor_manager_get_power_save_mode (monitor_manager);
   if (power_save_mode != META_POWER_SAVE_ON)

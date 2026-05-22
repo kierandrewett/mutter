@@ -130,7 +130,6 @@ struct _CoglContext
   gboolean have_last_offscreen_allocate_flags;
   CoglOffscreenAllocateFlags last_offscreen_allocate_flags;
 
-  CoglList onscreen_events_queue;
   CoglList onscreen_dirty_queue;
   CoglClosure *onscreen_dispatch_idle;
 

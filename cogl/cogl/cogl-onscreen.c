@@ -146,32 +146,8 @@ notify_event (CoglOnscreen *onscreen,
 static void
 _cogl_dispatch_onscreen_cb (CoglContext *context)
 {
-  CoglOnscreenEvent *event, *tmp;
-  CoglList queue;
-
-  /* Dispatching the event callback may cause another frame to be
-   * drawn which in may cause another event to be queued immediately.
-   * To make sure this loop will only dispatch one set of events we'll
-   * steal the queue and iterate that separately */
-  _cogl_list_init (&queue);
-  _cogl_list_insert_list (&queue, &context->onscreen_events_queue);
-  _cogl_list_init (&context->onscreen_events_queue);
-
   g_clear_pointer (&context->onscreen_dispatch_idle,
                    _cogl_closure_disconnect);
-
-  _cogl_list_for_each_safe (event, tmp, &queue, link)
-    {
-      CoglOnscreen *onscreen = event->onscreen;
-      CoglFrameInfo *info = event->info;
-
-      notify_event (onscreen, event->type, info);
-
-      g_object_unref (onscreen);
-      g_object_unref (info);
-
-      g_free (event);
-    }
 
   cogl_context_clear_onscreen_dirty_queue (context);
 }
@@ -221,25 +197,6 @@ _cogl_onscreen_queue_full_dirty (CoglOnscreen *onscreen)
   _cogl_onscreen_queue_dirty (onscreen, &info);
 }
 
-static void
-_cogl_onscreen_queue_event (CoglOnscreen *onscreen,
-                            CoglFrameEvent type,
-                            CoglFrameInfo *info)
-{
-  CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
-  CoglContext *ctx = cogl_framebuffer_get_context (framebuffer);
-
-  CoglOnscreenEvent *event = g_new0 (CoglOnscreenEvent, 1);
-
-  event->onscreen = g_object_ref (onscreen);
-  event->info = g_object_ref (info);
-  event->type = type;
-
-  _cogl_list_insert (ctx->onscreen_events_queue.prev, &event->link);
-
-  _cogl_onscreen_queue_dispatch_idle (onscreen);
-}
-
 void
 cogl_onscreen_bind (CoglOnscreen *onscreen)
 {
@@ -266,7 +223,6 @@ cogl_onscreen_swap_buffers_with_damage (CoglOnscreen    *onscreen,
 {
   CoglOnscreenPrivate *priv = cogl_onscreen_get_instance_private (onscreen);
   CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
-  CoglContext *context = cogl_framebuffer_get_context (framebuffer);
   CoglOnscreenClass *klass = COGL_ONSCREEN_GET_CLASS (onscreen);
 
   g_return_if_fail  (COGL_IS_ONSCREEN (framebuffer));
@@ -285,27 +241,7 @@ cogl_onscreen_swap_buffers_with_damage (CoglOnscreen    *onscreen,
   if (G_UNLIKELY (COGL_DEBUG_ENABLED (COGL_DEBUG_SYNC_FRAME)))
     cogl_framebuffer_finish (framebuffer);
 
-  if (!cogl_context_has_winsys_feature (context, COGL_WINSYS_FEATURE_SYNC_AND_COMPLETE_EVENT))
-    {
-      g_autoptr (CoglFrameInfo) pending_info = NULL;
-
-      g_warn_if_fail (priv->pending_frame_infos.length == 1);
-
-      pending_info = g_queue_pop_tail (&priv->pending_frame_infos);
-
-      _cogl_onscreen_queue_event (onscreen, COGL_FRAME_EVENT_SYNC, pending_info);
-      _cogl_onscreen_queue_event (onscreen, COGL_FRAME_EVENT_COMPLETE, pending_info);
-    }
-
   priv->frame_counter++;
-}
-
-void
-cogl_onscreen_swap_buffers (CoglOnscreen  *onscreen,
-                            CoglFrameInfo *info,
-                            gpointer user_data)
-{
-  cogl_onscreen_swap_buffers_with_damage (onscreen, NULL, info, user_data);
 }
 
 void
@@ -317,7 +253,6 @@ cogl_onscreen_swap_region (CoglOnscreen    *onscreen,
   CoglOnscreenPrivate *priv = cogl_onscreen_get_instance_private (onscreen);
   CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
   CoglOnscreenClass *klass = COGL_ONSCREEN_GET_CLASS (onscreen);
-  CoglContext *context = cogl_framebuffer_get_context (framebuffer);
 
   g_return_if_fail  (COGL_IS_ONSCREEN (framebuffer));
 
@@ -338,18 +273,6 @@ cogl_onscreen_swap_region (CoglOnscreen    *onscreen,
 
   if (G_UNLIKELY (COGL_DEBUG_ENABLED (COGL_DEBUG_SYNC_FRAME)))
     cogl_framebuffer_finish (framebuffer);
-
-  if (!cogl_context_has_winsys_feature (context, COGL_WINSYS_FEATURE_SYNC_AND_COMPLETE_EVENT))
-    {
-      g_autoptr (CoglFrameInfo) pending_info = NULL;
-
-      g_warn_if_fail (priv->pending_frame_infos.length == 1);
-
-      pending_info = g_queue_pop_tail (&priv->pending_frame_infos);
-
-      _cogl_onscreen_queue_event (onscreen, COGL_FRAME_EVENT_SYNC, pending_info);
-      _cogl_onscreen_queue_event (onscreen, COGL_FRAME_EVENT_COMPLETE, pending_info);
-    }
 
   priv->frame_counter++;
 }
@@ -378,10 +301,8 @@ cogl_onscreen_direct_scanout (CoglOnscreen   *onscreen,
   CoglOnscreenPrivate *priv = cogl_onscreen_get_instance_private (onscreen);
   CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
   CoglOnscreenClass *klass = COGL_ONSCREEN_GET_CLASS (onscreen);
-  CoglContext *context = cogl_framebuffer_get_context (framebuffer);
 
   g_warn_if_fail (COGL_IS_ONSCREEN (framebuffer));
-  g_warn_if_fail (cogl_context_has_winsys_feature (context, COGL_WINSYS_FEATURE_SYNC_AND_COMPLETE_EVENT));
 
   if (!klass->direct_scanout)
     {

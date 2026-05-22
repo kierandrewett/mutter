@@ -295,7 +295,7 @@ swap_framebuffer (ClutterStageWindow *stage_window,
       else
         {
           meta_topic (META_DEBUG_BACKEND,
-                      "cogl_onscreen_swap_buffers (onscreen: %p)",
+                      "cogl_onscreen_swap_buffers_with_damage (onscreen: %p)",
                       onscreen);
 
           cogl_onscreen_swap_buffers_with_damage (onscreen,
