@@ -290,6 +290,8 @@ typedef enum
   COGL_SHADER_TYPE_FRAGMENT
 } CoglShaderType;
 
+typedef enum _CoglFramebufferState CoglFramebufferState;
+
 typedef struct _CoglAttribute CoglAttribute;
 typedef struct _CoglAttributeBuffer CoglAttributeBuffer;
 typedef struct _CoglAtlas CoglAtlas;
@@ -304,6 +306,7 @@ typedef struct _CoglParamSpecColor CoglParamSpecColor;
 typedef struct _CoglPipeline CoglPipeline;
 typedef struct _CoglPixelBuffer CoglPixelBuffer;
 typedef struct _CoglPrimitive CoglPrimitive;
+typedef struct _CoglRenderbuffers CoglRenderbuffers;
 typedef struct _CoglRenderer CoglRenderer;
 typedef struct _CoglScanout CoglScanout;
 typedef struct _CoglScanoutBuffer CoglScanoutBuffer;

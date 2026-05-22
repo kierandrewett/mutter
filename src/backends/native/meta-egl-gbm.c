@@ -104,11 +104,13 @@ create_gbm_bo_egl_image (MetaEgl        *egl,
 }
 
 static void
-free_gbm_bo_egl_image (struct gbm_bo *bo,
-                       void          *data)
+free_gbm_bo_egl_image (void *data)
 {
   GbmBoUserData *user_data = data;
   g_autoptr (GError) error = NULL;
+
+  if (!user_data)
+    return;
 
   if (!meta_egl_destroy_image (user_data->egl,
                                user_data->egl_display,
@@ -118,19 +120,40 @@ free_gbm_bo_egl_image (struct gbm_bo *bo,
       g_warning ("Could not destroy EGLImage attached to GBM BO: %s", error->message);
     }
 
-  g_free (data);
+  g_free (user_data);
+}
+
+static void
+free_gbm_bo_egl_images (struct gbm_bo *bo,
+                        void          *data)
+{
+  GbmBoUserData **user_datas = data;
+  int i;
+
+  for (i = 0; i < _META_EGL_NUM_GPU_SLOTS; i++)
+    free_gbm_bo_egl_image (user_datas[i]);
+
+  g_free (user_datas);
 }
 
 EGLImageKHR
-meta_egl_ensure_gbm_bo_egl_image (MetaEgl        *egl,
-                                  EGLDisplay      egl_display,
-                                  struct gbm_bo  *bo,
-                                  GError        **error)
+meta_egl_ensure_gbm_bo_egl_image (MetaEgl         *egl,
+                                  EGLDisplay       egl_display,
+                                  struct gbm_bo   *bo,
+                                  MetaEglGpuSlot   gpu_slot,
+                                  GError         **error)
 {
-  GbmBoUserData *bo_user_data = NULL;
+  GbmBoUserData **bo_user_datas, *bo_user_data;
 
-  bo_user_data = gbm_bo_get_user_data (bo);
+  bo_user_datas = gbm_bo_get_user_data (bo);
+  if (!bo_user_datas)
+    {
+      bo_user_datas = g_new0 (GbmBoUserData *, _META_EGL_NUM_GPU_SLOTS);
 
+      gbm_bo_set_user_data (bo, bo_user_datas, free_gbm_bo_egl_images);
+    }
+
+  bo_user_data = bo_user_datas[gpu_slot];
   if (!bo_user_data)
     {
       EGLImageKHR egl_image = EGL_NO_IMAGE;
@@ -148,7 +171,7 @@ meta_egl_ensure_gbm_bo_egl_image (MetaEgl        *egl,
       bo_user_data->egl_display = egl_display;
       bo_user_data->egl_image = egl_image;
 
-      gbm_bo_set_user_data (bo, bo_user_data, free_gbm_bo_egl_image);
+      bo_user_datas[gpu_slot] = bo_user_data;
     }
 
   return bo_user_data->egl_image;

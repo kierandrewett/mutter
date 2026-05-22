@@ -138,6 +138,15 @@ struct _MetaOnscreenNative
 
   struct {
     struct gbm_surface *surface;
+
+    struct {
+      struct gbm_bo *gbm;
+      MetaDrmBufferGbm *buffer_gbm;
+      CoglTexture *cogl_tex;
+      CoglOffscreen *cogl_fbo;
+      CoglFrameInfo  *frame_info;
+      uint32_t age;
+    } bos[3], *scanout, *front, *back;
   } gbm;
 
 #ifdef HAVE_EGL_DEVICE
@@ -431,11 +440,29 @@ maybe_update_frame_info (MetaCrtc         *crtc,
 static void
 meta_onscreen_native_notify_frame_complete (CoglOnscreen *onscreen)
 {
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
   CoglFrameInfo *info;
+  int i;
 
   info = cogl_onscreen_pop_head_frame_info (onscreen);
 
   g_return_if_fail (info);
+
+  if (!onscreen_native->gbm.surface)
+    {
+      for (i = 0; i < G_N_ELEMENTS (onscreen_native->gbm.bos); i++)
+        {
+          if (onscreen_native->gbm.bos[i].frame_info != info)
+            continue;
+
+          onscreen_native->gbm.bos[i].frame_info = NULL;
+
+          if (onscreen_native->gbm.front == &onscreen_native->gbm.bos[i])
+            onscreen_native->gbm.front = NULL;
+
+          break;
+        }
+    }
 
   _cogl_onscreen_notify_frame_sync (onscreen, info);
   _cogl_onscreen_notify_complete (onscreen, info);
@@ -474,6 +501,21 @@ notify_view_crtc_presented (MetaRendererView *view,
 
   crtc = META_CRTC (meta_crtc_kms_from_kms_crtc (kms_crtc));
   maybe_update_frame_info (crtc, frame_info, time_us, flags, sequence);
+
+  if (!onscreen_native->gbm.surface)
+    {
+      int i;
+
+      for (i = 0; i < G_N_ELEMENTS (onscreen_native->gbm.bos); i++)
+        {
+          if (onscreen_native->gbm.bos[i].frame_info != frame_info)
+            continue;
+
+          onscreen_native->gbm.scanout = &onscreen_native->gbm.bos[i];
+          onscreen_native->gbm.scanout->frame_info = NULL;
+          break;
+        }
+    }
 
   meta_onscreen_native_notify_frame_complete (onscreen);
   meta_onscreen_native_promote_posted_frame (onscreen);
@@ -1290,7 +1332,11 @@ copy_shared_framebuffer_gpu (CoglOnscreen                         *onscreen,
 
   src_buffer_gbm = META_DRM_BUFFER_GBM (primary_gpu_fb);
   src_bo = meta_drm_buffer_gbm_get_bo (src_buffer_gbm);
-  src_egl_image = meta_egl_ensure_gbm_bo_egl_image (egl, egl_display, src_bo, error);
+  src_egl_image = meta_egl_ensure_gbm_bo_egl_image (egl,
+                                                    egl_display,
+                                                    src_bo,
+                                                    META_EGL_GPU_SECONDARY,
+                                                    error);
 
   if (!src_egl_image)
     {
@@ -1301,7 +1347,11 @@ copy_shared_framebuffer_gpu (CoglOnscreen                         *onscreen,
   dst_buffer_gbm = get_secondary_gpu_buffer_and_age (secondary_gpu_state,
                                                      &buffer_age);
   dst_bo = meta_drm_buffer_gbm_get_bo (dst_buffer_gbm);
-  dst_egl_image = meta_egl_ensure_gbm_bo_egl_image (egl, egl_display, dst_bo, error);
+  dst_egl_image = meta_egl_ensure_gbm_bo_egl_image (egl,
+                                                    egl_display,
+                                                    dst_bo,
+                                                    META_EGL_GPU_SECONDARY,
+                                                    error);
   if (!dst_egl_image)
     {
       g_prefix_error (error, "Failed to create EGL image from buffer object for secondary GPU: ");
@@ -1772,6 +1822,92 @@ static const MetaKmsResultListenerVtable scanout_result_listener_vtable = {
 };
 
 static void
+meta_onscreen_native_queue_damage_region (CoglOnscreen    *onscreen,
+                                          const MtkRegion *region)
+{
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
+  CoglOnscreenClass *parent_class =
+    COGL_ONSCREEN_CLASS (meta_onscreen_native_parent_class);
+
+  if (!onscreen_native->gbm.surface)
+    return;
+
+  parent_class->queue_damage_region (onscreen, region);
+}
+
+static void
+swap_buffers_with_damage (CoglOnscreen    *onscreen,
+                          const MtkRegion *region,
+                          CoglFrameInfo   *frame_info,
+                          gpointer         user_data)
+{
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
+
+  if (onscreen_native->gbm.surface)
+    {
+      CoglOnscreenClass *parent_class =
+        COGL_ONSCREEN_CLASS (meta_onscreen_native_parent_class);
+
+      parent_class->swap_buffers_with_damage (onscreen,
+                                              region,
+                                              frame_info,
+                                              user_data);
+    }
+  else
+    {
+      CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen_native);
+      int i;
+
+      /* Update latest sync object */
+      cogl_framebuffer_flush (framebuffer);
+
+      for (i = 0; i < G_N_ELEMENTS (onscreen_native->gbm.bos); i++)
+        {
+          if (onscreen_native->gbm.bos[i].age)
+            onscreen_native->gbm.bos[i].age++;
+        }
+
+      onscreen_native->gbm.front = g_steal_pointer (&onscreen_native->gbm.back);
+      onscreen_native->gbm.front->frame_info = frame_info;
+      onscreen_native->gbm.front->age = 1;
+    }
+}
+
+static MetaDrmBufferGbm *
+lock_front_buffer (MetaOnscreenNative  *onscreen_native,
+                   GError             **error)
+{
+  if (onscreen_native->gbm.surface)
+    {
+      CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen_native);
+      CoglContext *cogl_context = cogl_framebuffer_get_context (framebuffer);
+      CoglRenderer *cogl_renderer = cogl_context->display->renderer;
+      CoglRendererEGL *cogl_renderer_egl = cogl_renderer_get_winsys_data (cogl_renderer);
+      MetaRendererNativeGpuData *renderer_gpu_data = cogl_renderer_egl->platform;
+      MetaRendererNative *renderer_native = renderer_gpu_data->renderer_native;
+      MetaDrmBufferFlags buffer_flags = META_DRM_BUFFER_FLAG_NONE;
+      MetaDeviceFile *render_device_file;
+
+      if (!meta_renderer_native_use_modifiers (renderer_native))
+        buffer_flags |= META_DRM_BUFFER_FLAG_DISABLE_MODIFIERS;
+
+      render_device_file =
+        meta_render_device_get_device_file (renderer_gpu_data->render_device);
+      return meta_drm_buffer_gbm_new_lock_front (render_device_file,
+                                                 onscreen_native->gbm.surface,
+                                                 buffer_flags,
+                                                 error);
+    }
+  else
+    {
+      MetaDrmBufferGbm *buffer_gbm;
+
+      buffer_gbm = g_steal_pointer (&onscreen_native->gbm.front)->buffer_gbm;
+      return g_object_ref (buffer_gbm);
+    }
+}
+
+static void
 meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
                                                const MtkRegion *region,
                                                CoglFrameInfo   *frame_info,
@@ -1783,7 +1919,6 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
   MetaOnscreenNativeSecondaryGpuState *secondary_gpu_state;
   ClutterFrame *frame = user_data;
   MetaFrameNative *frame_native = meta_frame_native_from_frame (frame);
-  CoglOnscreenClass *parent_class;
   g_autoptr (MetaDrmBuffer) secondary_gpu_fb = NULL;
   g_autofd int sync_fd = -1;
 
@@ -1803,11 +1938,7 @@ meta_onscreen_native_swap_buffers_with_damage (CoglOnscreen    *onscreen,
         g_steal_pointer (&secondary_gpu_fb);
     }
 
-  parent_class = COGL_ONSCREEN_CLASS (meta_onscreen_native_parent_class);
-  parent_class->swap_buffers_with_damage (onscreen,
-                                          region,
-                                          frame_info,
-                                          user_data);
+  swap_buffers_with_damage (onscreen, region, frame_info, user_data);
 
   sync_fd = cogl_context_get_latest_sync_fd (cogl_context);
 
@@ -1933,11 +2064,7 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
            */
           cogl_onscreen_bind (onscreen);
 
-          buffer_gbm =
-            meta_drm_buffer_gbm_new_lock_front (render_device_file,
-                                                onscreen_native->gbm.surface,
-                                                buffer_flags,
-                                                &error);
+          buffer_gbm = lock_front_buffer (onscreen_native, &error);
           if (!buffer_gbm)
             {
               g_warning ("Failed to lock front buffer on %s: %s",
@@ -1986,6 +2113,14 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
   power_save_mode = meta_monitor_manager_get_power_save_mode (monitor_manager);
   if (power_save_mode != META_POWER_SAVE_ON)
     {
+      if (!onscreen_native->gbm.surface)
+        {
+          onscreen_native->gbm.scanout = NULL;
+          onscreen_native->gbm.bos[0].age = 0;
+          onscreen_native->gbm.bos[1].age = 0;
+          onscreen_native->gbm.bos[2].age = 0;
+        }
+
       meta_renderer_native_queue_power_save_page_flip (renderer_native,
                                                        onscreen);
       onscreen_native->superseded_frame = g_steal_pointer (&frame);
@@ -2231,6 +2366,93 @@ meta_onscreen_native_direct_scanout (CoglOnscreen   *onscreen,
   return TRUE;
 }
 
+static void
+ensure_back_bo (MetaOnscreenNative *onscreen_native)
+{
+  uint32_t best_age = ~0U;
+  int i;
+
+  if (onscreen_native->gbm.back)
+    return;
+
+  for (i = 0; i < G_N_ELEMENTS (onscreen_native->gbm.bos); i++)
+    {
+      uint32_t age = onscreen_native->gbm.bos[i].age;
+
+      /* Can't use front / scanout BO */
+      if (onscreen_native->gbm.bos[i].frame_info ||
+          onscreen_native->gbm.scanout == &onscreen_native->gbm.bos[i])
+        continue;
+
+      if (age < best_age)
+        {
+          if (age)
+            best_age = age;
+
+          if (age || !onscreen_native->gbm.back)
+            onscreen_native->gbm.back = &onscreen_native->gbm.bos[i];
+        }
+    }
+}
+
+static void
+meta_onscreen_native_flush_state (CoglContext          *ctx,
+                                  CoglFramebuffer      *draw_buffer,
+                                  CoglFramebuffer      *read_buffer,
+                                  CoglFramebufferState  state)
+{
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (draw_buffer);
+  CoglFramebufferClass *framebuffer_class =
+    COGL_FRAMEBUFFER_CLASS (meta_onscreen_native_parent_class);
+
+  COGL_TRACE_BEGIN_SCOPED (MetaRendererNativeFlushState,
+                           "Meta::OnscreenNative::flush_state()");
+
+  if (onscreen_native->gbm.surface)
+    {
+      framebuffer_class->flush_state (ctx, draw_buffer, read_buffer, state);
+      return;
+    }
+
+  /* First bind the back buffer FBO */
+  if (state & COGL_FRAMEBUFFER_STATE_BIND)
+    {
+      CoglFramebuffer *bind_fbo;
+
+      ensure_back_bo (onscreen_native);
+      bind_fbo = COGL_FRAMEBUFFER (onscreen_native->gbm.back->cogl_fbo);
+      framebuffer_class->flush_state (ctx,
+                                      bind_fbo, bind_fbo,
+                                      COGL_FRAMEBUFFER_STATE_BIND);
+    }
+
+  /* Then flush the remaining state, which synchronizes the FBO state to the
+   * MetaOnscreenNative ancestor CoglFramebuffer's state.
+   */
+  state &= ~COGL_FRAMEBUFFER_STATE_BIND;
+  if (state)
+    framebuffer_class->flush_state (ctx, draw_buffer, read_buffer, state);
+}
+
+static int
+meta_onscreen_native_get_buffer_age (CoglOnscreen *onscreen)
+{
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
+  COGL_TRACE_BEGIN_SCOPED (MetaRendererNativeGetBufferAge,
+                           "Meta::OnscreenNative::get_buffer_age()");
+
+  if (onscreen_native->gbm.surface)
+    {
+      CoglOnscreenClass *parent_class =
+        COGL_ONSCREEN_CLASS (meta_onscreen_native_parent_class);
+
+      return parent_class->get_buffer_age (onscreen);
+    }
+
+  ensure_back_bo (onscreen_native);
+  return onscreen_native->gbm.back->age;
+}
+
 static gboolean
 meta_onscreen_native_get_window_handles (CoglOnscreen *onscreen,
                                          gpointer     *device_out,
@@ -2240,20 +2462,9 @@ meta_onscreen_native_get_window_handles (CoglOnscreen *onscreen,
   CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
   CoglContext *cogl_context = cogl_framebuffer_get_context (framebuffer);
   CoglDisplayEGL *cogl_display_egl = cogl_context->display->winsys;
-  gpointer window = NULL;
-
-  if (onscreen_native->gbm.surface)
-    window = onscreen_native->gbm.surface;
-#ifdef HAVE_EGL_DEVICE
-  else if (onscreen_native->egl.stream)
-    window = onscreen_native->egl.stream;
-#endif
-
-  if (!window)
-    return FALSE;
 
   *device_out = cogl_display_egl->egl_context;
-  *window_out = window;
+  *window_out = onscreen_native;
   return TRUE;
 }
 
@@ -2669,6 +2880,28 @@ get_supported_kms_formats (CoglOnscreen *onscreen)
   return meta_kms_plane_copy_drm_format_list (plane);
 }
 
+static const uint32_t alphaless_10bpc_formats[] = {
+  GBM_FORMAT_XRGB2101010,
+  GBM_FORMAT_XBGR2101010,
+  GBM_FORMAT_RGBX1010102,
+  GBM_FORMAT_BGRX1010102,
+};
+
+static const uint32_t default_formats[] = {
+  GBM_FORMAT_ARGB2101010,
+  GBM_FORMAT_ABGR2101010,
+  GBM_FORMAT_RGBA1010102,
+  GBM_FORMAT_BGRA1010102,
+  GBM_FORMAT_XBGR8888,
+  GBM_FORMAT_ABGR8888,
+  GBM_FORMAT_RGBX8888,
+  GBM_FORMAT_RGBA8888,
+  GBM_FORMAT_BGRX8888,
+  GBM_FORMAT_BGRA8888,
+  GBM_FORMAT_XRGB8888,
+  GBM_FORMAT_ARGB8888,
+};
+
 static gboolean
 choose_onscreen_egl_config (CoglOnscreen  *onscreen,
                             EGLConfig     *out_config,
@@ -2685,26 +2918,6 @@ choose_onscreen_egl_config (CoglOnscreen  *onscreen,
   MetaCrtcKms *crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
   MetaKmsPlane *kms_plane = meta_crtc_kms_get_assigned_primary_plane (crtc_kms);
   EGLint attrs[COGL_MAX_EGL_CONFIG_ATTRIBS];
-  static const uint32_t alphaless_10bpc_formats[] = {
-    GBM_FORMAT_XRGB2101010,
-    GBM_FORMAT_XBGR2101010,
-    GBM_FORMAT_RGBX1010102,
-    GBM_FORMAT_BGRX1010102,
-  };
-  static const uint32_t default_formats[] = {
-    GBM_FORMAT_ARGB2101010,
-    GBM_FORMAT_ABGR2101010,
-    GBM_FORMAT_RGBA1010102,
-    GBM_FORMAT_BGRA1010102,
-    GBM_FORMAT_XBGR8888,
-    GBM_FORMAT_ABGR8888,
-    GBM_FORMAT_RGBX8888,
-    GBM_FORMAT_RGBA8888,
-    GBM_FORMAT_BGRX8888,
-    GBM_FORMAT_BGRA8888,
-    GBM_FORMAT_XRGB8888,
-    GBM_FORMAT_ARGB8888,
-  };
 
   g_return_val_if_fail (META_IS_KMS_PLANE (kms_plane), FALSE);
 
@@ -2741,6 +2954,239 @@ choose_onscreen_egl_config (CoglOnscreen  *onscreen,
 }
 
 static gboolean
+choose_gbm_format (MetaKmsPlane   *kms_plane,
+                   const uint32_t *in_gbm_formats,
+                   size_t          n_formats,
+                   uint32_t       *out_gbm_format)
+{
+  for (int i = 0; i < n_formats; i++)
+    {
+      if (kms_plane &&
+          !meta_kms_plane_is_format_supported (kms_plane, in_gbm_formats[i]))
+        {
+          if (meta_is_topic_enabled (META_DEBUG_RENDER))
+            {
+              MetaDrmFormatBuf format_string;
+
+              meta_drm_format_to_string (&format_string, in_gbm_formats[i]);
+              meta_topic (META_DEBUG_RENDER,
+                          "KMS CRTC doesn't support format %s",
+                          format_string.s);
+            }
+
+          continue;
+        }
+
+      *out_gbm_format = in_gbm_formats[i];
+      return TRUE;
+    }
+
+  return FALSE;
+}
+
+static GArray *
+get_modifiers (CoglOnscreen *onscreen,
+               uint32_t      format,
+               gboolean      should_be_sharable)
+{
+  const uint64_t mod_linear = DRM_FORMAT_MOD_LINEAR;
+  GArray *modifiers;
+
+  if (!should_be_sharable)
+    return get_supported_modifiers (onscreen, format);
+
+  modifiers = g_array_sized_new (FALSE, FALSE, sizeof (uint64_t), 1);
+  g_array_append_val (modifiers, mod_linear);
+  return modifiers;
+}
+
+static void
+dispose_bos_gbm (MetaOnscreenNative *onscreen_native)
+{
+  int i;
+
+  for (i = 0; i < G_N_ELEMENTS (onscreen_native->gbm.bos); i++)
+    {
+      g_clear_object (&onscreen_native->gbm.bos[i].cogl_fbo);
+      g_clear_object (&onscreen_native->gbm.bos[i].cogl_tex);
+      g_clear_object (&onscreen_native->gbm.bos[i].buffer_gbm);
+      g_clear_pointer (&onscreen_native->gbm.bos[i].gbm, gbm_bo_destroy);
+    }
+}
+
+static gboolean
+create_bos_gbm (CoglOnscreen  *onscreen,
+                int            width,
+                int            height,
+                GError       **error)
+{
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
+  MetaRendererNative *renderer_native = onscreen_native->renderer_native;
+  MetaEgl *egl = meta_onscreen_native_get_egl (onscreen_native);
+  CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen);
+  CoglRenderbuffers *renderbuffers = NULL;
+  CoglContext *cogl_context = cogl_framebuffer_get_context (framebuffer);
+  CoglDisplay *cogl_display = cogl_context->display;
+  CoglRenderer *cogl_renderer = cogl_display->renderer;
+  CoglRendererEGL *cogl_renderer_egl = cogl_renderer_get_winsys_data (cogl_renderer);
+  MetaRendererNativeGpuData *renderer_gpu_data = cogl_renderer_egl->platform;
+  MetaCrtcKms *crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+  MetaKmsPlane *kms_plane = NULL;
+  uint32_t gbm_flags = GBM_BO_USE_RENDERING;
+  size_t num_bos = G_N_ELEMENTS (onscreen_native->gbm.bos);
+  MetaRenderDevice *render_device;
+  MetaRenderDeviceGbm *render_device_gbm;
+  struct gbm_device *gbm_device;
+  MetaDeviceFile *device_file;
+  gboolean should_be_sharable;
+  EGLDisplay egl_display;
+  const MetaFormatInfo *format_info;
+  GArray *modifiers = NULL;
+  uint32_t gbm_format = 0;
+  int i;
+
+  should_be_sharable = should_surface_be_sharable (onscreen);
+  if (!should_be_sharable)
+    {
+      kms_plane = meta_crtc_kms_get_assigned_primary_plane (crtc_kms);
+      gbm_flags |= GBM_BO_USE_SCANOUT;
+    }
+
+  if (!should_be_sharable)
+    {
+      choose_gbm_format (kms_plane,
+                         alphaless_10bpc_formats,
+                         G_N_ELEMENTS (alphaless_10bpc_formats),
+                         &gbm_format);
+    }
+
+  if (gbm_format == 0 &&
+      !choose_gbm_format (kms_plane,
+                          default_formats,
+                          G_N_ELEMENTS (default_formats),
+                          &gbm_format))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   "No GBM format found");
+      return FALSE;
+    }
+
+  format_info = meta_format_info_from_drm_format (gbm_format);
+  renderer_gpu_data =
+    meta_renderer_native_get_gpu_data (renderer_native,
+                                       onscreen_native->render_gpu);
+  render_device = renderer_gpu_data->render_device;
+  device_file = meta_render_device_get_device_file (render_device);
+  egl_display = meta_render_device_get_egl_display (render_device);
+  render_device_gbm = META_RENDER_DEVICE_GBM (render_device);
+  gbm_device = meta_render_device_gbm_get_gbm_device (render_device_gbm);
+
+  if (meta_renderer_native_use_modifiers (renderer_native))
+    modifiers = get_modifiers (onscreen, gbm_format, should_be_sharable);
+
+  if (modifiers)
+    {
+      for (i = 0; i < num_bos; i++)
+        {
+          onscreen_native->gbm.bos[i].gbm =
+            gbm_bo_create_with_modifiers2 (gbm_device,
+                                           width, height, gbm_format,
+                                           (uint64_t *) modifiers->data,
+                                           modifiers->len,
+                                           gbm_flags);
+          if (!onscreen_native->gbm.bos[i].gbm)
+            break;
+        }
+
+      g_array_free (modifiers, TRUE);
+    }
+
+  if (!onscreen_native->gbm.bos[num_bos - 1].gbm)
+    {
+      modifiers = NULL;
+
+      if (should_be_sharable)
+        gbm_flags |= GBM_BO_USE_LINEAR;
+
+      for (i = 0; i < num_bos; i++)
+        {
+          g_clear_pointer (&onscreen_native->gbm.bos[i].gbm, gbm_bo_destroy);
+          onscreen_native->gbm.bos[i].gbm = gbm_bo_create (gbm_device,
+                                                           width, height,
+                                                           gbm_format,
+                                                           gbm_flags);
+          if (!onscreen_native->gbm.bos[i].gbm)
+            break;
+        }
+    }
+
+  if (onscreen_native->gbm.bos[num_bos - 1].gbm)
+    {
+      MetaDrmBufferFlags flags = META_DRM_BUFFER_FLAG_NONE;
+      EGLImageKHR egl_image;
+
+      if (!modifiers)
+        flags = META_DRM_BUFFER_FLAG_DISABLE_MODIFIERS;
+
+      for (i = 0; i < num_bos; i++)
+        {
+          onscreen_native->gbm.bos[i].buffer_gbm =
+            meta_drm_buffer_gbm_new_take (device_file,
+                                          onscreen_native->gbm.bos[i].gbm,
+                                          flags,
+                                          error);
+          if (!onscreen_native->gbm.bos[i].buffer_gbm)
+            break;
+
+          egl_image =
+            meta_egl_ensure_gbm_bo_egl_image (egl,
+                                              egl_display,
+                                              g_steal_pointer (&onscreen_native->gbm.bos[i].gbm),
+                                              META_EGL_GPU_PRIMARY,
+                                              error);
+          if (egl_image == EGL_NO_IMAGE_KHR)
+            break;
+
+          onscreen_native->gbm.bos[i].cogl_tex =
+            cogl_texture_2d_new_from_egl_image (cogl_context,
+                                                width, height,
+                                                format_info->cogl_format,
+                                                egl_image,
+                                                COGL_EGL_IMAGE_FLAG_NO_GET_DATA,
+                                                error);
+          if (!onscreen_native->gbm.bos[i].cogl_tex)
+            break;
+
+          onscreen_native->gbm.bos[i].cogl_fbo =
+            cogl_offscreen_new_with_texture (onscreen_native->gbm.bos[i].cogl_tex);
+          if (!onscreen_native->gbm.bos[i].cogl_fbo)
+            break;
+
+          framebuffer = COGL_FRAMEBUFFER (onscreen_native->gbm.bos[i].cogl_fbo);
+          if (!cogl_framebuffer_allocate (framebuffer, error))
+            break;
+
+          if (!renderbuffers)
+            renderbuffers = cogl_framebuffer_peek_renderbuffers (framebuffer);
+          else
+            cogl_framebuffer_bind_renderbuffers (framebuffer, renderbuffers);
+        }
+
+      if (onscreen_native->gbm.bos[num_bos - 1].cogl_fbo)
+        return TRUE;
+    }
+  else
+    {
+      g_set_error (error, COGL_WINSYS_ERROR,
+                   COGL_WINSYS_ERROR_CREATE_ONSCREEN,
+                   "Failed to allocate GBM BOs");
+    }
+
+  dispose_bos_gbm (onscreen_native);
+  return FALSE;
+}
+
+static gboolean
 create_surfaces_gbm (CoglOnscreen        *onscreen,
                      int                  width,
                      int                  height,
@@ -2766,7 +3212,6 @@ create_surfaces_gbm (CoglOnscreen        *onscreen,
   EGLSurface new_egl_surface;
   EGLConfig egl_config;
   uint32_t format;
-  GArray *modifiers;
 
   renderer_gpu_data =
     meta_renderer_native_get_gpu_data (renderer_native,
@@ -2787,30 +3232,18 @@ create_surfaces_gbm (CoglOnscreen        *onscreen,
 
   if (meta_renderer_native_use_modifiers (renderer_native))
     {
-      if (should_be_sharable)
-        {
-          modifiers = g_array_sized_new (FALSE, FALSE, sizeof (uint64_t), 1);
-          g_array_set_size (modifiers, 1);
-          ((uint64_t *) modifiers->data)[0] = DRM_FORMAT_MOD_LINEAR;
-        }
-      else
-        {
-          modifiers = get_supported_modifiers (onscreen, format);
-        }
-    }
-  else
-    {
-      modifiers = NULL;
-    }
+      GArray *modifiers;
 
-  if (modifiers)
-    {
-      new_gbm_surface =
-        gbm_surface_create_with_modifiers (gbm_device,
-                                           width, height, format,
-                                           (uint64_t *) modifiers->data,
-                                           modifiers->len);
-      g_array_free (modifiers, TRUE);
+      modifiers = get_modifiers (onscreen, format, should_be_sharable);
+      if (modifiers)
+        {
+          new_gbm_surface =
+            gbm_surface_create_with_modifiers (gbm_device,
+                                               width, height, format,
+                                               (uint64_t *) modifiers->data,
+                                               modifiers->len);
+          g_array_free (modifiers, TRUE);
+        }
     }
 
   if (!new_gbm_surface)
@@ -2957,6 +3390,19 @@ meta_onscreen_native_set_view (CoglOnscreen     *onscreen,
 }
 
 static gboolean
+meta_onscreen_native_is_nvidia (MetaOnscreenNative *onscreen_native)
+{
+  MetaEgl *egl = meta_onscreen_native_get_egl (onscreen_native);
+  CoglFramebuffer *framebuffer = COGL_FRAMEBUFFER (onscreen_native);
+  CoglContext *cogl_context = cogl_framebuffer_get_context (framebuffer);
+  EGLDisplay egl_display = cogl_context_get_egl_display (cogl_context);
+  const char *egl_vendor;
+
+  egl_vendor = meta_egl_query_string (egl, egl_display, EGL_VENDOR);
+  return g_strcmp0 (egl_vendor, "NVIDIA") == 0;
+}
+
+static gboolean
 meta_onscreen_native_allocate (CoglFramebuffer  *framebuffer,
                                GError          **error)
 {
@@ -2983,8 +3429,6 @@ meta_onscreen_native_allocate (CoglFramebuffer  *framebuffer,
         return FALSE;
     }
 
-  maybe_init_render_source (onscreen_native);
-
   width = cogl_framebuffer_get_width (framebuffer);
   height = cogl_framebuffer_get_height (framebuffer);
 
@@ -2993,7 +3437,27 @@ meta_onscreen_native_allocate (CoglFramebuffer  *framebuffer,
                                        onscreen_native->render_gpu);
   switch (renderer_gpu_data->mode)
     {
+      const char *use_fbos;
+
     case META_RENDERER_NATIVE_MODE_GBM:
+      use_fbos = getenv ("MUTTER_DEBUG_USE_FBOS");
+
+      if (use_fbos ?
+          g_strcmp0 (use_fbos, "1") == 0 :
+          !should_surface_be_sharable (onscreen) &&
+          meta_onscreen_native_is_nvidia (onscreen_native))
+        {
+          if (create_bos_gbm (onscreen,
+                              width, height,
+                              error))
+            goto call_parent;
+
+          meta_topic (META_DEBUG_KMS,
+                      "Failed to create GBM BOs, falling back to surface: %s",
+                      (*error)->message);
+          g_clear_error (error);
+        }
+
       if (!create_surfaces_gbm (onscreen,
                                 width, height,
                                 &gbm_surface,
@@ -3003,6 +3467,7 @@ meta_onscreen_native_allocate (CoglFramebuffer  *framebuffer,
 
       onscreen_native->gbm.surface = gbm_surface;
       cogl_onscreen_egl_set_egl_surface (onscreen_egl, egl_surface);
+      maybe_init_render_source (onscreen_native);
       break;
     case META_RENDERER_NATIVE_MODE_SURFACELESS:
       g_assert_not_reached ();
@@ -3032,6 +3497,7 @@ meta_onscreen_native_allocate (CoglFramebuffer  *framebuffer,
 #endif /* HAVE_EGL_DEVICE */
     }
 
+call_parent:
   parent_class = COGL_FRAMEBUFFER_CLASS (meta_onscreen_native_parent_class);
   return parent_class->allocate (framebuffer, error);
 }
@@ -3210,6 +3676,14 @@ create_secondary_gpu_buffers (CoglOnscreen                         *onscreen,
     }
 
   return secondary_gpu_state->gbm.buffer_gbm[0] != NULL;
+}
+
+static gboolean
+meta_onscreen_native_is_y_flipped (CoglFramebuffer *framebuffer)
+{
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (framebuffer);
+
+  return onscreen_native->gbm.surface == NULL;
 }
 
 static gboolean
@@ -3536,6 +4010,7 @@ meta_onscreen_native_dispose (GObject *object)
   switch (renderer_gpu_data->mode)
     {
     case META_RENDERER_NATIVE_MODE_GBM:
+      dispose_bos_gbm (onscreen_native);
       break;
     case META_RENDERER_NATIVE_MODE_SURFACELESS:
       g_assert_not_reached ();
@@ -3586,11 +4061,16 @@ meta_onscreen_native_class_init (MetaOnscreenNativeClass *klass)
   object_class->dispose = meta_onscreen_native_dispose;
 
   framebuffer_class->allocate = meta_onscreen_native_allocate;
+  framebuffer_class->flush_state = meta_onscreen_native_flush_state;
+  framebuffer_class->is_y_flipped = meta_onscreen_native_is_y_flipped;
 
+  onscreen_class->queue_damage_region =
+    meta_onscreen_native_queue_damage_region;
   onscreen_class->swap_buffers_with_damage =
     meta_onscreen_native_swap_buffers_with_damage;
   onscreen_class->direct_scanout = meta_onscreen_native_direct_scanout;
   onscreen_class->get_window_handles = meta_onscreen_native_get_window_handles;
+  onscreen_class->get_buffer_age = meta_onscreen_native_get_buffer_age;
 }
 
 MetaCrtc *
