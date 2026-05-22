@@ -175,7 +175,7 @@ meta_wayland_actor_surface_real_sync_actor_state (MetaWaylandActorSurface *actor
   MetaShapedTexture *stex;
   MetaWaylandBuffer *buffer;
   MtkRectangle surface_rect;
-  MetaWaylandSurface *subsurface_surface;
+  GNode *subsurface_node;
 
   surface_actor = priv->actor;
   stex = meta_surface_actor_get_texture (surface_actor);
@@ -256,6 +256,21 @@ meta_wayland_actor_surface_real_sync_actor_state (MetaWaylandActorSurface *actor
       {
         meta_surface_actor_set_opaque_region (surface_actor, NULL);
       }
+
+    if (surface->background_blur_region)
+      {
+        g_autoptr (MtkRegion) background_blur_region = NULL;
+
+        background_blur_region =
+          mtk_region_copy (surface->background_blur_region);
+        mtk_region_intersect_rectangle (background_blur_region, &surface_rect);
+        meta_surface_actor_set_background_blur_region (surface_actor,
+                                                       background_blur_region);
+      }
+    else
+      {
+        meta_surface_actor_set_background_blur_region (surface_actor, NULL);
+      }
   }
 
   meta_shaped_texture_set_transform (stex, surface->buffer_transform);
@@ -283,9 +298,11 @@ meta_wayland_actor_surface_real_sync_actor_state (MetaWaylandActorSurface *actor
 
   meta_shaped_texture_ensure_size_valid (stex);
 
-  META_WAYLAND_SURFACE_FOREACH_SUBSURFACE (&surface->applied_state,
-                                           subsurface_surface)
+  for (subsurface_node = meta_get_first_subsurface_node (&surface->applied_state);
+       subsurface_node;
+       subsurface_node = meta_get_next_subsurface_sibling (subsurface_node))
     {
+      MetaWaylandSurface *subsurface_surface = subsurface_node->data;
       MetaWaylandActorSurface *actor_subsurface;
 
       actor_subsurface = META_WAYLAND_ACTOR_SURFACE (subsurface_surface->role);

@@ -43,6 +43,7 @@
 
 #include "cogl/cogl.h"
 #include "compositor/clutter-utils.h"
+#include "compositor/meta-surface-actor.h"
 #include "compositor/meta-texture-mipmap.h"
 #include "core/boxes-private.h"
 #include "meta/meta-shaped-texture.h"
@@ -1132,6 +1133,15 @@ meta_shaped_texture_paint_content (ClutterContent      *content,
 
   opacity = clutter_actor_get_paint_opacity (actor);
   clutter_actor_get_content_box (actor, &alloc);
+
+  if (META_IS_SURFACE_ACTOR (actor))
+    meta_surface_actor_paint_background_effects (META_SURFACE_ACTOR (actor),
+                                                 root_node,
+                                                 paint_context,
+                                                 &alloc,
+                                                 stex->dst_width,
+                                                 stex->dst_height,
+                                                 stex->clip_region);
 
   do_paint_content (stex, root_node, paint_context, &alloc, opacity);
 }

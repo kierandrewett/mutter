@@ -435,6 +435,8 @@ meta_wayland_surface_state_set_default (MetaWaylandSurfaceState *state)
   state->input_region_set = FALSE;
   state->opaque_region = NULL;
   state->opaque_region_set = FALSE;
+  state->background_blur_region = NULL;
+  state->background_blur_region_set = FALSE;
 
   state->surface_damage = mtk_region_create ();
   state->buffer_damage = mtk_region_create ();
@@ -484,8 +486,6 @@ meta_wayland_surface_state_discard_presentation_feedback (MetaWaylandSurfaceStat
 static void
 meta_wayland_surface_state_clear (MetaWaylandSurfaceState *state)
 {
-  MetaWaylandFrameCallback *cb, *next;
-
   g_clear_object (&state->texture);
   g_clear_object (&state->drm_syncobj.acquire);
   g_clear_object (&state->drm_syncobj.release);
@@ -495,6 +495,7 @@ meta_wayland_surface_state_clear (MetaWaylandSurfaceState *state)
   g_clear_pointer (&state->buffer_damage, mtk_region_unref);
   g_clear_pointer (&state->input_region, mtk_region_unref);
   g_clear_pointer (&state->opaque_region, mtk_region_unref);
+  g_clear_pointer (&state->background_blur_region, mtk_region_unref);
   g_clear_pointer (&state->xdg_positioner, g_free);
 
   if (state->buffer_destroy_handler_id)
@@ -507,8 +508,13 @@ meta_wayland_surface_state_clear (MetaWaylandSurfaceState *state)
       g_clear_object (&state->buffer);
     }
 
-  wl_list_for_each_safe (cb, next, &state->frame_callback_list, link)
-    wl_resource_destroy (cb->resource);
+  while (!wl_list_empty (&state->frame_callback_list))
+    {
+      MetaWaylandFrameCallback *callback =
+        wl_container_of (state->frame_callback_list.next, callback, link);
+
+      wl_resource_destroy (callback->resource);
+    }
 
   if (state->subsurface_placement_ops)
     g_slist_free_full (state->subsurface_placement_ops,
@@ -571,6 +577,16 @@ meta_wayland_surface_state_merge_into (MetaWaylandSurfaceState *from,
         to->opaque_region = mtk_region_ref (from->opaque_region);
 
       to->opaque_region_set = TRUE;
+    }
+
+  if (from->background_blur_region_set)
+    {
+      g_clear_pointer (&to->background_blur_region, mtk_region_unref);
+      if (from->background_blur_region)
+        to->background_blur_region =
+          mtk_region_ref (from->background_blur_region);
+
+      to->background_blur_region_set = TRUE;
     }
 
   if (from->has_new_geometry)
@@ -1004,6 +1020,14 @@ meta_wayland_surface_apply_state (MetaWaylandSurface      *surface,
       g_clear_pointer (&surface->opaque_region, mtk_region_unref);
       if (state->opaque_region)
         surface->opaque_region = mtk_region_ref (state->opaque_region);
+    }
+
+  if (state->background_blur_region_set)
+    {
+      g_clear_pointer (&surface->background_blur_region, mtk_region_unref);
+      if (state->background_blur_region)
+        surface->background_blur_region =
+          mtk_region_ref (state->background_blur_region);
     }
 
   if (state->input_region_set)
@@ -1728,8 +1752,8 @@ meta_wayland_surface_dispose (GObject *object)
 {
   MetaWaylandSurface *surface = META_WAYLAND_SURFACE (object);
   MetaWaylandCompositor *compositor = surface->compositor;
-  MetaWaylandSurface *subsurface_surface;
-  MetaWaylandFrameCallback *cb, *next;
+  GNode *subsurface_node;
+  GNode *next_subsurface_node;
 
   g_clear_object (&surface->scanout_candidate);
   g_clear_object (&surface->role);
@@ -1751,6 +1775,7 @@ meta_wayland_surface_dispose (GObject *object)
 
   g_clear_pointer (&surface->opaque_region, mtk_region_unref);
   g_clear_pointer (&surface->input_region, mtk_region_unref);
+  g_clear_pointer (&surface->background_blur_region, mtk_region_unref);
 
   meta_wayland_compositor_remove_frame_callback_surface (compositor, surface);
   meta_wayland_compositor_remove_presentation_feedback_surface (compositor,
@@ -1765,16 +1790,27 @@ meta_wayland_surface_dispose (GObject *object)
     }
   g_clear_pointer (&surface->outputs, g_hash_table_destroy);
 
-  wl_list_for_each_safe (cb, next,
-                         &surface->unassigned.pending_frame_callback_list,
-                         link)
-    wl_resource_destroy (cb->resource);
+  while (!wl_list_empty (&surface->unassigned.pending_frame_callback_list))
+    {
+      MetaWaylandFrameCallback *callback =
+        wl_container_of (surface->unassigned.pending_frame_callback_list.next,
+                         callback, link);
+
+      wl_resource_destroy (callback->resource);
+    }
 
   meta_wayland_surface_discard_presentation_feedback (surface);
 
-  META_WAYLAND_SURFACE_FOREACH_SUBSURFACE (&surface->applied_state,
-                                           subsurface_surface)
-    g_node_unlink (subsurface_surface->applied_state.subsurface_branch_node);
+  for (subsurface_node = meta_get_first_subsurface_node (&surface->applied_state);
+       subsurface_node;
+       subsurface_node = next_subsurface_node)
+    {
+      MetaWaylandSurface *subsurface_surface = subsurface_node->data;
+
+      next_subsurface_node = meta_get_next_subsurface_sibling (subsurface_node);
+
+      g_node_unlink (subsurface_surface->applied_state.subsurface_branch_node);
+    }
 
   g_clear_pointer (&surface->applied_state.subsurface_branch_node, g_node_destroy);
 

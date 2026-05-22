@@ -21,6 +21,7 @@
 
 #include "clutter/clutter.h"
 #include "compositor/clutter-utils.h"
+#include "compositor/meta-background-effect.h"
 #include "compositor/meta-cullable.h"
 #include "compositor/meta-shaped-texture-private.h"
 #include "compositor/meta-window-actor-private.h"
@@ -43,6 +44,9 @@ typedef struct _MetaSurfaceActorPrivate
   MetaShapedTexture *texture;
 
   MtkRegion *input_region;
+  MtkRegion *background_blur_region;
+  MtkRegion *background_blur_sample_region;
+  MetaBackgroundBlur *background_blur;
 
   /* MetaCullable regions, see that documentation for more details */
   MtkRegion *unobscured_region;
@@ -52,6 +56,8 @@ typedef struct _MetaSurfaceActorPrivate
   MtkRegion *pending_damage;
   gboolean is_frozen;
 } MetaSurfaceActorPrivate;
+
+#define BACKGROUND_EFFECT_BLUR_RADIUS 24.0f
 
 static void cullable_iface_init (MetaCullableInterface *iface);
 
@@ -223,7 +229,30 @@ static gboolean
 meta_surface_actor_get_paint_volume (ClutterActor       *actor,
                                      ClutterPaintVolume *volume)
 {
-  return clutter_paint_volume_set_from_allocation (volume, actor);
+  MetaSurfaceActor *self = META_SURFACE_ACTOR (actor);
+  MetaSurfaceActorPrivate *priv =
+    meta_surface_actor_get_instance_private (self);
+
+  if (!clutter_paint_volume_set_from_allocation (volume, actor))
+    return FALSE;
+
+  if (priv->background_blur_sample_region)
+    {
+      MtkRectangle sample_rect;
+      ClutterActorBox sample_box;
+
+      sample_rect = mtk_region_get_extents (priv->background_blur_sample_region);
+      sample_box = (ClutterActorBox) {
+        .x1 = sample_rect.x,
+        .y1 = sample_rect.y,
+        .x2 = sample_rect.x + sample_rect.width,
+        .y2 = sample_rect.y + sample_rect.height,
+      };
+
+      clutter_paint_volume_union_box (volume, &sample_box);
+    }
+
+  return TRUE;
 }
 
 static void
@@ -290,6 +319,10 @@ meta_surface_actor_dispose (GObject *object)
 
   g_clear_pointer (&priv->pending_damage, mtk_region_unref);
   g_clear_pointer (&priv->input_region, mtk_region_unref);
+  g_clear_pointer (&priv->background_blur,
+                   meta_background_effect_unregister_blur);
+  g_clear_pointer (&priv->background_blur_region, mtk_region_unref);
+  g_clear_pointer (&priv->background_blur_sample_region, mtk_region_unref);
   g_clear_object (&priv->texture);
 
   set_unobscured_region (self, NULL);
@@ -363,11 +396,19 @@ subtract_opaque_region (MetaSurfaceActor *surface_actor,
   if (opacity == 0xff)
     {
       MtkRegion *opaque_region;
+      g_autoptr (MtkRegion) effective_opaque_region = NULL;
 
       opaque_region = meta_shaped_texture_get_opaque_region (priv->texture);
-
       if (!opaque_region)
         return;
+
+      if (priv->background_blur_sample_region)
+        {
+          effective_opaque_region = mtk_region_copy (opaque_region);
+          mtk_region_subtract (effective_opaque_region,
+                               priv->background_blur_sample_region);
+          opaque_region = effective_opaque_region;
+        }
 
       mtk_region_subtract (region, opaque_region);
     }
@@ -403,8 +444,41 @@ cullable_iface_init (MetaCullableInterface *iface)
 }
 
 static void
+sync_background_blur (MetaSurfaceActor *self)
+{
+  MetaSurfaceActorPrivate *priv =
+    meta_surface_actor_get_instance_private (self);
+  ClutterActor *actor = CLUTTER_ACTOR (self);
+
+  g_clear_pointer (&priv->background_blur,
+                   meta_background_effect_unregister_blur);
+
+  if (!priv->background_blur_sample_region)
+    return;
+
+  if (!clutter_actor_is_mapped (actor))
+    return;
+
+  priv->background_blur =
+    meta_background_effect_register_blur (actor,
+                                          priv->background_blur_sample_region);
+}
+
+static void
+background_blur_mapped_changed (MetaSurfaceActor *self,
+                                GParamSpec       *pspec,
+                                gpointer          user_data)
+{
+  sync_background_blur (self);
+}
+
+static void
 meta_surface_actor_init (MetaSurfaceActor *self)
 {
+  g_signal_connect (self,
+                    "notify::mapped",
+                    G_CALLBACK (background_blur_mapped_changed),
+                    NULL);
 }
 
 MetaShapedTexture *
@@ -587,6 +661,25 @@ meta_surface_actor_contains_rect (MetaSurfaceActor *surface_actor,
                                       &bound_rect);
 }
 
+static void
+queue_redraw_for_region (MetaSurfaceActor *self,
+                         MtkRegion        *region)
+{
+  int n_rects;
+
+  if (!region)
+    return;
+
+  n_rects = mtk_region_num_rectangles (region);
+  for (int i = 0; i < n_rects; i++)
+    {
+      MtkRectangle rect;
+
+      rect = mtk_region_get_rectangle (region, i);
+      clutter_actor_queue_redraw_with_clip (CLUTTER_ACTOR (self), &rect);
+    }
+}
+
 void
 meta_surface_actor_set_input_region (MetaSurfaceActor *self,
                                      MtkRegion        *region)
@@ -619,6 +712,65 @@ meta_surface_actor_get_opaque_region (MetaSurfaceActor *self)
     meta_surface_actor_get_instance_private (self);
 
   return meta_shaped_texture_get_opaque_region (priv->texture);
+}
+
+void
+meta_surface_actor_set_background_blur_region (MetaSurfaceActor *self,
+                                               MtkRegion        *region)
+{
+  MetaSurfaceActorPrivate *priv =
+    meta_surface_actor_get_instance_private (self);
+
+  if (region && mtk_region_is_empty (region))
+    region = NULL;
+
+  if (mtk_region_equal (priv->background_blur_region, region))
+    return;
+
+  queue_redraw_for_region (self, priv->background_blur_sample_region);
+  g_clear_pointer (&priv->background_blur,
+                   meta_background_effect_unregister_blur);
+
+  g_clear_pointer (&priv->background_blur_region, mtk_region_unref);
+  g_clear_pointer (&priv->background_blur_sample_region, mtk_region_unref);
+  if (region)
+    {
+      priv->background_blur_region = mtk_region_ref (region);
+      priv->background_blur_sample_region =
+        meta_background_effect_create_blur_sample_region (region,
+                                                          BACKGROUND_EFFECT_BLUR_RADIUS);
+    }
+
+  sync_background_blur (self);
+
+  clutter_actor_invalidate_paint_volume (CLUTTER_ACTOR (self));
+  queue_redraw_for_region (self, priv->background_blur_sample_region);
+}
+
+void
+meta_surface_actor_paint_background_effects (MetaSurfaceActor    *self,
+                                             ClutterPaintNode    *root_node,
+                                             ClutterPaintContext *paint_context,
+                                             ClutterActorBox     *content_box,
+                                             int                  content_width,
+                                             int                  content_height,
+                                             MtkRegion           *clip_region)
+{
+  MetaSurfaceActorPrivate *priv =
+    meta_surface_actor_get_instance_private (self);
+
+  if (!priv->background_blur_region)
+    return;
+
+  meta_background_effect_paint_blur_region (root_node,
+                                            CLUTTER_ACTOR (self),
+                                            paint_context,
+                                            content_box,
+                                            content_width,
+                                            content_height,
+                                            priv->background_blur_region,
+                                            clip_region,
+                                            BACKGROUND_EFFECT_BLUR_RADIUS);
 }
 
 void
