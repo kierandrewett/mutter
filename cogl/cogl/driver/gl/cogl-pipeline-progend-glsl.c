@@ -216,7 +216,7 @@ _cogl_pipeline_progend_glsl_get_attrib_location (CoglPipeline *pipeline,
   if (locations[name_index] == ATTRIBUTE_LOCATION_UNKNOWN)
     {
       CoglAttributeNameState *name_state =
-        g_array_index (ctx->attribute_name_index_map,
+        g_array_index (cogl_context_get_attribute_name_index_map (ctx),
                        CoglAttributeNameState *, name_index);
 
       g_return_val_if_fail (name_state != NULL, 0);
@@ -406,16 +406,17 @@ get_uniform_cb (CoglPipeline *pipeline,
   GLint uniform_location;
   CoglContext *ctx = pipeline->context;
   CoglDriver *driver = cogl_context_get_driver (ctx);
+  GString *source_buffer = cogl_context_get_codegen_source_buffer (ctx);
 
   /* We can reuse the source buffer to create the uniform name because
      the program has now been linked */
-  g_string_set_size (ctx->codegen_source_buffer, 0);
-  g_string_append_printf (ctx->codegen_source_buffer,
+  g_string_set_size (source_buffer, 0);
+  g_string_append_printf (source_buffer,
                           "cogl_sampler%i", layer_index);
 
   GE_RET (uniform_location,
           driver, glGetUniformLocation (state->gl_program,
-                                        ctx->codegen_source_buffer->str));
+                                        source_buffer->str));
 
   /* We can set the uniform immediately because the samplers are the
      unit index not the texture object number so it will never
@@ -424,23 +425,23 @@ get_uniform_cb (CoglPipeline *pipeline,
   if (uniform_location != -1)
     GE (driver, glUniform1i (uniform_location, state->unit));
 
-  g_string_set_size (ctx->codegen_source_buffer, 0);
-  g_string_append_printf (ctx->codegen_source_buffer,
+  g_string_set_size (source_buffer, 0);
+  g_string_append_printf (source_buffer,
                           "_cogl_layer_constant_%i", layer_index);
 
   GE_RET (uniform_location,
           driver, glGetUniformLocation (state->gl_program,
-                                        ctx->codegen_source_buffer->str));
+                                        source_buffer->str));
 
   unit_state->combine_constant_uniform = uniform_location;
 
-  g_string_set_size (ctx->codegen_source_buffer, 0);
-  g_string_append_printf (ctx->codegen_source_buffer,
+  g_string_set_size (source_buffer, 0);
+  g_string_append_printf (source_buffer,
                           "cogl_texture_matrix[%i]", layer_index);
 
   GE_RET (uniform_location,
           driver, glGetUniformLocation (state->gl_program,
-                                        ctx->codegen_source_buffer->str));
+                                        source_buffer->str));
 
   unit_state->texture_matrix_uniform = uniform_location;
 
@@ -525,7 +526,7 @@ static gboolean
 flush_uniform_cb (int uniform_num, void *user_data)
 {
   FlushUniformsClosure *data = user_data;
-  char *uniform_name = g_ptr_array_index (data->ctx->uniform_names,
+  char *uniform_name = g_ptr_array_index (cogl_context_get_uniform_names (data->ctx),
                                           uniform_num);
 
   if (COGL_FLAGS_GET (data->uniform_differences, uniform_num))
@@ -631,7 +632,7 @@ _cogl_pipeline_progend_glsl_flush_uniforms (CoglPipeline *pipeline,
   data.program_state = program_state;
   data.ctx = ctx;
 
-  n_uniform_longs = COGL_FLAGS_N_LONGS_FOR_SIZE (ctx->n_uniform_names);
+  n_uniform_longs = COGL_FLAGS_N_LONGS_FOR_SIZE (cogl_context_get_n_uniform_names (ctx));
 
   data.uniform_differences = g_newa (unsigned long, n_uniform_longs);
 
@@ -907,7 +908,7 @@ _cogl_pipeline_progend_glsl_end (CoglPipeline *pipeline,
                           (COGL_DEBUG_DISABLE_PROGRAM_CACHES))))
             {
               cache_entry =
-                _cogl_pipeline_cache_get_combined_template (ctx->pipeline_cache,
+                _cogl_pipeline_cache_get_combined_template (cogl_context_get_pipeline_cache (ctx),
                                                             authority);
 
               program_state = get_program_state (cache_entry->pipeline);
@@ -984,16 +985,16 @@ _cogl_pipeline_progend_glsl_end (CoglPipeline *pipeline,
 
   gl_program = program_state->program;
 
-  if (ctx->current_gl_program != gl_program)
+  if (cogl_context_get_current_gl_program (ctx) != gl_program)
     {
       cogl_driver_gl_clear_gl_errors (COGL_DRIVER_GL (driver));
       GE (driver, glUseProgram (gl_program));
       if (cogl_driver_gl_get_gl_error (COGL_DRIVER_GL (driver)) == GL_NO_ERROR)
-        ctx->current_gl_program = gl_program;
+        cogl_context_set_current_gl_program (ctx, gl_program);
       else
         {
           GE (driver, glUseProgram (0));
-          ctx->current_gl_program = 0;
+          cogl_context_set_current_gl_program (ctx, 0);
         }
     }
 
@@ -1163,8 +1164,8 @@ _cogl_pipeline_progend_glsl_pre_paint (CoglPipeline *pipeline,
 
   program_state = get_program_state (pipeline);
 
-  projection_entry = ctx->current_projection_entry;
-  modelview_entry = ctx->current_modelview_entry;
+  projection_entry = cogl_context_get_current_projection_entry (ctx);
+  modelview_entry = cogl_context_get_current_modelview_entry (ctx);
 
   /* An initial pipeline is flushed while creating the context. At
      this point there are no matrices selected so we can't do
@@ -1172,7 +1173,7 @@ _cogl_pipeline_progend_glsl_pre_paint (CoglPipeline *pipeline,
   if (modelview_entry == NULL || projection_entry == NULL)
     return;
 
-  needs_flip = cogl_framebuffer_is_y_flipped (ctx->current_draw_buffer);
+  needs_flip = cogl_framebuffer_is_y_flipped (cogl_context_get_current_draw_buffer (ctx));
 
   projection_changed =
     _cogl_matrix_entry_cache_maybe_update (&program_state->projection_cache,
@@ -1210,7 +1211,7 @@ _cogl_pipeline_progend_glsl_pre_paint (CoglPipeline *pipeline,
               graphene_matrix_t tmp_matrix;
               cogl_matrix_entry_get (projection_entry, &tmp_matrix);
               graphene_matrix_multiply (&tmp_matrix,
-                                        &ctx->y_flip_matrix,
+                                        cogl_context_get_y_flip_matrix (ctx),
                                         &projection);
             }
           else

@@ -234,44 +234,46 @@ static void
 flush_depth_state (CoglContext *ctx,
                    CoglDepthState *depth_state)
 {
+  CoglFramebuffer *current_draw_buffer =
+    cogl_context_get_current_draw_buffer (ctx);
   gboolean depth_writing_enabled = depth_state->write_enabled;
   CoglDriver *driver = cogl_context_get_driver (ctx);
 
-  if (ctx->current_draw_buffer)
+  if (current_draw_buffer)
     {
       depth_writing_enabled &=
-        cogl_framebuffer_get_depth_write_enabled (ctx->current_draw_buffer);
+        cogl_framebuffer_get_depth_write_enabled (current_draw_buffer);
     }
 
-  if (ctx->depth_test_enabled_cache != depth_state->test_enabled)
+  if (cogl_context_get_depth_test_enabled_cache (ctx) != depth_state->test_enabled)
     {
       if (depth_state->test_enabled == TRUE)
         {
           GE (driver, glEnable (GL_DEPTH_TEST));
-          if (ctx->current_draw_buffer)
-            cogl_framebuffer_set_depth_buffer_clear_needed (ctx->current_draw_buffer);
+          if (current_draw_buffer)
+            cogl_framebuffer_set_depth_buffer_clear_needed (current_draw_buffer);
         }
       else
         GE (driver, glDisable (GL_DEPTH_TEST));
-      ctx->depth_test_enabled_cache = depth_state->test_enabled;
+      cogl_context_set_depth_test_enabled_cache (ctx, depth_state->test_enabled);
     }
 
-  if (ctx->depth_test_function_cache != depth_state->test_function &&
+  if (cogl_context_get_depth_test_function_cache (ctx) != depth_state->test_function &&
       depth_state->test_enabled == TRUE)
     {
       GE (driver, glDepthFunc (depth_state->test_function));
-      ctx->depth_test_function_cache = depth_state->test_function;
+      cogl_context_set_depth_test_function_cache (ctx, depth_state->test_function);
     }
 
-  if (ctx->depth_writing_enabled_cache != depth_writing_enabled)
+  if (cogl_context_get_depth_writing_enabled_cache (ctx) != depth_writing_enabled)
     {
       GE (driver, glDepthMask (depth_writing_enabled ?
                                GL_TRUE : GL_FALSE));
-      ctx->depth_writing_enabled_cache = depth_writing_enabled;
+      cogl_context_set_depth_writing_enabled_cache (ctx, depth_writing_enabled);
     }
 
-  if ((ctx->depth_range_near_cache != depth_state->range_near ||
-       ctx->depth_range_far_cache != depth_state->range_far))
+  if ((cogl_context_get_depth_range_near_cache (ctx) != depth_state->range_near ||
+       cogl_context_get_depth_range_far_cache (ctx) != depth_state->range_far))
     {
       CoglRenderer *renderer = cogl_context_get_renderer (ctx);
 
@@ -282,8 +284,8 @@ flush_depth_state (CoglContext *ctx,
         GE (driver, glDepthRange (depth_state->range_near,
                                   depth_state->range_far));
 
-      ctx->depth_range_near_cache = depth_state->range_near;
-      ctx->depth_range_far_cache = depth_state->range_far;
+      cogl_context_set_depth_range_near_cache (ctx, depth_state->range_near);
+      cogl_context_set_depth_range_far_cache (ctx, depth_state->range_far);
     }
 }
 
@@ -370,7 +372,7 @@ _cogl_pipeline_flush_color_blend_alpha_depth_state (
             }
 
           invert_winding =
-            cogl_framebuffer_is_y_flipped (ctx->current_draw_buffer);
+            cogl_framebuffer_is_y_flipped (cogl_context_get_current_draw_buffer (ctx));
 
           switch (cull_face_state->front_winding)
             {
@@ -385,7 +387,7 @@ _cogl_pipeline_flush_color_blend_alpha_depth_state (
         }
     }
 
-  if (pipeline->real_blend_enable != ctx->gl_blend_enable_cache)
+  if (pipeline->real_blend_enable != cogl_context_get_gl_blend_enable_cache (ctx))
     {
       if (pipeline->real_blend_enable)
         GE (driver, glEnable (GL_BLEND));
@@ -393,7 +395,7 @@ _cogl_pipeline_flush_color_blend_alpha_depth_state (
         GE (driver, glDisable (GL_BLEND));
       /* XXX: we shouldn't update any other blend state if blending
        * is disabled! */
-      ctx->gl_blend_enable_cache = pipeline->real_blend_enable;
+      cogl_context_set_gl_blend_enable_cache (ctx, pipeline->real_blend_enable);
     }
 }
 
@@ -439,7 +441,7 @@ flush_layers_common_gl_state_cb (CoglPipelineLayer *layer, void *user_data)
       GLenum gl_target;
 
       if (texture == NULL)
-        texture = ctx->default_gl_texture_2d_tex;
+        texture = cogl_context_get_default_gl_texture_2d_tex (ctx);
 
       cogl_texture_get_gl_texture (texture,
                                    &gl_texture,
@@ -774,7 +776,7 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
                                gboolean with_color_attrib,
                                gboolean unknown_color_alpha)
 {
-  CoglPipeline *current_pipeline = ctx->current_pipeline;
+  CoglPipeline *current_pipeline = cogl_context_get_current_pipeline (ctx);
   CoglDriver *driver = cogl_context_get_driver (ctx);
   unsigned long pipelines_difference;
   int n_layers;
@@ -793,9 +795,9 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
   /* Bail out asap if we've been asked to re-flush the already current
    * pipeline and we can see the pipeline hasn't changed */
   if (current_pipeline == pipeline &&
-      ctx->current_pipeline_age == pipeline->age &&
-      ctx->current_pipeline_with_color_attrib == with_color_attrib &&
-      ctx->current_pipeline_unknown_color_alpha == unknown_color_alpha)
+      cogl_context_get_current_pipeline_age (ctx) == pipeline->age &&
+      cogl_context_get_current_pipeline_with_color_attrib (ctx) == with_color_attrib &&
+      cogl_context_get_current_pipeline_unknown_color_alpha (ctx) == unknown_color_alpha)
     goto done;
   else
     {
@@ -810,7 +812,7 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
 
       if (current_pipeline == pipeline)
         {
-          pipelines_difference = ctx->current_pipeline_changes_since_flush;
+          pipelines_difference = cogl_context_get_current_pipeline_changes_since_flush (ctx);
 
           if (pipelines_difference & COGL_PIPELINE_STATE_AFFECTS_BLENDING ||
               pipeline->unknown_color_alpha != unknown_color_alpha)
@@ -826,13 +828,13 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
         }
       else if (current_pipeline)
         {
-          pipelines_difference = ctx->current_pipeline_changes_since_flush;
+          pipelines_difference = cogl_context_get_current_pipeline_changes_since_flush (ctx);
 
           _cogl_pipeline_update_real_blend_enable (pipeline,
                                                    unknown_color_alpha);
 
           pipelines_difference |=
-            _cogl_pipeline_compare_differences (ctx->current_pipeline,
+            _cogl_pipeline_compare_differences (current_pipeline,
                                                 pipeline);
         }
       else
@@ -976,13 +978,11 @@ _cogl_pipeline_flush_gl_state (CoglContext *ctx,
    * weak pipelines for overrides.
    */
   g_object_ref (pipeline);
-  if (ctx->current_pipeline != NULL)
-    g_object_unref (ctx->current_pipeline);
-  ctx->current_pipeline = pipeline;
-  ctx->current_pipeline_changes_since_flush = 0;
-  ctx->current_pipeline_with_color_attrib = with_color_attrib;
-  ctx->current_pipeline_unknown_color_alpha = unknown_color_alpha;
-  ctx->current_pipeline_age = pipeline->age;
+  cogl_context_set_current_pipeline (ctx, pipeline);
+  cogl_context_set_current_pipeline_changes_since_flush (ctx, 0);
+  cogl_context_set_current_pipeline_with_color_attrib (ctx, with_color_attrib);
+  cogl_context_set_current_pipeline_unknown_color_alpha (ctx, unknown_color_alpha);
+  cogl_context_set_current_pipeline_age (ctx, pipeline->age);
 
 done:
 

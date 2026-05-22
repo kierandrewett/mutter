@@ -429,6 +429,8 @@ _cogl_pipeline_vertend_glsl_start (CoglPipeline *pipeline,
   CoglPipelineCacheEntry *cache_entry = NULL;
   CoglProgram *user_program = cogl_pipeline_get_user_program (pipeline);
   CoglContext *ctx = pipeline->context;
+  GString *header_buffer = cogl_context_get_codegen_header_buffer (ctx);
+  GString *source_buffer = cogl_context_get_codegen_source_buffer (ctx);
 
   /* Now lookup our glsl backend private state (allocating if
    * necessary) */
@@ -456,7 +458,7 @@ _cogl_pipeline_vertend_glsl_start (CoglPipeline *pipeline,
                           (COGL_DEBUG_DISABLE_PROGRAM_CACHES))))
             {
               cache_entry =
-                _cogl_pipeline_cache_get_vertex_template (ctx->pipeline_cache,
+                _cogl_pipeline_cache_get_vertex_template (cogl_context_get_pipeline_cache (ctx),
                                                           authority);
 
               shader_state = get_shader_state (cache_entry->pipeline);
@@ -508,10 +510,10 @@ _cogl_pipeline_vertend_glsl_start (CoglPipeline *pipeline,
      other contains the main function. We need two strings
      because we need to dynamically declare attributes as the
      add_layer callback is invoked */
-  g_string_set_size (ctx->codegen_header_buffer, 0);
-  g_string_set_size (ctx->codegen_source_buffer, 0);
-  shader_state->header = ctx->codegen_header_buffer;
-  shader_state->source = ctx->codegen_source_buffer;
+  g_string_set_size (header_buffer, 0);
+  g_string_set_size (source_buffer, 0);
+  shader_state->header = header_buffer;
+  shader_state->source = source_buffer;
 
   add_layer_declarations (pipeline, shader_state);
   add_global_declarations (pipeline, shader_state);
