@@ -405,6 +405,62 @@ meta_wayland_dma_buf_realize_texture (MetaWaylandBuffer  *buffer,
               meta_multi_texture_format_to_string (multi_format),
               cogl_pixel_format_to_string (cogl_format));
 
+  /* UBWC (Universal Bandwidth Compression) and similar compressed modifiers do not
+   * support per-plane EGLImages for NV12 buffers. For these cases, create a single
+   * EGLImage covering both planes, which the driver exposes as a packed RGBA texture
+   * (Y=R, U=G, V=B). The shader then extracts Y/U/V from the R/G/B channels and
+   * performs YUV→RGB conversion. This path is used for all non-linear NV12 modifiers. */
+  if (multi_format == META_MULTI_TEXTURE_FORMAT_NV12 &&
+      dma_buf->drm_modifier != DRM_FORMAT_MOD_INVALID &&
+      dma_buf->drm_modifier != DRM_FORMAT_MOD_LINEAR)
+    {
+      EGLImageKHR egl_image;
+      CoglTexture *cogl_texture;
+      CoglTexture **textures;
+      uint64_t modifiers[META_WAYLAND_DMA_BUF_MAX_FDS];
+      uint32_t n_planes;
+
+      for (n_planes = 0; n_planes < META_WAYLAND_DMA_BUF_MAX_FDS; n_planes++)
+        {
+          if (dma_buf->fds[n_planes] < 0)
+            break;
+          modifiers[n_planes] = dma_buf->drm_modifier;
+        }
+
+      egl_image = meta_egl_create_dmabuf_image (egl,
+                                                egl_display,
+                                                dma_buf->width,
+                                                dma_buf->height,
+                                                dma_buf->drm_format,
+                                                n_planes,
+                                                dma_buf->fds,
+                                                dma_buf->strides,
+                                                dma_buf->offsets,
+                                                modifiers,
+                                                error);
+      if (egl_image == EGL_NO_IMAGE_KHR)
+        return FALSE;
+
+      cogl_texture = cogl_texture_2d_new_from_egl_image (cogl_context,
+                                                         dma_buf->width,
+                                                         dma_buf->height,
+                                                         COGL_PIXEL_FORMAT_RGBA_8888,
+                                                         egl_image,
+                                                         COGL_EGL_IMAGE_FLAG_NO_GET_DATA,
+                                                         error);
+      meta_egl_destroy_image (egl, egl_display, egl_image, NULL);
+
+      if (!cogl_texture)
+        return FALSE;
+
+      textures = g_new (CoglTexture *, 1);
+      textures[0] = cogl_texture;
+      buffer->dma_buf.texture = meta_multi_texture_new (META_MULTI_TEXTURE_FORMAT_NV12_UBWC,
+                                                        textures, 1);
+      buffer->is_y_inverted = dma_buf->is_y_inverted;
+      return TRUE;
+    }
+
   if (multi_format == META_MULTI_TEXTURE_FORMAT_SIMPLE)
     {
       EGLImageKHR egl_image;
