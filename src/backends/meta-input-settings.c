@@ -80,7 +80,6 @@ struct _MetaInputSettingsPrivate
   MetaBackend *backend;
 
   ClutterSeat *seat;
-  gulong monitors_changed_id;
 
   GSettings *mouse_settings;
   GSettings *touchpad_settings;
@@ -1965,15 +1964,6 @@ meta_input_settings_get_kbd_a11y_settings (MetaInputSettings   *input_settings,
   priv = meta_input_settings_get_instance_private (input_settings);
 
   *a11y_settings = priv->kbd_a11y_settings;
-}
-
-MetaBackend *
-meta_input_settings_get_backend (MetaInputSettings *settings)
-{
-  MetaInputSettingsPrivate *priv =
-    meta_input_settings_get_instance_private (settings);
-
-  return priv->backend;
 }
 
 GDesktopStylusButtonAction

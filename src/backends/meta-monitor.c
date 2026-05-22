@@ -101,8 +101,6 @@ struct _MetaMonitorTiled
 
   MetaMonitorManager *monitor_manager;
 
-  uint32_t tile_group_id;
-
   /* The tile (0, 0) output. */
   MetaOutput *origin_output;
 
@@ -527,13 +525,6 @@ meta_monitor_get_current_resolution (MetaMonitor *monitor,
 
   *width = priv->spec.width;
   *height = priv->spec.height;
-}
-
-void
-meta_monitor_derive_layout (MetaMonitor  *monitor,
-                            MtkRectangle *layout)
-{
-  META_MONITOR_GET_CLASS (monitor)->derive_layout (monitor, layout);
 }
 
 void
@@ -1158,12 +1149,6 @@ meta_monitor_normal_class_init (MetaMonitorNormalClass *klass)
   monitor_class->calculate_crtc_pos = meta_monitor_normal_calculate_crtc_pos;
   monitor_class->get_suggested_position = meta_monitor_normal_get_suggested_position;
   monitor_class->update_outputs = meta_monitor_normal_update_outputs;
-}
-
-uint32_t
-meta_monitor_tiled_get_tile_group_id (MetaMonitorTiled *monitor_tiled)
-{
-  return monitor_tiled->tile_group_id;
 }
 
 gboolean
@@ -1897,7 +1882,6 @@ meta_monitor_tiled_new (MetaMonitorManager  *monitor_manager,
                         MetaOutput          *output,
                         GError             **error)
 {
-  const MetaOutputInfo *output_info = meta_output_get_info (output);
   g_autolist (MetaOutput) outputs = NULL;
   MetaMonitorTiled *monitor_tiled;
   MetaMonitor *monitor;
@@ -1911,8 +1895,6 @@ meta_monitor_tiled_new (MetaMonitorManager  *monitor_manager,
 
   monitor_priv->backend = meta_monitor_manager_get_backend (monitor_manager);
   monitor_tiled->monitor_manager = monitor_manager;
-
-  monitor_tiled->tile_group_id = output_info->tile_info.group_id;
 
   origin_output = output;
   outputs = find_tiled_monitor_outputs (meta_output_get_gpu (output),
