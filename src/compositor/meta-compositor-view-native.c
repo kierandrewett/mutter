@@ -117,14 +117,6 @@ find_candidate (MetaCompositorView *compositor_view,
   MtkRectangle view_rect;
   ClutterActorBox actor_box;
 
-  if (meta_compositor_is_unredirect_inhibited (compositor))
-    {
-      meta_topic (META_DEBUG_RENDER,
-                  "No %s candidate: unredirect inhibited",
-                  topic);
-      return NULL;
-    }
-
   window_actor =
     meta_compositor_view_get_top_window_actor (compositor_view);
   if (!window_actor)
@@ -226,6 +218,12 @@ find_scanout_candidate (MetaCompositorView  *compositor_view,
   if (meta_get_debug_paint_flags () & META_DEBUG_PAINT_DISABLE_DIRECT_SCANOUT)
     return FALSE;
 
+  if (meta_compositor_is_unredirect_inhibited (compositor))
+    {
+      meta_topic (META_DEBUG_RENDER,
+                  "No direct scanout candidate: unredirect inhibited");
+      return FALSE;
+    }
 
   surface_actor = find_candidate (compositor_view,
                                   compositor,
