@@ -28,6 +28,7 @@
 #include "config.h"
 
 #include <glib/gi18n-lib.h>
+#include <math.h>
 #include <string.h>
 
 #include "backends/meta-backend-private.h"
@@ -1974,6 +1975,18 @@ meta_input_settings_get_backend (MetaInputSettings *settings)
     meta_input_settings_get_instance_private (settings);
 
   return priv->backend;
+}
+
+double
+meta_input_settings_get_touchpad_scroll_speed (MetaInputSettings *input_settings)
+{
+  MetaInputSettingsPrivate *priv;
+
+  g_return_val_if_fail (META_IS_INPUT_SETTINGS (input_settings), 1.0);
+
+  priv = meta_input_settings_get_instance_private (input_settings);
+
+  return g_settings_get_double (priv->touchpad_settings, "scroll-speed");
 }
 
 GDesktopStylusButtonAction
