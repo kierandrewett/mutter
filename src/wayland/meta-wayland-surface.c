@@ -2398,7 +2398,8 @@ meta_wayland_surface_role_notify_subsurface_state_changed (MetaWaylandSurfaceRol
   MetaWaylandSurfaceRoleClass *klass;
 
   klass = META_WAYLAND_SURFACE_ROLE_GET_CLASS (surface_role);
-  g_return_if_fail (klass->notify_subsurface_state_changed);
+  if (!klass->notify_subsurface_state_changed)
+    return;
 
   klass->notify_subsurface_state_changed (surface_role);
 }
