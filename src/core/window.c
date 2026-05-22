@@ -1938,7 +1938,28 @@ gboolean
 meta_window_should_be_showing (MetaWindow *window)
 {
   MetaWorkspaceManager *workspace_manager = window->display->workspace_manager;
-  MetaWorkspace *active_workspace = workspace_manager->active_workspace;
+  MetaWorkspace *active_workspace;
+
+  /* In per-monitor mode, check if window should show based on its monitor's active workspace */
+  if (workspace_manager->per_monitor_workspaces && window->monitor)
+    {
+      MetaMonitorWorkspaceState *state;
+      MetaLogicalMonitor *logical_monitor;
+
+      logical_monitor = meta_window_get_main_logical_monitor (window);
+      if (!logical_monitor)
+        logical_monitor = window->monitor;
+
+      state = g_hash_table_lookup (workspace_manager->monitor_workspace_states, logical_monitor);
+      if (state)
+        active_workspace = state->active_workspace;
+      else
+        active_workspace = workspace_manager->active_workspace; /* Fallback */
+    }
+  else
+    {
+      active_workspace = workspace_manager->active_workspace;
+    }
 
   return meta_window_should_be_showing_on_workspace (window, active_workspace);
 }

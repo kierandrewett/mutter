@@ -78,5 +78,27 @@ void meta_workspace_manager_override_workspace_layout (MetaWorkspaceManager *wor
 META_EXPORT
 int meta_workspace_manager_get_layout_columns (MetaWorkspaceManager *workspace_manager);
 
+/* Per-monitor workspace APIs */
+
+META_EXPORT
+GList * meta_workspace_manager_get_workspaces_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                           int                   monitor_index);
+
+META_EXPORT
+MetaWorkspace * meta_workspace_manager_get_active_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                                         int                   monitor_index);
+
+META_EXPORT
+MetaWorkspace * meta_workspace_manager_append_new_workspace_for_monitor (MetaWorkspaceManager *workspace_manager,
+                                                                         int                   monitor_index,
+                                                                         gboolean              activate,
+                                                                         guint32               timestamp);
+
+META_EXPORT
+void meta_workspace_manager_move_workspace_to_monitor (MetaWorkspaceManager *workspace_manager,
+                                                       MetaWorkspace        *workspace,
+                                                       int                   target_monitor_index,
+                                                       guint32               timestamp);
+
 META_EXPORT
 int meta_workspace_manager_get_layout_rows (MetaWorkspaceManager *workspace_manager);

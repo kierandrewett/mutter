@@ -1755,6 +1755,10 @@ handle_switch_to_workspace (MetaDisplay           *display,
       workspace = meta_workspace_manager_get_workspace_by_index (workspace_manager, which);
     }
 
+  g_printerr ("WORKSPACES: Keybinding handler: workspace=%p, active_workspace=%p, equal=%s\n",
+              workspace, workspace_manager->active_workspace,
+              (workspace == workspace_manager->active_workspace) ? "YES" : "NO");
+
   if (workspace)
     {
       meta_workspace_activate (workspace,

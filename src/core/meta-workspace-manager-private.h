@@ -29,6 +29,24 @@
 #include "meta/types.h"
 #include "meta/meta-workspace-manager.h"
 
+/* Forward declarations */
+typedef struct _MetaLogicalMonitor MetaLogicalMonitor;
+
+/**
+ * MetaMonitorWorkspaceState:
+ * @monitor: The logical monitor
+ * @workspaces: List of workspaces for this monitor
+ * @active_workspace: Currently active workspace on this monitor
+ *
+ * Per-monitor workspace state for independent workspace management.
+ */
+typedef struct _MetaMonitorWorkspaceState
+{
+  MetaLogicalMonitor *monitor;
+  GList *workspaces;
+  MetaWorkspace *active_workspace;
+} MetaMonitorWorkspaceState;
+
 struct _MetaWorkspaceManager
 {
   GObject parent;
@@ -37,6 +55,10 @@ struct _MetaWorkspaceManager
   MetaWorkspace *active_workspace;
 
   GList *workspaces;
+
+  /* Per-monitor workspaces support */
+  gboolean per_monitor_workspaces;
+  GHashTable *monitor_workspace_states;  /* int monitor_index -> MetaMonitorWorkspaceState* */
 
   int rows_of_workspaces;
   int columns_of_workspaces;
@@ -91,3 +113,21 @@ META_EXPORT_TEST
 void meta_workspace_manager_update_num_workspaces (MetaWorkspaceManager *workspace_manager,
                                                    guint32               timestamp,
                                                    int                   new_num);
+
+/* Internal per-monitor workspaces API - uses MetaLogicalMonitor directly */
+GList * meta_workspace_manager_get_workspaces_for_logical_monitor (MetaWorkspaceManager *workspace_manager,
+                                                                   MetaLogicalMonitor   *monitor);
+
+MetaWorkspace * meta_workspace_manager_get_active_workspace_for_logical_monitor (
+  MetaWorkspaceManager *workspace_manager,
+  MetaLogicalMonitor   *monitor);
+
+MetaWorkspace * meta_workspace_manager_append_new_workspace_for_logical_monitor (
+  MetaWorkspaceManager *workspace_manager,
+  MetaLogicalMonitor   *monitor,
+  gboolean              activate,
+  guint32               timestamp);
+
+/* Remove workspace from per-monitor state (must be called before freeing workspace) */
+void meta_workspace_manager_remove_from_monitor_state (MetaWorkspaceManager *workspace_manager,
+                                                       MetaWorkspace        *workspace);
