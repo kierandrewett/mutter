@@ -167,7 +167,7 @@ cogl_onscreen_egl_get_buffer_age (CoglOnscreen *onscreen)
   return age;
 }
 
-static void
+static gboolean
 cogl_onscreen_egl_swap_region (CoglOnscreen    *onscreen,
                                const MtkRegion *region,
                                CoglFrameInfo   *info,
@@ -182,6 +182,7 @@ cogl_onscreen_egl_swap_region (CoglOnscreen    *onscreen,
   CoglRendererEGL *egl_renderer = cogl_renderer_get_winsys_data (renderer);
   int n_rectangles;
   int *egl_rectangles;
+  gboolean ret = TRUE;
 
   n_rectangles = mtk_region_num_rectangles (region);
   egl_rectangles = g_alloca (n_rectangles * sizeof (int) * 4);
@@ -202,10 +203,16 @@ cogl_onscreen_egl_swap_region (CoglOnscreen    *onscreen,
                                              priv->egl_surface,
                                              n_rectangles,
                                              egl_rectangles) == EGL_FALSE)
-    g_warning ("Error reported by eglSwapBuffersRegion");
+    {
+      g_warning ("Error 0x%x reported by eglSwapBuffersRegion",
+                 (unsigned int) eglGetError ());
+      ret = FALSE;
+    }
 
   /* Update latest sync object after buffer swap */
   cogl_framebuffer_flush (framebuffer);
+
+  return ret;
 }
 
 static void
@@ -242,7 +249,7 @@ cogl_onscreen_egl_queue_damage_region (CoglOnscreen    *onscreen,
     g_warning ("Error reported by eglSetDamageRegion");
 }
 
-static void
+static gboolean
 cogl_onscreen_egl_swap_buffers_with_damage (CoglOnscreen    *onscreen,
                                             const MtkRegion *region,
                                             CoglFrameInfo   *info,
@@ -255,6 +262,7 @@ cogl_onscreen_egl_swap_buffers_with_damage (CoglOnscreen    *onscreen,
   CoglContext *context = cogl_framebuffer_get_context (framebuffer);
   CoglRenderer *renderer = context->display->renderer;
   CoglRendererEGL *egl_renderer = cogl_renderer_get_winsys_data (renderer);
+  gboolean ret = TRUE;
 
   COGL_TRACE_BEGIN_SCOPED (CoglOnscreenEGLSwapBuffersWithDamage,
                            "Cogl::Onscreen::egl_swap_buffers_with_damage()");
@@ -284,13 +292,26 @@ cogl_onscreen_egl_swap_buffers_with_damage (CoglOnscreen    *onscreen,
                                              priv->egl_surface,
                                              egl_rectangles,
                                              n_rectangles) == EGL_FALSE)
-        g_warning ("Error reported by eglSwapBuffersWithDamage");
+        {
+          g_warning ("Error 0x%x reported by eglSwapBuffersWithDamage",
+                     (unsigned int) eglGetError ());
+          ret = FALSE;
+        }
     }
   else
-    eglSwapBuffers (egl_renderer->edpy, priv->egl_surface);
+    {
+      if (eglSwapBuffers (egl_renderer->edpy, priv->egl_surface) == EGL_FALSE)
+        {
+          g_warning ("Error 0x%x reported by eglSwapBuffers",
+                     (unsigned int) eglGetError ());
+          ret = FALSE;
+        }
+    }
 
   /* Update latest sync object after buffer swap */
   cogl_framebuffer_flush (framebuffer);
+
+  return ret;
 }
 
 void
