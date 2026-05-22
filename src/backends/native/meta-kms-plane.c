@@ -46,6 +46,7 @@ struct _MetaKmsPlane
   gboolean is_fake;
 
   uint32_t id;
+  uint32_t current_crtc_id;
 
   uint32_t possible_crtcs;
 
@@ -95,6 +96,12 @@ MetaKmsPlaneType
 meta_kms_plane_get_plane_type (MetaKmsPlane *plane)
 {
   return plane->type;
+}
+
+uint32_t
+meta_kms_plane_get_current_crtc_id (MetaKmsPlane *plane)
+{
+  return plane->current_crtc_id;
 }
 
 const MetaKmsPlaneCursorSizeHints *
@@ -758,6 +765,7 @@ meta_kms_plane_new (MetaKmsPlaneType         type,
   plane = g_object_new (META_TYPE_KMS_PLANE, NULL);
   plane->type = type;
   plane->id = drm_plane->plane_id;
+  plane->current_crtc_id = drm_plane->crtc_id;
   plane->possible_crtcs = drm_plane->possible_crtcs;
   plane->device = meta_kms_impl_device_get_device (impl_device);
 
@@ -793,6 +801,7 @@ meta_kms_plane_new_fake (MetaKmsPlaneType  type,
   plane = g_object_new (META_TYPE_KMS_PLANE, NULL);
   plane->type = type;
   plane->is_fake = TRUE;
+  plane->current_crtc_id = meta_kms_crtc_get_id (crtc);
   plane->possible_crtcs = 1 << meta_kms_crtc_get_idx (crtc);
   plane->device = meta_kms_crtc_get_device (crtc);
 
