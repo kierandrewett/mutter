@@ -1056,6 +1056,55 @@ commit_flags_string (uint32_t commit_flags)
   return static_commit_flags_string;
 }
 
+static const char *
+atomic_failure_code_to_string (uint64_t failure_code)
+{
+  switch (failure_code)
+    {
+    case DRM_MODE_ATOMIC_INVALID_API_USAGE:
+      return "INVALID_API_USAGE";
+    case DRM_MODE_ATOMIC_CRTC_NEED_FULL_MODESET:
+      return "CRTC_NEED_FULL_MODESET";
+    case DRM_MODE_ATOMIC_NEED_FULL_MODESET:
+      return "NEED_FULL_MODESET";
+    case DRM_MODE_ATOMIC_ASYNC_PROP_CHANGED:
+      return "ASYNC_PROP_CHANGED";
+    default:
+      return "UNKNOWN";
+    }
+}
+
+static void
+process_atomic_commit_error (drmModeAtomicReq *req)
+{
+  const struct drm_mode_atomic_err_code *atomic_err_code;
+
+  atomic_err_code = drmModeAtomicGetErrorCode (req);
+
+  meta_topic (META_DEBUG_KMS,
+              "[atomic] Atomic commit failed: %s - %s",
+              atomic_failure_code_to_string (atomic_err_code->failure_code),
+              atomic_err_code->failure_string);
+
+  switch (atomic_err_code->failure_code)
+    {
+    case DRM_MODE_ATOMIC_INVALID_API_USAGE:
+      /* TODO: implement fallback for INVALID_API_USAGE. */
+      break;
+    case DRM_MODE_ATOMIC_CRTC_NEED_FULL_MODESET:
+      /* TODO: implement fallback for CRTC_NEED_FULL_MODESET. */
+      break;
+    case DRM_MODE_ATOMIC_NEED_FULL_MODESET:
+      /* TODO: implement fallback for NEED_FULL_MODESET. */
+      break;
+    case DRM_MODE_ATOMIC_ASYNC_PROP_CHANGED:
+      /* TODO: implement fallback for ASYNC_PROP_CHANGED. */
+      break;
+    default:
+      break;
+    }
+}
+
 static gboolean
 disable_connectors (MetaKmsImplDevice  *impl_device,
                     drmModeAtomicReq   *req,
@@ -1160,6 +1209,7 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
   g_autoptr (GArray) blob_ids = NULL;
   int fd;
   uint32_t commit_flags = 0;
+  const MetaKmsDeviceCaps *caps = meta_kms_impl_device_get_caps (impl_device);
   int ret;
 
   blob_ids = g_array_new (FALSE, TRUE, sizeof (uint32_t));
@@ -1252,6 +1302,10 @@ meta_kms_impl_device_atomic_process_update (MetaKmsImplDevice *impl_device,
     {
       g_set_error (&error, G_IO_ERROR, g_io_error_from_errno (-ret),
                    "drmModeAtomicCommit: %s", g_strerror (-ret));
+
+      if (caps->supports_atomic_error_reporting)
+        process_atomic_commit_error (req);
+
       goto err;
     }
 
