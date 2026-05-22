@@ -75,6 +75,9 @@ def CreateDevice(self, device_id, scope, props):
     device_path = PATH_PREFIX + '/devices/' + \
         escape_unit_name(device_id) + \
         '_' + escape_unit_name(username) + '_' + str(uid)
+    if device_id in self.devices:
+        self.RemoveObject(self.devices[device_id])
+        del self.devices[device_id]
     self.devices[device_id] = device_path
     self.AddObject(device_path,
                    DEVICE_IFACE,
@@ -141,8 +144,8 @@ def DeleteProfile(self, profile_path):
 
 @dbus.service.method(MAIN_IFACE, in_signature='s', out_signature='o')
 def FindProfileById(self, profile_id):
-    if profile_id in self.devices:
-        return self.devices[profile_id]
+    if profile_id in self.profiles:
+        return self.profiles[profile_id]
     else:
         raise ColordNotFoundException()
 
