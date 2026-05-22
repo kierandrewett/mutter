@@ -46,6 +46,9 @@ udev_req = '>= 228'
 gudev_req = '>= 238'
 umockdev_req = '>= 0.3.0'
 
+# egl version requirements
+libglvnd_req = '>= 1.6.0'
+
 # wayland version requirements
 wayland_server_req = '>= 1.24'
 wayland_protocols_req = '>= 1.47'
@@ -195,6 +198,7 @@ endif
 have_egl = get_option('egl')
 if have_egl
   egl_dep = dependency('egl')
+  libglvnd_dep = dependency('libglvnd', version: libglvnd_req)
 endif
 
 have_gles2 = get_option('gles2')
