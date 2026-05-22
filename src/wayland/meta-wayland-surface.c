@@ -430,6 +430,7 @@ meta_wayland_surface_state_set_default (MetaWaylandSurfaceState *state)
   state->dx = 0;
   state->dy = 0;
   state->scale = 0;
+  state->has_new_allow_tearing = FALSE;
 
   state->input_region = NULL;
   state->input_region_set = FALSE;
@@ -601,6 +602,12 @@ meta_wayland_surface_state_merge_into (MetaWaylandSurfaceState *from,
 
   if (from->scale > 0)
     to->scale = from->scale;
+
+  if (from->has_new_allow_tearing)
+    {
+      to->allow_tearing = from->allow_tearing;
+      to->has_new_allow_tearing = TRUE;
+    }
 
   if (from->has_new_buffer_transform)
     {
@@ -893,6 +900,8 @@ meta_wayland_surface_apply_state (MetaWaylandSurface      *surface,
 
   surface->applied_state.is_valid = surface->committed_state.is_valid;
 
+  surface->applied_state.allow_tearing = surface->committed_state.allow_tearing;
+
   if (surface->role)
     {
       meta_wayland_surface_role_pre_apply_state (surface->role, state);
@@ -1130,6 +1139,11 @@ meta_wayland_surface_commit (MetaWaylandSurface *surface)
                            "Meta::WaylandSurface::commit()");
 
   surface->committed_state.is_valid = TRUE;
+
+  if (pending->has_new_allow_tearing)
+    {
+      surface->committed_state.allow_tearing = pending->allow_tearing;
+    }
 
   if (pending->scale > 0)
     surface->committed_state.scale = pending->scale;
@@ -2327,6 +2341,12 @@ meta_wayland_surface_role_is_on_logical_monitor (MetaWaylandSurfaceRole *surface
     return klass->is_on_logical_monitor (surface_role, logical_monitor);
   else
     return FALSE;
+}
+
+gboolean
+meta_wayland_surface_get_is_tearing_enabled (MetaWaylandSurface *surface)
+{
+  return surface->applied_state.allow_tearing;
 }
 
 static MetaWaylandSurface *

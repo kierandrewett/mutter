@@ -153,6 +153,10 @@ struct _MetaOnscreenNative
   gboolean vrr_allowed;
   gboolean vrr_enabled;
 
+  gboolean is_tearing_allowed;
+
+  gboolean tearing_enabled;
+
   MetaRendererView *view;
 
   GSource *render_source;
@@ -176,6 +180,9 @@ static void
 post_nonprimary_plane_update (MetaOnscreenNative *onscreen_native,
                               ClutterFrame       *frame,
                               MetaKmsUpdate      *kms_update);
+
+static gboolean
+should_use_async_page_flip (MetaOnscreenNative *onscreen_native);
 
 static gboolean
 init_secondary_gpu_state (MetaRendererNative  *renderer_native,
@@ -488,10 +495,17 @@ page_flip_feedback_flipped (MetaKmsCrtc  *kms_crtc,
                             gpointer      user_data)
 {
   MetaRendererView *view = user_data;
+  CoglFramebuffer *framebuffer =
+    clutter_stage_view_get_onscreen (CLUTTER_STAGE_VIEW (view));
+  CoglOnscreen *onscreen = COGL_ONSCREEN (framebuffer);
+  MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
   struct timeval page_flip_time;
   MetaKmsDevice *kms_device;
   int64_t presentation_time_us;
-  CoglFrameInfoFlag flags = COGL_FRAME_INFO_FLAG_VSYNC;
+  CoglFrameInfoFlag flags = COGL_FRAME_INFO_FLAG_NONE;
+
+  if (!meta_onscreen_native_is_tearing_enabled (onscreen_native))
+    flags |= COGL_FRAME_INFO_FLAG_VSYNC;
 
   page_flip_time = (struct timeval) {
     .tv_sec = tv_sec,
@@ -2090,6 +2104,9 @@ maybe_post_next_frame (CoglOnscreen *onscreen)
                                                     frame->expected_presentation_time_us);
     }
 
+  meta_kms_update_set_async (kms_update,
+                             should_use_async_page_flip (onscreen_native));
+
   meta_kms_device_post_update (kms_device, kms_update,
                                META_KMS_UPDATE_FLAG_NONE);
 
@@ -2099,6 +2116,29 @@ post_failed:
   frame_info = cogl_onscreen_peek_head_frame_info (onscreen);
   frame_info->flags |= COGL_FRAME_INFO_FLAG_SYMBOLIC;
   meta_onscreen_native_notify_frame_complete (onscreen);
+}
+
+static gboolean
+should_use_async_page_flip (MetaOnscreenNative *onscreen_native)
+{
+  MetaCrtcKms *crtc_kms;
+  MetaKmsCrtc *kms_crtc;
+  const MetaKmsCrtcState *crtc_state;
+
+  if (!onscreen_native->tearing_enabled)
+    return FALSE;
+
+  crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+  kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
+  crtc_state = meta_kms_crtc_get_current_state (kms_crtc);
+
+  /* Async commits are restricted to primary FB updates; if VRR needs to be
+   * toggled this frame, force a synchronous transition commit. */
+  if (crtc_state->vrr.supported &&
+      onscreen_native->vrr_enabled != crtc_state->vrr.enabled)
+    return FALSE;
+
+  return TRUE;
 }
 
 gboolean
@@ -2126,6 +2166,9 @@ meta_onscreen_native_is_buffer_scanout_compatible (CoglOnscreen *onscreen,
 
   cogl_scanout_get_src_rect (scanout, &src_rect);
   cogl_scanout_get_dst_rect (scanout, &dst_rect);
+
+  meta_kms_update_set_async (test_update,
+                             should_use_async_page_flip (onscreen_native));
 
   buffer = META_DRM_BUFFER (cogl_scanout_get_buffer (scanout));
   assign_primary_plane (crtc_kms,
@@ -2280,6 +2323,35 @@ meta_onscreen_native_allow_vrr (MetaOnscreenNative *onscreen_native,
   onscreen_native->vrr_allowed = allowed;
 }
 
+void
+meta_onscreen_native_request_tearing (MetaOnscreenNative *onscreen_native,
+                                      gboolean            tearing_requested)
+{
+  MetaCrtcKms *crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+  MetaKmsCrtc *kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
+  MetaKmsDevice *kms_device = meta_kms_crtc_get_device (kms_crtc);
+  MetaRenderer *renderer =
+    META_RENDERER (onscreen_native->renderer_native);
+  MetaBackend *backend = meta_renderer_get_backend (renderer);
+
+  if (onscreen_native->is_tearing_allowed &&
+      meta_kms_device_supports_async_page_flip (kms_device))
+    {
+      onscreen_native->tearing_enabled = tearing_requested;
+
+      if (tearing_requested)
+        meta_backend_inhibit_hw_cursor (backend);
+      else
+        meta_backend_uninhibit_hw_cursor (backend);
+    }
+}
+
+gboolean
+meta_onscreen_native_is_tearing_enabled (MetaOnscreenNative *onscreen_native)
+{
+  return onscreen_native->tearing_enabled;
+}
+
 static void
 maybe_update_vrr (MetaOnscreenNative *onscreen_native,
                   ClutterFrame       *frame)
@@ -2294,7 +2366,6 @@ maybe_update_vrr (MetaOnscreenNative *onscreen_native,
   ClutterFrameClock *frame_clock =
     clutter_stage_view_get_frame_clock (stage_view);
   ClutterFrameClockMode frame_clock_mode;
-  MetaKmsUpdate *kms_update;
   gboolean vrr_enabled = FALSE;
 
   if (meta_output_is_vrr_enabled (onscreen_native->output))
@@ -2302,18 +2373,25 @@ maybe_update_vrr (MetaOnscreenNative *onscreen_native,
 
   if (vrr_enabled != onscreen_native->vrr_enabled)
     {
-      frame_clock_mode = vrr_enabled ? CLUTTER_FRAME_CLOCK_MODE_VARIABLE :
-                         CLUTTER_FRAME_CLOCK_MODE_FIXED;
-      clutter_frame_clock_set_mode (frame_clock, frame_clock_mode);
       onscreen_native->vrr_enabled = vrr_enabled;
     }
 
   if (crtc_state->vrr.supported &&
       vrr_enabled != crtc_state->vrr.enabled)
     {
+      MetaKmsUpdate *kms_update;
+
       kms_update = meta_frame_native_ensure_kms_update (frame_native, kms_device);
       meta_kms_update_set_vrr (kms_update, kms_crtc, vrr_enabled);
     }
+
+  if (onscreen_native->tearing_enabled)
+    frame_clock_mode = CLUTTER_FRAME_CLOCK_MODE_UNLOCKED;
+  else if (onscreen_native->vrr_enabled)
+    frame_clock_mode = CLUTTER_FRAME_CLOCK_MODE_VARIABLE;
+  else
+    frame_clock_mode = CLUTTER_FRAME_CLOCK_MODE_FIXED;
+  clutter_frame_clock_set_mode (frame_clock, frame_clock_mode);
 }
 
 void
@@ -3465,6 +3543,9 @@ meta_onscreen_native_new (MetaRendererNative *renderer_native,
                           int                 height)
 {
   MetaOnscreenNative *onscreen_native;
+  MetaRenderer *renderer = META_RENDERER (renderer_native);
+  MetaBackend *backend = meta_renderer_get_backend (renderer);
+  MetaSettings *settings = meta_backend_get_settings (backend);
   CoglFramebufferDriverConfig driver_config;
   const MetaOutputInfo *output_info = meta_output_get_info (output);
 
@@ -3501,6 +3582,10 @@ meta_onscreen_native_new (MetaRendererNative *renderer_native,
                           G_CALLBACK (on_privacy_screen_enabled_changed),
                           onscreen_native);
     }
+
+  onscreen_native->is_tearing_allowed =
+    meta_settings_is_experimental_feature_enabled (
+      settings, META_EXPERIMENTAL_FEATURE_TEARING);
 
   return onscreen_native;
 }

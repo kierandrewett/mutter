@@ -47,6 +47,7 @@ enum
 static GDebugKey experimental_feature_keys[] = {
   { "kms-modifiers", META_EXPERIMENTAL_FEATURE_KMS_MODIFIERS },
   { "autoclose-xwayland", META_EXPERIMENTAL_FEATURE_AUTOCLOSE_XWAYLAND },
+  { "tearing", META_EXPERIMENTAL_FEATURE_TEARING },
 };
 
 static guint signals[N_SIGNALS];
@@ -304,6 +305,8 @@ experimental_features_handler (GVariant *features_variant,
         feature = META_EXPERIMENTAL_FEATURE_KMS_MODIFIERS;
       else if (g_str_equal (feature_str, "autoclose-xwayland"))
         feature = META_EXPERIMENTAL_FEATURE_AUTOCLOSE_XWAYLAND;
+      else if (g_str_equal (feature_str, "tearing"))
+        feature = META_EXPERIMENTAL_FEATURE_TEARING;
 
       if (feature)
         g_message ("Enabling experimental feature '%s'", feature_str);

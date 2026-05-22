@@ -58,6 +58,8 @@ struct _MetaKmsPlane
    */
   GHashTable *formats_modifiers;
 
+  GHashTable *async_formats_modifiers;
+
   MetaKmsPlaneCursorSizeHints size_hints;
 
   MetaKmsPlanePropTable prop_table;
@@ -285,6 +287,14 @@ meta_kms_plane_get_modifiers_for_format (MetaKmsPlane *plane,
 }
 
 GArray *
+meta_kms_plane_get_async_modifiers_for_format (MetaKmsPlane *plane,
+                                               uint32_t      format)
+{
+  return g_hash_table_lookup (plane->async_formats_modifiers,
+                              GUINT_TO_POINTER (format));
+}
+
+GArray *
 meta_kms_plane_copy_drm_format_list (MetaKmsPlane *plane)
 {
   GArray *formats;
@@ -342,7 +352,7 @@ free_modifier_array (GArray *array)
   if (!array)
     return;
 
-  g_array_free (array, TRUE);
+  g_array_unref (array);
 }
 
 static void
@@ -391,7 +401,9 @@ update_formats (MetaKmsPlane      *plane,
 
   for (fmt_i = 0; fmt_i < blob_fmt->count_formats; fmt_i++)
     {
-      GArray *modifiers = g_array_new (FALSE, FALSE, sizeof (uint64_t));
+      g_autoptr (GArray) modifiers = NULL;
+
+      modifiers = g_array_new (FALSE, FALSE, sizeof (uint64_t));
 
       if (meta_is_topic_enabled (META_DEBUG_KMS))
         {
@@ -422,13 +434,89 @@ update_formats (MetaKmsPlane      *plane,
 
       if (modifiers->len == 0)
         {
-          free_modifier_array (modifiers);
+          g_clear_pointer (&modifiers, g_array_unref);
           modifiers = NULL;
         }
 
       g_hash_table_insert (plane->formats_modifiers,
                            GUINT_TO_POINTER (formats[fmt_i]),
-                           modifiers);
+                           g_steal_pointer (&modifiers));
+    }
+
+  drmModeFreePropertyBlob (blob);
+}
+
+static void
+update_async_formats (MetaKmsPlane      *plane,
+                      MetaKmsImplDevice *impl_device)
+{
+  uint64_t blob_id;
+  int fd;
+  drmModePropertyBlobPtr blob;
+  struct drm_format_modifier_blob *blob_fmt;
+  uint32_t *async_formats;
+  struct drm_format_modifier *drm_modifiers;
+  unsigned int fmt_i, mod_i;
+  MetaKmsProp *in_formats_async;
+
+  g_return_if_fail (g_hash_table_size (plane->async_formats_modifiers) == 0);
+
+  in_formats_async = &plane->prop_table.props[META_KMS_PLANE_PROP_IN_FORMATS_ASYNC];
+  if (!in_formats_async->prop_id)
+    return;
+
+  blob_id = in_formats_async->value;
+  if (blob_id == 0)
+    return;
+
+  fd = meta_kms_impl_device_get_fd (impl_device);
+  blob = drmModeGetPropertyBlob (fd, blob_id);
+  if (!blob)
+    return;
+
+  if (blob->length < sizeof (struct drm_format_modifier_blob))
+    {
+      drmModeFreePropertyBlob (blob);
+      return;
+    }
+
+  blob_fmt = blob->data;
+
+  async_formats = drm_formats_ptr (blob_fmt);
+  drm_modifiers = drm_modifiers_ptr (blob_fmt);
+
+  for (fmt_i = 0; fmt_i < blob_fmt->count_formats; fmt_i++)
+    {
+      g_autoptr (GArray) modifiers = NULL;
+
+      modifiers = g_array_new (FALSE, FALSE, sizeof (uint64_t));
+
+      for (mod_i = 0; mod_i < blob_fmt->count_modifiers; mod_i++)
+        {
+          struct drm_format_modifier *drm_modifier = &drm_modifiers[mod_i];
+
+          /*
+           * The modifier advertisement blob is partitioned into groups of
+           * 64 formats.
+           */
+          if (fmt_i < drm_modifier->offset || fmt_i > drm_modifier->offset + 63)
+            continue;
+
+          if (!(drm_modifier->formats & (1 << (fmt_i - drm_modifier->offset))))
+            continue;
+
+          g_array_append_val (modifiers, drm_modifier->modifier);
+        }
+
+      if (modifiers->len == 0)
+        {
+          g_clear_pointer (&modifiers, g_array_unref);
+          modifiers = NULL;
+        }
+
+      g_hash_table_insert (plane->async_formats_modifiers,
+                           GUINT_TO_POINTER (async_formats[fmt_i]),
+                           g_steal_pointer (&modifiers));
     }
 
   drmModeFreePropertyBlob (blob);
@@ -557,6 +645,7 @@ meta_kms_plane_read_state (MetaKmsPlane            *plane,
                                           META_KMS_PLANE_N_PROPS);
 
   update_formats (plane, impl_device);
+  update_async_formats (plane, impl_device);
   update_cursor_size_hints (plane, impl_device);
   update_rotations (plane);
   update_legacy_formats (plane, drm_plane);
@@ -686,6 +775,11 @@ init_properties (MetaKmsPlane            *plane,
           .enum_values = prop_table->color_ranges,
           .num_enum_values = META_KMS_PLANE_YCBCR_COLOR_RANGE_N_PROPS,
           .default_value = META_KMS_PLANE_YCBCR_COLOR_RANGE_LIMITED,
+	},
+      [META_KMS_PLANE_PROP_IN_FORMATS_ASYNC] =
+        {
+          .name = "IN_FORMATS_ASYNC",
+          .type = DRM_MODE_PROP_BLOB,
         },
     },
     .rotation_bitmask = {
@@ -809,6 +903,7 @@ meta_kms_plane_finalize (GObject *object)
   MetaKmsPlane *plane = META_KMS_PLANE (object);
 
   g_hash_table_destroy (plane->formats_modifiers);
+  g_hash_table_destroy (plane->async_formats_modifiers);
   g_clear_pointer (&plane->size_hints.cursor_width, g_free);
   g_clear_pointer (&plane->size_hints.cursor_height, g_free);
 
@@ -819,6 +914,12 @@ static void
 meta_kms_plane_init (MetaKmsPlane *plane)
 {
   plane->formats_modifiers =
+    g_hash_table_new_full (g_direct_hash,
+                           g_direct_equal,
+                           NULL,
+                           (GDestroyNotify) free_modifier_array);
+
+  plane->async_formats_modifiers =
     g_hash_table_new_full (g_direct_hash,
                            g_direct_equal,
                            NULL,

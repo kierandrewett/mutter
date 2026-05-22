@@ -632,9 +632,19 @@ has_modifier (GArray   *modifiers,
 
 #ifdef HAVE_NATIVE_BACKEND
 static gboolean
+async_supports_modifier (MetaKmsPlane *plane,
+                         uint32_t      drm_format,
+                         uint64_t      drm_modifier)
+{
+  GArray *async_modifiers = meta_kms_plane_get_async_modifiers_for_format (plane, drm_format);
+  return async_modifiers && has_modifier (async_modifiers, drm_modifier);
+}
+
+static gboolean
 crtc_supports_modifier (MetaCrtcKms *crtc_kms,
                         uint32_t     drm_format,
-                        uint64_t     drm_modifier)
+                        uint64_t     drm_modifier,
+                        gboolean     is_async)
 {
   MetaKmsPlane *plane = meta_crtc_kms_get_assigned_primary_plane (crtc_kms);
   GArray *crtc_modifiers;
@@ -651,7 +661,15 @@ crtc_supports_modifier (MetaCrtcKms *crtc_kms,
   if (!crtc_modifiers)
     return FALSE;
 
-  return has_modifier (crtc_modifiers, drm_modifier);
+  if (!has_modifier (crtc_modifiers, drm_modifier))
+    return FALSE;
+
+  /* Bi-sect: GL, CRTC & Async common supported modifiers */
+  if (is_async &&
+      !async_supports_modifier (plane, drm_format, drm_modifier))
+    return FALSE;
+
+  return TRUE;
 }
 #endif
 
@@ -681,6 +699,7 @@ meta_wayland_dma_buf_try_acquire_scanout (MetaWaylandBuffer     *buffer,
   const MetaFormatInfo *format_info;
   uint32_t drm_format;
   gboolean use_modifier;
+  gboolean is_async;
   int n_planes;
 
   dma_buf = meta_wayland_dma_buf_from_buffer (buffer);
@@ -694,16 +713,19 @@ meta_wayland_dma_buf_try_acquire_scanout (MetaWaylandBuffer     *buffer,
   format_info = meta_format_info_from_drm_format (dma_buf->drm_format);
   g_assert (format_info);
 
+  is_async = meta_onscreen_native_is_tearing_enabled (META_ONSCREEN_NATIVE (onscreen));
   if (format_info->opaque_substitute != DRM_FORMAT_INVALID &&
       crtc_supports_modifier (crtc_kms,
                               format_info->opaque_substitute,
-                              dma_buf->drm_modifier))
+                              dma_buf->drm_modifier,
+                              is_async))
     {
       drm_format = format_info->opaque_substitute;
     }
   else if (crtc_supports_modifier (crtc_kms,
                                    dma_buf->drm_format,
-                                   dma_buf->drm_modifier))
+                                   dma_buf->drm_modifier,
+                                   is_async))
     {
       drm_format = dma_buf->drm_format;
     }
@@ -1397,6 +1419,12 @@ ensure_scanout_tranche (MetaWaylandDmaBufSurfaceFeedback *surface_feedback,
   MetaContext *context =
     meta_wayland_compositor_get_context (dma_buf_manager->compositor);
   MetaBackend *backend = meta_context_get_backend (context);
+  MetaRenderer *renderer = meta_backend_get_renderer (backend);
+  MetaRendererView *renderer_view = meta_renderer_get_view_for_crtc (renderer, crtc);
+  ClutterStageView *stage_view = CLUTTER_STAGE_VIEW (renderer_view);
+  CoglFramebuffer *framebuffer =
+    clutter_stage_view_get_onscreen (stage_view);
+  CoglOnscreen *onscreen = COGL_ONSCREEN (framebuffer);
   MetaWaylandDmaBufFeedback *feedback = surface_feedback->feedback;
   MetaCrtcKms *crtc_kms;
   MetaKmsPlane *kms_plane;
@@ -1429,6 +1457,9 @@ ensure_scanout_tranche (MetaWaylandDmaBufSurfaceFeedback *surface_feedback,
   formats = g_array_new (FALSE, FALSE, sizeof (MetaWaylandDmaBufFormat));
   if (should_send_modifiers_scanout_tranches (backend))
     {
+      gboolean is_async =
+        meta_onscreen_native_is_tearing_enabled (META_ONSCREEN_NATIVE (onscreen));
+
       for (i = 0; i < dma_buf_manager->formats->len; i++)
         {
           MetaWaylandDmaBufFormat format =
@@ -1441,7 +1472,8 @@ ensure_scanout_tranche (MetaWaylandDmaBufSurfaceFeedback *surface_feedback,
 
           if (!crtc_supports_modifier (crtc_kms,
                                        format.drm_format,
-                                       format.drm_modifier))
+                                       format.drm_modifier,
+                                       is_async))
             {
               const MetaFormatInfo *format_info;
 
@@ -1451,7 +1483,8 @@ ensure_scanout_tranche (MetaWaylandDmaBufSurfaceFeedback *surface_feedback,
               if (format_info->opaque_substitute == DRM_FORMAT_INVALID ||
                   !crtc_supports_modifier (crtc_kms,
                                            format_info->opaque_substitute,
-                                           format.drm_modifier))
+                                           format.drm_modifier,
+                                           is_async))
                 continue;
             }
 

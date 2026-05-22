@@ -179,6 +179,13 @@ int64_t meta_kms_update_get_target_presentation_time (MetaKmsUpdate *update);
 void meta_kms_update_set_target_presentation_time (MetaKmsUpdate *update,
                                                    int64_t        target_presentation_time_us);
 
+gboolean
+meta_kms_update_get_async (MetaKmsUpdate *update);
+
+void
+meta_kms_update_set_async (MetaKmsUpdate *update,
+                           gboolean       enabled);
+
 void meta_kms_plane_assignment_set_fb_damage (MetaKmsPlaneAssignment *plane_assignment,
                                               const MtkRegion        *region);
 

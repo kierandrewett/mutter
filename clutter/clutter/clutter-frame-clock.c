@@ -779,6 +779,7 @@ maybe_want_triple_buffering (ClutterFrameClock *frame_clock)
     {
     case CLUTTER_FRAME_CLOCK_MODE_FIXED:
     case CLUTTER_FRAME_CLOCK_MODE_VARIABLE:
+    case CLUTTER_FRAME_CLOCK_MODE_UNLOCKED:
       break;
     case CLUTTER_FRAME_CLOCK_MODE_PASSIVE:
       return FALSE;
@@ -1150,6 +1151,16 @@ want_triple_buffering (ClutterFrameClock *frame_clock)
   if (!maybe_want_triple_buffering (frame_clock))
     return FALSE;
 
+  switch (frame_clock->mode)
+    {
+    case CLUTTER_FRAME_CLOCK_MODE_FIXED:
+    case CLUTTER_FRAME_CLOCK_MODE_VARIABLE:
+    case CLUTTER_FRAME_CLOCK_MODE_UNLOCKED:
+      break;
+    case CLUTTER_FRAME_CLOCK_MODE_PASSIVE:
+      return FALSE;
+    };
+
   if (clutter_frame_clock_estimate_max_update_time_us (frame_clock,
                                                        &max_update_time_estimate_us) &&
       max_update_time_estimate_us < frame_clock->refresh_interval_us)
@@ -1220,6 +1231,12 @@ clutter_frame_clock_schedule_update_now (ClutterFrameClock *frame_clock)
       frame_clock->has_next_frame_deadline =
         (frame_clock->next_frame_deadline_us != 0);
       break;
+    case CLUTTER_FRAME_CLOCK_MODE_UNLOCKED:
+      next_update_time_us = g_get_monotonic_time ();
+      frame_clock->is_next_presentation_time_valid = FALSE;
+      frame_clock->is_target_presentation_time = FALSE;
+      frame_clock->has_next_frame_deadline = FALSE;
+      break;
     case CLUTTER_FRAME_CLOCK_MODE_PASSIVE:
       clutter_frame_clock_driver_schedule_update (frame_clock->driver);
       break;
@@ -1247,6 +1264,7 @@ clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
     {
     case CLUTTER_FRAME_CLOCK_MODE_FIXED:
     case CLUTTER_FRAME_CLOCK_MODE_VARIABLE:
+    case CLUTTER_FRAME_CLOCK_MODE_UNLOCKED:
       break;
     case CLUTTER_FRAME_CLOCK_MODE_PASSIVE:
       clutter_frame_clock_driver_schedule_update (frame_clock->driver);
@@ -1309,6 +1327,12 @@ clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
       frame_clock->has_next_frame_deadline =
         (frame_clock->next_frame_deadline_us != 0);
       break;
+    case CLUTTER_FRAME_CLOCK_MODE_UNLOCKED:
+      next_update_time_us = g_get_monotonic_time ();
+      frame_clock->is_next_presentation_time_valid = FALSE;
+      frame_clock->is_target_presentation_time = FALSE;
+      frame_clock->has_next_frame_deadline = FALSE;
+      break;
     case CLUTTER_FRAME_CLOCK_MODE_PASSIVE:
       g_assert_not_reached ();
       break;
@@ -1342,6 +1366,7 @@ clutter_frame_clock_schedule_update_later (ClutterFrameClock *frame_clock,
     {
     case CLUTTER_FRAME_CLOCK_MODE_FIXED:
     case CLUTTER_FRAME_CLOCK_MODE_VARIABLE:
+    case CLUTTER_FRAME_CLOCK_MODE_UNLOCKED:
       break;
     case CLUTTER_FRAME_CLOCK_MODE_PASSIVE:
       clutter_frame_clock_driver_schedule_update (frame_clock->driver);
@@ -1414,6 +1439,9 @@ clutter_frame_clock_schedule_update_later (ClutterFrameClock *frame_clock,
       frame_clock->is_next_presentation_time_valid = TRUE;
       frame_clock->next_presentation_time_us = target_us;
       break;
+    case CLUTTER_FRAME_CLOCK_MODE_UNLOCKED:
+      clutter_frame_clock_schedule_update (frame_clock);
+      return;
     case CLUTTER_FRAME_CLOCK_MODE_PASSIVE:
       g_assert_not_reached ();
       break;

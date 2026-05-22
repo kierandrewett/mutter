@@ -154,6 +154,9 @@ struct _MetaWaylandSurfaceState
   MetaMultiTextureCoefficients coeffs;
   gboolean has_new_chroma_loc;
   MetaMultiTextureChromaLoc chroma_loc;
+
+  gboolean has_new_allow_tearing;
+  gboolean allow_tearing;
 };
 
 struct _MetaWaylandDragDestFuncs
@@ -221,6 +224,7 @@ struct _MetaWaylandSurface
     MetaMultiTextureAlphaMode premult;
     MetaMultiTextureCoefficients coeffs;
     MetaMultiTextureChromaLoc chroma_loc;
+    gboolean allow_tearing;
   } applied_state, committed_state;
 
   /* Extension resources. */
@@ -428,6 +432,8 @@ CoglScanout *       meta_wayland_surface_try_acquire_scanout (MetaWaylandSurface
                                                               ClutterStageView   *stage_view);
 
 MetaCrtc * meta_wayland_surface_get_scanout_candidate (MetaWaylandSurface *surface);
+
+gboolean meta_wayland_surface_get_is_tearing_enabled (MetaWaylandSurface *surface);
 
 void meta_wayland_surface_set_scanout_candidate (MetaWaylandSurface *surface,
                                                  MetaCrtc           *crtc);
