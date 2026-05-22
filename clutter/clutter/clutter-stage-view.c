@@ -26,7 +26,7 @@
 
 #include "clutter/clutter-context-private.h"
 #include "clutter/clutter-damage-history.h"
-#include "clutter/clutter-frame-clock.h"
+#include "clutter/clutter-frame-clock-private.h"
 #include "clutter/clutter-frame-private.h"
 #include "clutter/clutter-mutter.h"
 #include "clutter/clutter-stage-private.h"

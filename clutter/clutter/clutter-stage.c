@@ -54,7 +54,7 @@
 #include "clutter/clutter-enum-types.h"
 #include "clutter/clutter-event-private.h"
 #include "clutter/clutter-focus-private.h"
-#include "clutter/clutter-frame-clock.h"
+#include "clutter/clutter-frame-clock-private.h"
 #include "clutter/clutter-frame.h"
 #include "clutter/clutter-grab-private.h"
 #include "clutter/clutter-input-device-private.h"
@@ -2432,6 +2432,31 @@ _clutter_stage_get_window (ClutterStage *stage)
   priv = clutter_stage_get_instance_private (stage);
 
   return CLUTTER_STAGE_WINDOW (priv->impl);
+}
+
+void
+clutter_stage_schedule_update_with_damage (ClutterStage *stage)
+{
+  ClutterStagePrivate *priv = clutter_stage_get_instance_private (stage);
+  ClutterStageWindow *stage_window;
+  GList *l;
+
+  if (CLUTTER_ACTOR_IN_DESTRUCTION (stage))
+    return;
+
+  stage_window = _clutter_stage_get_window (stage);
+  if (stage_window == NULL)
+    return;
+
+  for (l = clutter_stage_peek_stage_views (stage); l; l = l->next)
+    {
+      ClutterStageView *view = l->data;
+      ClutterFrameClock *frame_clock = clutter_stage_view_get_frame_clock (view);
+
+      clutter_frame_clock_schedule_update_with_damage (frame_clock);
+    }
+
+  priv->update_scheduled = TRUE;
 }
 
 /**

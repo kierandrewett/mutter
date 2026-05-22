@@ -197,6 +197,7 @@ clutter_private_headers = [
   'clutter-event-private.h',
   'clutter-flatten-effect.h',
   'clutter-focus-private.h',
+  'clutter-frame-clock-private.h',
   'clutter-frame-private.h',
   'clutter-input-device-private.h',
   'clutter-input-focus-private.h',
