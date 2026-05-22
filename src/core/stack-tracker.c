@@ -192,8 +192,8 @@ get_window_desc (MetaStackTracker *tracker,
 static void
 meta_stack_op_dump (MetaStackTracker *tracker,
                     MetaStackOp      *op,
-		    const char       *prefix,
-		    const char       *suffix)
+                    const char       *prefix,
+                    const char       *suffix)
 {
 #ifdef WITH_VERBOSE_MODE
   const char *window_desc = get_window_desc (tracker, op->any.window);
@@ -203,11 +203,11 @@ meta_stack_op_dump (MetaStackTracker *tracker,
     {
     case STACK_OP_ADD:
       meta_topic (META_DEBUG_STACK, "%sADD(%s; %ld)%s",
-		  prefix, window_desc, op->any.serial, suffix);
+                  prefix, window_desc, op->any.serial, suffix);
       break;
     case STACK_OP_REMOVE:
       meta_topic (META_DEBUG_STACK, "%sREMOVE(%s; %ld)%s",
-		  prefix, window_desc, op->any.serial, suffix);
+                  prefix, window_desc, op->any.serial, suffix);
       break;
     case STACK_OP_RAISE_ABOVE:
       {
@@ -261,9 +261,9 @@ meta_stack_tracker_dump (MetaStackTracker *tracker)
   for (l = tracker->unverified_predictions->head; l; l = l->next)
     {
       MetaStackOp *op = l->data;
-      meta_stack_op_dump (tracker, op, "", l->next ? ", " : "");
+      meta_stack_op_dump (tracker, op, "    ", l->next ? ", " : "");
     }
-  meta_topic (META_DEBUG_STACK, "]");
+  meta_topic (META_DEBUG_STACK, "  ]");
   if (tracker->predicted_stack)
     {
       meta_topic (META_DEBUG_STACK, "  predicted_stack: ");
@@ -371,6 +371,13 @@ meta_stack_op_apply (MetaStackTracker *tracker,
                      GArray           *stack,
                      ApplyFlags        apply_flags)
 {
+  if (stack == tracker->verified_stack)
+    meta_stack_op_dump (tracker, op, "Applying to verified_stack: ", "");
+  else if (stack == tracker->predicted_stack)
+    meta_stack_op_dump (tracker, op, "Applying to predicted_stack: ", "");
+  else
+    meta_stack_op_dump (tracker, op, "Applying: ", "");
+
   switch (op->any.type)
     {
     case STACK_OP_ADD:
@@ -522,6 +529,8 @@ query_xserver_stack (MetaDisplay      *display,
   guint n_children;
   guint i, old_len;
 
+  meta_topic (META_DEBUG_STACK, "Querying X server stack");
+
   tracker->xserver_serial = XNextRequest (x11_display->xdisplay);
 
   if (!XQueryTree (x11_display->xdisplay,
@@ -539,6 +548,8 @@ query_xserver_stack (MetaDisplay      *display,
   for (i = 0; i < n_children; i++)
     g_array_index (tracker->verified_stack, guint64, old_len + i) = children[i];
 
+  meta_stack_tracker_dump (tracker);
+
   XFree (children);
 }
 
@@ -549,6 +560,8 @@ drop_x11_windows (MetaDisplay      *display,
   GArray *new_stack;
   GList *l;
   int i;
+
+  meta_topic (META_DEBUG_STACK, "Dropping X11 windows");
 
   tracker->xserver_serial = 0;
 
@@ -564,21 +577,19 @@ drop_x11_windows (MetaDisplay      *display,
 
   g_array_unref (tracker->verified_stack);
   tracker->verified_stack = new_stack;
-  l = tracker->unverified_predictions->head;
 
-  while (l)
+  for (l = tracker->unverified_predictions->head; l; l = l->next)
     {
       MetaStackOp *op = l->data;
-      GList *next = l->next;
 
       if (META_STACK_ID_IS_X11 (op->any.window))
         {
           g_queue_remove (tracker->unverified_predictions, op);
           meta_stack_op_free (op);
         }
-
-      l = next;
     }
+
+  meta_stack_tracker_dump (tracker);
 }
 #endif /* HAVE_XWAYLAND */
 
@@ -596,12 +607,12 @@ on_stack_changed (MetaStack        *stack,
 
   COGL_TRACE_BEGIN_SCOPED (StackChanged, "Meta::StackTracker::on_stack_changed()");
 
-  meta_topic (META_DEBUG_STACK, "Syncing window stack to server");
+  meta_topic (META_DEBUG_STACK, "Restacking windows");
 
   all_root_children_stacked = g_array_new (FALSE, FALSE, sizeof (uint64_t));
   hidden_stack_ids = g_array_new (FALSE, FALSE, sizeof (uint64_t));
 
-  meta_topic (META_DEBUG_STACK, "Bottom to top: ");
+  meta_topic (META_DEBUG_STACK, "Bottom to top:");
 
   sorted = meta_stack_list_windows (stack, NULL);
 
@@ -613,8 +624,8 @@ on_stack_changed (MetaStack        *stack,
       if (w->unmanaging)
         continue;
 
-      meta_topic (META_DEBUG_STACK, "  %u:%d - %s ",
-                  w->layer, w->stack_position, w->desc);
+      meta_topic (META_DEBUG_STACK, "  %u:%d - %s [hidden: %u]",
+                  w->layer, w->stack_position, w->desc, w->hidden);
 
 #ifdef HAVE_XWAYLAND
       if (w->client_type == META_WINDOW_CLIENT_TYPE_X11)
@@ -651,11 +662,6 @@ on_stack_changed (MetaStack        *stack,
     }
 #endif
 
-  /* Sync to server */
-
-  meta_topic (META_DEBUG_STACK, "Restacking %u windows",
-              all_root_children_stacked->len);
-
   meta_stack_tracker_restack_managed (tracker,
                                       (uint64_t *)all_root_children_stacked->data,
                                       all_root_children_stacked->len);
@@ -672,6 +678,8 @@ MetaStackTracker *
 meta_stack_tracker_new (MetaStack *stack)
 {
   MetaStackTracker *tracker;
+
+  meta_topic (META_DEBUG_STACK, "Creating stack tracker");
 
   tracker = g_new0 (MetaStackTracker, 1);
   tracker->display = stack->display;
@@ -704,10 +712,11 @@ meta_stack_tracker_free (MetaStackTracker *tracker)
 {
   if (tracker->sync_stack_later)
     {
-      MetaCompositor *compositor =
-        meta_display_get_compositor (tracker->display);
-      MetaLaters *laters = meta_compositor_get_laters (compositor);
+      MetaCompositor *compositor;
+      MetaLaters *laters;
 
+      compositor = meta_display_get_compositor (tracker->display);
+      laters = meta_compositor_get_laters (compositor);
       meta_laters_remove (laters, tracker->sync_stack_later);
     }
 
@@ -715,8 +724,8 @@ meta_stack_tracker_free (MetaStackTracker *tracker)
   if (tracker->predicted_stack)
     g_array_free (tracker->predicted_stack, TRUE);
 
-  g_queue_foreach (tracker->unverified_predictions, (GFunc)meta_stack_op_free, NULL);
-  g_queue_free (tracker->unverified_predictions);
+  g_queue_free_full (tracker->unverified_predictions,
+                     (GDestroyNotify)meta_stack_op_free);
   tracker->unverified_predictions = NULL;
 
 #ifdef HAVE_XWAYLAND
@@ -736,7 +745,7 @@ meta_stack_tracker_free (MetaStackTracker *tracker)
 
 static void
 stack_tracker_apply_prediction (MetaStackTracker *tracker,
-			        MetaStackOp      *op)
+                                MetaStackOp      *op)
 {
   gboolean free_at_end = FALSE;
 
@@ -771,7 +780,7 @@ stack_tracker_apply_prediction (MetaStackTracker *tracker,
 void
 meta_stack_tracker_record_add (MetaStackTracker *tracker,
                                guint64           window,
-			       gulong            serial)
+                               gulong            serial)
 {
   MetaStackOp *op = g_new0 (MetaStackOp, 1);
 
@@ -785,7 +794,7 @@ meta_stack_tracker_record_add (MetaStackTracker *tracker,
 void
 meta_stack_tracker_record_remove (MetaStackTracker *tracker,
                                   guint64           window,
-				  gulong            serial)
+                                  gulong            serial)
 {
   MetaStackOp *op = g_new0 (MetaStackOp, 1);
 
@@ -800,7 +809,7 @@ static void
 meta_stack_tracker_record_raise_above (MetaStackTracker *tracker,
                                        guint64           window,
                                        guint64           sibling,
-				       gulong            serial)
+                                       gulong            serial)
 {
   MetaStackOp *op = g_new0 (MetaStackOp, 1);
 
@@ -816,7 +825,7 @@ static void
 meta_stack_tracker_record_lower_below (MetaStackTracker *tracker,
                                        guint64           window,
                                        guint64           sibling,
-				       gulong            serial)
+                                       gulong            serial)
 {
   MetaStackOp *op = g_new0 (MetaStackOp, 1);
 
@@ -831,7 +840,7 @@ meta_stack_tracker_record_lower_below (MetaStackTracker *tracker,
 #ifdef HAVE_XWAYLAND
 static void
 stack_tracker_event_received (MetaStackTracker *tracker,
-			      MetaStackOp      *op)
+                              MetaStackOp      *op)
 {
   gboolean need_sync = FALSE;
 
@@ -852,7 +861,7 @@ stack_tracker_event_received (MetaStackTracker *tracker,
       MetaStackOp *queued_op  = tracker->unverified_predictions->head->data;
 
       if (queued_op->any.serial >= op->any.serial)
-	break;
+        break;
 
       meta_stack_op_apply (tracker, queued_op, tracker->verified_stack,
                            NO_RESTACK_X_WINDOWS);
@@ -880,7 +889,7 @@ stack_tracker_event_received (MetaStackTracker *tracker,
       MetaStackOp *queued_op  = tracker->unverified_predictions->head->data;
 
       if (queued_op->any.serial > op->any.serial)
-	break;
+        break;
 
       meta_stack_op_apply (tracker, queued_op, tracker->verified_stack,
                            NO_RESTACK_X_WINDOWS);
@@ -906,7 +915,7 @@ stack_tracker_event_received (MetaStackTracker *tracker,
 
 void
 meta_stack_tracker_create_event (MetaStackTracker    *tracker,
-				 XCreateWindowEvent  *event)
+                                 XCreateWindowEvent  *event)
 {
   MetaStackOp op;
 
@@ -919,7 +928,7 @@ meta_stack_tracker_create_event (MetaStackTracker    *tracker,
 
 void
 meta_stack_tracker_destroy_event (MetaStackTracker    *tracker,
-				  XDestroyWindowEvent *event)
+                                  XDestroyWindowEvent *event)
 {
   MetaStackOp op;
 
@@ -932,7 +941,7 @@ meta_stack_tracker_destroy_event (MetaStackTracker    *tracker,
 
 void
 meta_stack_tracker_reparent_event (MetaStackTracker    *tracker,
-				   XReparentEvent      *event)
+                                   XReparentEvent      *event)
 {
   if (event->parent == event->event)
     {
@@ -958,7 +967,7 @@ meta_stack_tracker_reparent_event (MetaStackTracker    *tracker,
 
 void
 meta_stack_tracker_configure_event (MetaStackTracker    *tracker,
-				    XConfigureEvent     *event)
+                                    XConfigureEvent     *event)
 {
   MetaStackOp op;
 
@@ -1007,7 +1016,7 @@ meta_stack_tracker_is_guard_window (MetaStackTracker *tracker,
 void
 meta_stack_tracker_get_stack (MetaStackTracker *tracker,
                               guint64         **windows,
-			      int              *n_windows)
+                              int              *n_windows)
 {
   GArray *stack;
 
@@ -1021,12 +1030,16 @@ meta_stack_tracker_get_stack (MetaStackTracker *tracker,
         {
           GList *l;
 
+          meta_topic (META_DEBUG_STACK, "Creating predicted_stack");
+
           tracker->predicted_stack = copy_stack (tracker->verified_stack);
           for (l = tracker->unverified_predictions->head; l; l = l->next)
             {
               MetaStackOp *op = l->data;
               meta_stack_op_apply (tracker, op, tracker->predicted_stack, APPLY_DEFAULT);
             }
+
+          meta_stack_tracker_dump (tracker);
         }
 
       stack = tracker->predicted_stack;
@@ -1055,6 +1068,8 @@ meta_stack_tracker_sync_stack (MetaStackTracker *tracker)
 #ifdef HAVE_XWAYLAND
   MetaFrame *frame;
 #endif
+
+  meta_topic (META_DEBUG_STACK, "Syncing window stack to compositor");
 
   if (tracker->sync_stack_later)
     {
@@ -1109,8 +1124,7 @@ meta_stack_tracker_sync_stack (MetaStackTracker *tracker)
                                        meta_display_lookup_stamp (tracker->display, window));
     }
 
-  meta_compositor_sync_stack (tracker->display->compositor,
-                              meta_windows);
+  meta_compositor_sync_stack (tracker->display->compositor, meta_windows);
   g_list_free (meta_windows);
 
   meta_display_restacked (tracker->display);
@@ -1300,36 +1314,49 @@ meta_stack_tracker_lower (MetaStackTracker *tracker,
 static void
 meta_stack_tracker_keep_override_redirect_on_top (MetaStackTracker *tracker)
 {
-  guint64 *stack;
-  int n_windows, i;
-  int topmost_non_or;
+  guint64 *windows;
+  int n_windows, pos;
+  int topmost_non_or_pos;
 
-  meta_stack_tracker_get_stack (tracker, &stack, &n_windows);
+  meta_topic (META_DEBUG_STACK, "Keeping override-redirect windows on top");
 
-  for (i = n_windows - 1; i >= 0; i--)
+  meta_stack_tracker_get_stack (tracker, &windows, &n_windows);
+
+  /* Find the topmost non-override-redirect window. */
+  for (pos = n_windows - 1; pos >= 0; pos--)
     {
       MetaWindow *window;
 
-      window = meta_display_lookup_stack_id (tracker->display, stack[i]);
+      window = meta_display_lookup_stack_id (tracker->display, windows[pos]);
       if (window && window->layer != META_LAYER_OVERRIDE_REDIRECT)
         break;
     }
 
-  topmost_non_or = i;
+  topmost_non_or_pos = pos;
+  pos--;
 
-  for (i -= 1; i >= 0; i--)
+  /* Ensure all override-redirect windows are above the topmost
+   * non-override-redirect window.
+   */
+  for (; pos >= 0; pos--)
     {
       MetaWindow *window;
 
-      if (meta_stack_tracker_is_guard_window (tracker, stack[i]))
+      if (meta_stack_tracker_is_guard_window (tracker, windows[pos]))
         break;
 
-      window = meta_display_lookup_stack_id (tracker->display, stack[i]);
+      window = meta_display_lookup_stack_id (tracker->display, windows[pos]);
       if (window && window->layer == META_LAYER_OVERRIDE_REDIRECT)
         {
-          meta_stack_tracker_raise_above (tracker, stack[i], stack[topmost_non_or]);
-          meta_stack_tracker_get_stack (tracker, &stack, &n_windows);
-          topmost_non_or -= 1;
+          meta_stack_tracker_raise_above (tracker,
+                                          windows[pos],
+                                          windows[topmost_non_or_pos]);
+          meta_stack_tracker_get_stack (tracker, &windows, &n_windows);
+
+          /* Moving `windows[pos]` above `windows[topmost_non_or_pos]` moves the
+           * topmost non-override-redirect window down one position.
+           */
+          topmost_non_or_pos--;
         }
     }
 }
@@ -1341,92 +1368,132 @@ meta_stack_tracker_restack_managed (MetaStackTracker *tracker,
 {
   guint64 *windows;
   int n_windows;
-  int old_pos, new_pos;
+  int windows_pos, managed_pos;
 
   COGL_TRACE_BEGIN_SCOPED (StackTrackerRestackManaged,
                            "Meta::StackTracker::restack_managed()");
   if (n_managed == 0)
     return;
 
+  /* NB: Windows are ordered from bottom to top in the stacks,
+   * but restacked from top to bottom.
+   */
+
+  meta_topic (META_DEBUG_STACK, "Restacking %u managed windows",
+              n_managed);
+
   COGL_TRACE_BEGIN_SCOPED (StackTrackerRestackManagedGet,
                            "Meta::StackTracker::restack_managed#get()");
   meta_stack_tracker_get_stack (tracker, &windows, &n_windows);
 
+  windows_pos = n_windows - 1;
+  managed_pos = n_managed - 1;
+
   /* If the top window has to be restacked, we don't want to move it to the very
    * top of the stack, since apps expect override-redirect windows to stay near
-   * the top of the X stack; we instead move it above all managed windows (or
-   * above the guard window if there are no non-hidden managed windows.)
+   * the top of the X stack; we instead move it above all managed windows (and
+   * the guard window).
    */
-  old_pos = n_windows - 1;
-  for (old_pos = n_windows - 1; old_pos >= 0; old_pos--)
+  for (; windows_pos >= 0; windows_pos--)
     {
-      MetaWindow *old_window = meta_display_lookup_stack_id (tracker->display, windows[old_pos]);
-      if ((old_window && !old_window->override_redirect && !old_window->unmanaging) ||
-          meta_stack_tracker_is_guard_window (tracker, windows[old_pos]))
+      MetaWindow *window;
+
+      window = meta_display_lookup_stack_id (tracker->display, windows[windows_pos]);
+      if ((window && !window->override_redirect && !window->unmanaging) ||
+          meta_stack_tracker_is_guard_window (tracker, windows[windows_pos]))
         break;
     }
-  g_assert (old_pos >= 0);
+
+  g_assert (windows_pos >= 0);
   COGL_TRACE_END (StackTrackerRestackManagedGet);
 
   COGL_TRACE_BEGIN_SCOPED (StackTrackerRestackManagedRaise,
                            "Meta::StackTracker::restack_managed#raise()");
-  new_pos = n_managed - 1;
-  if (managed[new_pos] != windows[old_pos])
+  if (managed[managed_pos] != windows[windows_pos])
     {
-      /* Move the first managed window in the new stack above all managed windows */
-      meta_stack_tracker_raise_above (tracker, managed[new_pos], windows[old_pos]);
+      /* Move the first managed window in the new stack above all managed
+       * windows (and the guard window).
+       *
+       * Moving `managed[managed_pos]` above `windows[windows_pos]` moves the
+       * window at windows_pos down one position. We'll examine it again later
+       * to see if it matches the next managed window.
+       */
+      meta_stack_tracker_raise_above (tracker,
+                                      managed[managed_pos],
+                                      windows[windows_pos]);
       meta_stack_tracker_get_stack (tracker, &windows, &n_windows);
-      /* Moving managed[new_pos] above windows[old_pos], moves the window at old_pos down by one */
     }
   COGL_TRACE_END (StackTrackerRestackManagedRaise);
 
-  old_pos--;
-  new_pos--;
+  windows_pos--;
+  managed_pos--;
 
   COGL_TRACE_BEGIN_SCOPED (StackTrackerRestackManagedRestack,
                            "Meta::StackTracker::restack_managed#restack()");
-  while (old_pos >= 0 && new_pos >= 0)
+  while (windows_pos >= 0 && managed_pos >= 0)
     {
-      if (meta_stack_tracker_is_guard_window (tracker, windows[old_pos]))
-        break;
+      MetaWindow *window;
 
-      if (windows[old_pos] == managed[new_pos])
+      if (meta_stack_tracker_is_guard_window (tracker, windows[windows_pos]))
         {
-          old_pos--;
-          new_pos--;
+          /* All managed windows yet to be restacked were previously hidden
+           * (i.e below the guard window). Hence, they must all the moved;
+           * other logic within this loop would either be unnecessary or
+           * straight-up incorrect.
+           */
+          break;
+        }
+
+      if (windows[windows_pos] == managed[managed_pos])
+        {
+          windows_pos--;
+          managed_pos--;
           continue;
         }
 
-      MetaWindow *old_window = meta_display_lookup_stack_id (tracker->display, windows[old_pos]);
-      if (!old_window || old_window->override_redirect || old_window->unmanaging)
+      window = meta_display_lookup_stack_id (tracker->display, windows[windows_pos]);
+      if (!window || window->override_redirect || window->unmanaging)
         {
-          old_pos--;
+          windows_pos--;
           continue;
         }
 
-      meta_stack_tracker_lower_below (tracker, managed[new_pos], managed[new_pos + 1]);
+      meta_stack_tracker_lower_below (tracker,
+                                      managed[managed_pos],
+                                      managed[managed_pos + 1]);
       meta_stack_tracker_get_stack (tracker, &windows, &n_windows);
-      /* Moving managed[new_pos] above windows[old_pos] moves the window at old_pos down by one,
-       * we'll examine it again to see if it matches the next new window */
-      old_pos--;
-      new_pos--;
+
+      /* Since, **before the move**,
+       *
+       * (the position of `managed[managed_pos]` within `windows`) <
+       * `windows_pos` <
+       * (the position of `managed[managed_pos + 1]` within `windows`)
+       *
+       * always, moving `managed[managed_pos]` below `managed[managed_pos + 1]`
+       * moves the window at `windows_pos` down one position. We'll examine it
+       * again on the next iteration to see if it matches the next managed window.
+       */
+      windows_pos--;
+      managed_pos--;
     }
   COGL_TRACE_END (StackTrackerRestackManagedRestack);
 
   COGL_TRACE_BEGIN_SCOPED (StackTrackerRestackManagedLower,
                            "Meta::StackTracker::restack_managed#lower()");
-  while (new_pos > 0)
+  /* Restack all previously hidden managed windows yet to be restacked. */
+  for (; managed_pos >= 0; managed_pos--)
     {
-      meta_stack_tracker_lower_below (tracker, managed[new_pos], managed[new_pos - 1]);
-      new_pos--;
+      meta_stack_tracker_lower_below (tracker,
+                                      managed[managed_pos],
+                                      managed[managed_pos + 1]);
     }
   COGL_TRACE_END (StackTrackerRestackManagedLower);
 }
 
 void
 meta_stack_tracker_restack_at_bottom (MetaStackTracker *tracker,
-                                      const guint64    *new_order,
-                                      int               n_new_order)
+                                      const guint64    *bottom,
+                                      int               n_bottom)
 {
   guint64 *windows;
   int n_windows;
@@ -1434,18 +1501,24 @@ meta_stack_tracker_restack_at_bottom (MetaStackTracker *tracker,
 
   COGL_TRACE_BEGIN_SCOPED (StackTrackerRestackAtBottom,
                            "Meta::StackTracker::restack_at_bottom()");
+  if (n_bottom == 0)
+    return;
+
+  meta_topic (META_DEBUG_STACK, "Restacking %u windows at the bottom",
+              n_bottom);
+
   meta_stack_tracker_get_stack (tracker, &windows, &n_windows);
 
-  for (pos = 0; pos < n_new_order; pos++)
+  for (pos = 0; pos < n_bottom; pos++)
     {
-      if (pos >= n_windows || windows[pos] != new_order[pos])
-        {
-          if (pos == 0)
-            meta_stack_tracker_lower (tracker, new_order[pos]);
-          else
-            meta_stack_tracker_raise_above (tracker, new_order[pos], new_order[pos - 1]);
+      if (pos < n_windows && windows[pos] == bottom[pos])
+        continue;
 
-          meta_stack_tracker_get_stack (tracker, &windows, &n_windows);
-        }
+      if (pos == 0)
+        meta_stack_tracker_lower (tracker, bottom[pos]);
+      else
+        meta_stack_tracker_raise_above (tracker, bottom[pos], bottom[pos - 1]);
+
+      meta_stack_tracker_get_stack (tracker, &windows, &n_windows);
     }
 }
