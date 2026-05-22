@@ -117,6 +117,12 @@ clutter_color_state_icc_append_transform_snippet (ClutterColorState *color_state
                                                        snippet_color_var);
 }
 
+static gboolean
+clutter_color_state_icc_needs_clamp (ClutterColorState *color_state)
+{
+  return TRUE;
+}
+
 static void
 clutter_color_state_icc_update_uniforms (ClutterColorState *color_state,
                                          ClutterColorState *target_color_state,
@@ -264,6 +270,7 @@ clutter_color_state_icc_class_init (ClutterColorStateIccClass *klass)
 
   color_state_class->init_color_transform_key = clutter_color_state_icc_init_color_transform_key;
   color_state_class->append_transform_snippet = clutter_color_state_icc_append_transform_snippet;
+  color_state_class->needs_clamp = clutter_color_state_icc_needs_clamp;
   color_state_class->update_uniforms = clutter_color_state_icc_update_uniforms;
   color_state_class->do_transform_to_XYZ = clutter_color_state_icc_do_transform_to_XYZ;
   color_state_class->do_transform_from_XYZ = clutter_color_state_icc_do_transform_from_XYZ;

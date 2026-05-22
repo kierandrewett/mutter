@@ -796,6 +796,35 @@ clutter_color_state_do_transform (ClutterColorState *color_state,
                                                    n_samples);
 }
 
+gboolean
+clutter_color_state_needs_clamp (ClutterColorState *color_state)
+{
+  ClutterColorStateClass *color_state_class =
+    CLUTTER_COLOR_STATE_GET_CLASS (color_state);
+
+  return color_state_class->needs_clamp (color_state);
+}
+
+static void
+clutter_color_state_maybe_add_clamp_snippet (ClutterColorState *color_state,
+                                             CoglPipeline      *pipeline)
+{
+  ClutterColorStatePrivate *priv;
+  ClutterColorManager *color_manager;
+  CoglSnippet *clamp_snippet;
+
+  if (!clutter_color_state_needs_clamp (color_state) ||
+      cogl_pipeline_has_capability (pipeline,
+                                    CLUTTER_PIPELINE_CAPABILITY,
+                                    CLUTTER_PIPELINE_CAPABILITY_CLAMP))
+    return;
+
+  priv = clutter_color_state_get_instance_private (color_state);
+  color_manager = clutter_context_get_color_manager (priv->context);
+  clamp_snippet = clutter_color_manager_get_clamp_snippet (color_manager);
+  cogl_pipeline_add_snippet (pipeline, clamp_snippet);
+}
+
 void
 clutter_color_state_add_pipeline_transform (ClutterColorState               *color_state,
                                             ClutterColorState               *target_color_state,
@@ -806,6 +835,8 @@ clutter_color_state_add_pipeline_transform (ClutterColorState               *col
 
   g_return_if_fail (CLUTTER_IS_COLOR_STATE (color_state));
   g_return_if_fail (CLUTTER_IS_COLOR_STATE (target_color_state));
+
+  clutter_color_state_maybe_add_clamp_snippet (color_state, pipeline);
 
   if (!clutter_color_state_needs_mapping (color_state, target_color_state))
     return;

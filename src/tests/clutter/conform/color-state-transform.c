@@ -437,6 +437,7 @@ color_state_transform_bt2020_to_bt2020 (void)
 
   src_color_state =
     clutter_color_state_params_new_full (context,
+                                         TRUE,
                                          CLUTTER_COLORSPACE_BT2020,
                                          CLUTTER_TRANSFER_FUNCTION_GAMMA22,
                                          NULL,

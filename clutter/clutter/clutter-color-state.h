@@ -59,6 +59,8 @@ struct _ClutterColorStateClass
                                      GString           *snippet_source,
                                      const char        *snippet_color_var);
 
+  gboolean (* needs_clamp) (ClutterColorState *color_state);
+
   void (* update_uniforms) (ClutterColorState *color_state,
                             ClutterColorState *target_color_state,
                             CoglPipeline      *pipeline);
@@ -119,6 +121,9 @@ void clutter_color_state_do_transform (ClutterColorState *color_state,
                                        ClutterColorState *target_color_state,
                                        float             *data,
                                        int                n_samples);
+
+CLUTTER_EXPORT
+gboolean clutter_color_state_needs_clamp (ClutterColorState *color_state);
 
 CLUTTER_EXPORT
 gboolean clutter_color_state_equals (ClutterColorState *color_state,

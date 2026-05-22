@@ -238,6 +238,7 @@ ensure_mipmap_texture (MetaTextureMipmap *mipmap)
             }
 
           meta_multi_texture_add_pipeline_sampling (mipmap->base_texture,
+                                                    FALSE,
                                                     mipmap->coeffs,
                                                     META_MULTI_TEXTURE_ALPHA_MODE_PREMULT_ELECTRICAL,
                                                     mipmap->pipeline);

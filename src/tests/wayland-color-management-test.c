@@ -75,6 +75,7 @@ color_management (void)
   ClutterColorState *color_state;
   ClutterColorStateParams *color_state_params;
   ClutterColorStateIcc *color_state_icc;
+  gboolean clamp;
   const ClutterColorimetry *colorimetry;
   const ClutterEOTF *eotf;
   const ClutterLuminance *lum;
@@ -88,6 +89,8 @@ color_management (void)
   wait_for_sync_point (0);
   color_state = get_window_color_state (test_window);
   color_state_params = CLUTTER_COLOR_STATE_PARAMS (color_state);
+  clamp = clutter_color_state_params_get_clamp (color_state_params);
+  g_assert_cmpuint (clamp, ==, TRUE);
   colorimetry = clutter_color_state_params_get_colorimetry (color_state_params);
   g_assert_cmpuint (colorimetry->type, ==, CLUTTER_COLORIMETRY_TYPE_COLORSPACE);
   g_assert_cmpuint (colorimetry->colorspace, ==, CLUTTER_COLORSPACE_SRGB);
@@ -101,6 +104,8 @@ color_management (void)
   wait_for_sync_point (1);
   color_state = get_window_color_state (test_window);
   color_state_params = CLUTTER_COLOR_STATE_PARAMS (color_state);
+  clamp = clutter_color_state_params_get_clamp (color_state_params);
+  g_assert_cmpuint (clamp, ==, TRUE);
   colorimetry = clutter_color_state_params_get_colorimetry (color_state_params);
   g_assert_cmpuint (colorimetry->type, ==, CLUTTER_COLORIMETRY_TYPE_COLORSPACE);
   g_assert_cmpuint (colorimetry->colorspace, ==, CLUTTER_COLORSPACE_BT2020);
@@ -118,6 +123,8 @@ color_management (void)
   wait_for_sync_point (2);
   color_state = get_window_color_state (test_window);
   color_state_params = CLUTTER_COLOR_STATE_PARAMS (color_state);
+  clamp = clutter_color_state_params_get_clamp (color_state_params);
+  g_assert_cmpuint (clamp, ==, TRUE);
   colorimetry = clutter_color_state_params_get_colorimetry (color_state_params);
   g_assert_cmpuint (colorimetry->type, ==, CLUTTER_COLORIMETRY_TYPE_COLORSPACE);
   g_assert_cmpuint (colorimetry->colorspace, ==, CLUTTER_COLORSPACE_SRGB);
@@ -135,6 +142,8 @@ color_management (void)
   wait_for_sync_point (3);
   color_state = get_window_color_state (test_window);
   color_state_params = CLUTTER_COLOR_STATE_PARAMS (color_state);
+  clamp = clutter_color_state_params_get_clamp (color_state_params);
+  g_assert_cmpuint (clamp, ==, TRUE);
   colorimetry = clutter_color_state_params_get_colorimetry (color_state_params);
   g_assert_cmpuint (colorimetry->type, ==, CLUTTER_COLORIMETRY_TYPE_PRIMARIES);
   g_assert_cmpfloat_with_epsilon (colorimetry->primaries->r_x, 0.64f, TEST_COLOR_EPSILON);

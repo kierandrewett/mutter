@@ -419,6 +419,7 @@ get_combined_pipeline (MetaShapedTexture   *stex,
   CoglPipeline *pipeline;
   MetaMultiTextureCoefficients coeffs;
   MetaMultiTextureAlphaMode premult;
+  gboolean clamp;
   int i, n_planes;
 
   if (stex->combined_pipeline)
@@ -450,7 +451,9 @@ get_combined_pipeline (MetaShapedTexture   *stex,
   else
     premult = META_MULTI_TEXTURE_ALPHA_MODE_PREMULT_ELECTRICAL;
 
+  clamp = clutter_color_state_needs_clamp (stex->color_state);
   meta_multi_texture_add_pipeline_sampling (stex->texture,
+                                            clamp,
                                             coeffs,
                                             premult,
                                             pipeline);
