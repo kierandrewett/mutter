@@ -58,6 +58,7 @@ typedef struct _ClutterColorStateParams
   ClutterColorimetry colorimetry;
   ClutterEOTF eotf;
   ClutterLuminance luminance;
+  ClutterColorMasteringMetadata mastering;
 } ClutterColorStateParams;
 
 G_DEFINE_TYPE (ClutterColorStateParams,
@@ -161,6 +162,15 @@ clutter_color_state_params_get_luminance (ClutterColorStateParams *color_state_p
     case CLUTTER_LUMINANCE_TYPE_EXPLICIT:
       return &color_state_params->luminance;
     }
+}
+
+const ClutterColorMasteringMetadata *
+clutter_color_state_params_get_mastering_metadata (ClutterColorStateParams *color_state_params)
+{
+  g_return_val_if_fail (CLUTTER_IS_COLOR_STATE_PARAMS (color_state_params),
+                        NULL);
+
+  return &color_state_params->mastering;
 }
 
 static const ClutterLuminance sdr_default_luminance = {
@@ -546,6 +556,40 @@ luminances_equal (const ClutterLuminance *lum,
          luminance_value_approx_equal (lum->mastering_max,
                                        other_lum->mastering_max, 0.1f) &&
          luminance_value_approx_equal (lum->ref, other_lum->ref, 0.1f);
+}
+
+static gboolean
+mastering_metadata_equal (const ClutterColorMasteringMetadata *mastering,
+                          const ClutterColorMasteringMetadata *other_mastering)
+{
+  if (mastering->has_primaries != other_mastering->has_primaries ||
+      mastering->has_luminance != other_mastering->has_luminance ||
+      mastering->has_max_cll != other_mastering->has_max_cll ||
+      mastering->has_max_fall != other_mastering->has_max_fall)
+    return FALSE;
+
+  if (mastering->has_primaries &&
+      !primaries_equal (&mastering->primaries, &other_mastering->primaries))
+    return FALSE;
+
+  if (mastering->has_luminance &&
+      (!luminance_value_approx_equal (mastering->min_lum,
+                                      other_mastering->min_lum, 0.1f) ||
+       !luminance_value_approx_equal (mastering->max_lum,
+                                      other_mastering->max_lum, 0.1f)))
+    return FALSE;
+
+  if (mastering->has_max_cll &&
+      !luminance_value_approx_equal (mastering->max_cll,
+                                     other_mastering->max_cll, 0.1f))
+    return FALSE;
+
+  if (mastering->has_max_fall &&
+      !luminance_value_approx_equal (mastering->max_fall,
+                                     other_mastering->max_fall, 0.1f))
+    return FALSE;
+
+  return TRUE;
 }
 
 static guint
@@ -2093,7 +2137,11 @@ clutter_color_state_params_equals (ClutterColorState *color_state,
   target_lum =
     clutter_color_state_params_get_luminance (other_color_state_params);
 
-  return luminances_equal (lum, target_lum);
+  if (!luminances_equal (lum, target_lum))
+    return FALSE;
+
+  return mastering_metadata_equal (&color_state_params->mastering,
+                                   &other_color_state_params->mastering);
 }
 
 static gboolean
@@ -2125,7 +2173,9 @@ clutter_color_state_params_to_string (ClutterColorState *color_state)
   ClutterColorStateParams *color_state_params =
     CLUTTER_COLOR_STATE_PARAMS (color_state);
   g_autofree char *primaries_name = NULL;
+  g_autofree char *mastering_str = NULL;
   const char *transfer_function_name;
+  const ClutterColorMasteringMetadata *mastering;
   const ClutterLuminance *lum;
   uint64_t id;
 
@@ -2133,20 +2183,33 @@ clutter_color_state_params_to_string (ClutterColorState *color_state)
   primaries_name = clutter_colorimetry_to_string (color_state_params->colorimetry);
   transfer_function_name = clutter_eotf_to_string (color_state_params->eotf);
   lum = clutter_color_state_params_get_luminance (color_state_params);
+  mastering = &color_state_params->mastering;
+
+  if (mastering->has_primaries || mastering->has_luminance ||
+      mastering->has_max_cll || mastering->has_max_fall)
+    {
+      mastering_str =
+        g_strdup_printf (", mastering: (primaries: %s, min lum: %f, "
+                         "max lum: %f, max CLL: %f, max FALL: %f)",
+                         mastering->has_primaries ? "set" : "unset",
+                         mastering->min_lum,
+                         mastering->max_lum,
+                         mastering->max_cll,
+                         mastering->max_fall);
+    }
 
   return g_strdup_printf ("ClutterColorState %" G_GUINT64_FORMAT " "
                           "(primaries: %s, transfer function: %s, "
                           "min lum: %f, max lum: %f, ref lum: %f, "
-                          "mastering max lum: %f)",
+                          "mastering max lum: %f%s)",
                           id,
                           primaries_name,
                           transfer_function_name,
                           lum->min,
                           lum->max,
                           lum->ref,
-                          lum->mastering_max);
-
-
+                          lum->mastering_max,
+                          mastering_str ? mastering_str : "");
 }
 
 static ClutterEncodingRequiredFormat
@@ -2405,6 +2468,43 @@ clutter_color_state_params_new_from_primitives (ClutterContext     *context,
                                               luminance.max,
                                               luminance.ref,
                                               luminance.mastering_max);
+}
+
+/**
+ * clutter_color_state_params_new_with_mastering:
+ *
+ * Like clutter_color_state_params_new_from_primitives(), but additionally
+ * attaches optional mastering display metadata describing the color volume
+ * the content was authored for.
+ *
+ * Return value: A new ClutterColorState object.
+ **/
+ClutterColorState *
+clutter_color_state_params_new_with_mastering (ClutterContext                      *context,
+                                               ClutterColorimetry                   colorimetry,
+                                               ClutterEOTF                          eotf,
+                                               ClutterLuminance                     luminance,
+                                               const ClutterColorMasteringMetadata *mastering)
+{
+  ClutterColorState *color_state;
+  ClutterColorStateParams *color_state_params;
+
+  if (mastering && mastering->has_luminance && mastering->max_lum > 0.0f &&
+      luminance.type == CLUTTER_LUMINANCE_TYPE_EXPLICIT)
+    luminance.mastering_max = mastering->max_lum;
+
+  color_state = clutter_color_state_params_new_from_primitives (context,
+                                                                colorimetry,
+                                                                eotf,
+                                                                luminance);
+
+  if (mastering)
+    {
+      color_state_params = CLUTTER_COLOR_STATE_PARAMS (color_state);
+      color_state_params->mastering = *mastering;
+    }
+
+  return color_state;
 }
 
 static gboolean
