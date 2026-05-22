@@ -623,11 +623,13 @@ meta_screen_cast_window_stream_src_disable (MetaScreenCastStreamSrc *src)
 
 static gboolean
 meta_screen_cast_window_stream_src_record_to_buffer (MetaScreenCastStreamSrc   *src,
+                                                     MetaScreenCastRecordFlag   flags,
                                                      MetaScreenCastPaintPhase   paint_phase,
                                                      int                        width,
                                                      int                        height,
                                                      int                        stride,
                                                      uint8_t                   *data,
+                                                     MtkRegion                 *damage,
                                                      GError                   **error)
 {
   MetaScreenCastWindowStreamSrc *window_src =
@@ -644,6 +646,7 @@ static gboolean
 meta_screen_cast_window_stream_src_record_to_framebuffer (MetaScreenCastStreamSrc   *src,
                                                           MetaScreenCastPaintPhase   paint_phase,
                                                           CoglFramebuffer           *framebuffer,
+                                                          MtkRegion                 *damage,
                                                           GError                   **error)
 {
   MetaScreenCastWindowStreamSrc *window_src =

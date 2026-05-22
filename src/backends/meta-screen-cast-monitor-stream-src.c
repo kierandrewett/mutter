@@ -564,56 +564,63 @@ meta_screen_cast_monitor_stream_src_disable (MetaScreenCastStreamSrc *src)
 
 static gboolean
 meta_screen_cast_monitor_stream_src_record_to_buffer (MetaScreenCastStreamSrc   *src,
+                                                      MetaScreenCastRecordFlag   flags,
                                                       MetaScreenCastPaintPhase   paint_phase,
                                                       int                        width,
                                                       int                        height,
                                                       int                        stride,
                                                       uint8_t                   *data,
+                                                      MtkRegion                 *damage,
                                                       GError                   **error)
 {
   MetaScreenCastMonitorStreamSrc *monitor_src =
     META_SCREEN_CAST_MONITOR_STREAM_SRC (src);
-  MetaScreenCastStream *stream = meta_screen_cast_stream_src_get_stream (src);
   MetaBackend *backend = get_backend (monitor_src);
-  ClutterStage *stage;
+  CoglFramebuffer *framebuffer = NULL;
   MetaMonitor *monitor;
   MetaLogicalMonitor *logical_monitor;
+  GList *outputs;
   float scale;
-  ClutterPaintFlag paint_flags = CLUTTER_PAINT_FLAG_CLEAR;
   ClutterColorState *color_state;
 
   monitor = get_monitor (monitor_src);
+  outputs = meta_monitor_get_outputs (monitor);
   logical_monitor = meta_monitor_get_logical_monitor (monitor);
-  stage = get_stage (monitor_src);
 
   if (meta_backend_is_stage_views_scaled (backend))
     scale = meta_logical_monitor_get_scale (logical_monitor);
   else
     scale = 1.0;
 
-  switch (meta_screen_cast_stream_get_cursor_mode (stream))
+  if (!outputs->next &&
+      (paint_phase != META_SCREEN_CAST_PAINT_PHASE_DETACHED ||
+       flags == META_SCREEN_CAST_RECORD_FLAG_CURSOR_ONLY))
     {
-    case META_SCREEN_CAST_CURSOR_MODE_METADATA:
-    case META_SCREEN_CAST_CURSOR_MODE_HIDDEN:
-      paint_flags |= CLUTTER_PAINT_FLAG_NO_CURSORS;
-      break;
-    case META_SCREEN_CAST_CURSOR_MODE_EMBEDDED:
-      paint_flags |= CLUTTER_PAINT_FLAG_FORCE_CURSORS;
-      break;
+      MetaRenderer *renderer = meta_backend_get_renderer (backend);
+      MetaRendererView *renderer_view;
+      ClutterStageView *stage_view;
+      MetaCrtc *crtc;
+
+      crtc = meta_output_get_assigned_crtc (outputs->data);
+      renderer_view = meta_renderer_get_view_for_crtc (renderer, crtc);
+      stage_view = CLUTTER_STAGE_VIEW (renderer_view);
+      framebuffer = clutter_stage_view_get_framebuffer (stage_view);
     }
 
   color_state = meta_screen_cast_stream_src_get_color_state (src);
 
-  if (!clutter_stage_paint_to_buffer (stage, &logical_monitor->rect, scale,
-                                      data,
-                                      stride,
-                                      COGL_PIXEL_FORMAT_CAIRO_ARGB32_COMPAT,
-                                      color_state,
-                                      paint_flags,
-                                      error))
-    return FALSE;
-
-  return TRUE;
+  return meta_screen_cast_stream_src_paint_to_buffer (src,
+                                                      color_state,
+                                                      framebuffer,
+                                                      &logical_monitor->rect,
+                                                      scale,
+                                                      width,
+                                                      height,
+                                                      stride,
+                                                      data,
+                                                      COGL_PIXEL_FORMAT_CAIRO_ARGB32_COMPAT,
+                                                      damage,
+                                                      error);
 }
 
 static gboolean
@@ -690,6 +697,7 @@ static gboolean
 meta_screen_cast_monitor_stream_src_record_to_framebuffer (MetaScreenCastStreamSrc   *src,
                                                            MetaScreenCastPaintPhase   paint_phase,
                                                            CoglFramebuffer           *framebuffer,
+                                                           MtkRegion                 *damage,
                                                            GError                   **error)
 {
   MetaScreenCastMonitorStreamSrc *monitor_src =
@@ -782,7 +790,13 @@ meta_screen_cast_monitor_stream_src_record_to_framebuffer (MetaScreenCastStreamS
           {
             g_autoptr (GError) local_error = NULL;
 
-            if (cogl_framebuffer_blit (view_framebuffer,
+            if (damage ?
+                cogl_framebuffer_blit_region (view_framebuffer,
+                                              framebuffer,
+                                              damage,
+                                              0, 0,
+                                              &local_error) :
+                cogl_framebuffer_blit (view_framebuffer,
                                        framebuffer,
                                        0, 0,
                                        0, 0,
@@ -846,12 +860,13 @@ stage_paint:
                                          error))
             return FALSE;
 
-          clutter_stage_paint_to_framebuffer (stage,
-                                              blending_framebuffer,
-                                              &logical_monitor_layout,
-                                              view_scale,
-                                              blending_color_state,
-                                              paint_flags);
+          clutter_stage_paint_to_framebuffer_clipped (stage,
+                                                      blending_framebuffer,
+                                                      &logical_monitor_layout,
+                                                      view_scale,
+                                                      blending_color_state,
+                                                      damage,
+                                                      paint_flags);
           cogl_framebuffer_draw_textured_rectangle (framebuffer,
                                                     blending_pipeline,
                                                     -1, 1, 1, -1,
@@ -860,12 +875,13 @@ stage_paint:
         }
       else
         {
-          clutter_stage_paint_to_framebuffer (stage,
-                                              framebuffer,
-                                              &logical_monitor_layout,
-                                              view_scale,
-                                              target_color_state,
-                                              paint_flags);
+          clutter_stage_paint_to_framebuffer_clipped (stage,
+                                                      framebuffer,
+                                                      &logical_monitor_layout,
+                                                      view_scale,
+                                                      target_color_state,
+                                                      damage,
+                                                      paint_flags);
         }
     }
 

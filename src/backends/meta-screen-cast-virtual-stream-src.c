@@ -414,54 +414,44 @@ meta_screen_cast_virtual_stream_src_disable (MetaScreenCastStreamSrc *src)
 
 static gboolean
 meta_screen_cast_virtual_stream_src_record_to_buffer (MetaScreenCastStreamSrc   *src,
+                                                      MetaScreenCastRecordFlag   flags,
                                                       MetaScreenCastPaintPhase   paint_phase,
                                                       int                        width,
                                                       int                        height,
                                                       int                        stride,
                                                       uint8_t                   *data,
+                                                      MtkRegion                 *damage,
                                                       GError                   **error)
 {
-  MetaScreenCastStream *stream;
-  ClutterPaintFlag paint_flags;
   ClutterStageView *view;
+  CoglFramebuffer *framebuffer;
   MtkRectangle view_rect;
   float scale;
 
-  stream = meta_screen_cast_stream_src_get_stream (src);
   view = view_from_src (src);
+  framebuffer = clutter_stage_view_get_onscreen (view);
   scale = clutter_stage_view_get_scale (view);
   clutter_stage_view_get_layout (view, &view_rect);
 
-  paint_flags = CLUTTER_PAINT_FLAG_CLEAR;
-  switch (meta_screen_cast_stream_get_cursor_mode (stream))
-    {
-    case META_SCREEN_CAST_CURSOR_MODE_METADATA:
-    case META_SCREEN_CAST_CURSOR_MODE_HIDDEN:
-      paint_flags |= CLUTTER_PAINT_FLAG_NO_CURSORS;
-      break;
-    case META_SCREEN_CAST_CURSOR_MODE_EMBEDDED:
-      paint_flags |= CLUTTER_PAINT_FLAG_FORCE_CURSORS;
-      break;
-    }
-
-  if (!clutter_stage_paint_to_buffer (stage_from_src (src),
-                                      &view_rect,
-                                      scale,
-                                      data,
-                                      stride,
-                                      COGL_PIXEL_FORMAT_CAIRO_ARGB32_COMPAT,
-                                      NULL,
-                                      paint_flags,
-                                      error))
-    return FALSE;
-
-  return TRUE;
+  return meta_screen_cast_stream_src_paint_to_buffer (src,
+                                                      NULL,
+                                                      framebuffer,
+                                                      &view_rect,
+                                                      scale,
+                                                      width,
+                                                      height,
+                                                      stride,
+                                                      data,
+                                                      COGL_PIXEL_FORMAT_CAIRO_ARGB32_COMPAT,
+                                                      damage,
+                                                      error);
 }
 
 static gboolean
 meta_screen_cast_virtual_stream_src_record_to_framebuffer (MetaScreenCastStreamSrc   *src,
                                                            MetaScreenCastPaintPhase   paint_phase,
                                                            CoglFramebuffer           *framebuffer,
+                                                           MtkRegion                 *damage,
                                                            GError                   **error)
 {
   ClutterStageView *view;
@@ -469,7 +459,13 @@ meta_screen_cast_virtual_stream_src_record_to_framebuffer (MetaScreenCastStreamS
 
   view = view_from_src (src);
   view_framebuffer = clutter_stage_view_get_framebuffer (view);
-  if (!cogl_framebuffer_blit (view_framebuffer,
+  if (damage ?
+      !cogl_framebuffer_blit_region (view_framebuffer,
+                                     framebuffer,
+                                     damage,
+                                     0, 0,
+                                     error) :
+      !cogl_framebuffer_blit (view_framebuffer,
                               framebuffer,
                               0, 0,
                               0, 0,

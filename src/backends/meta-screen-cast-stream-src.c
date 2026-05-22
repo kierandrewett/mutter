@@ -134,6 +134,7 @@ typedef struct _MetaScreenCastStreamSrcPrivate
 
   int64_t last_frame_timestamp_us;
 
+  uint64_t buffer_age_counter;
   uint64_t buffer_sequence_counter;
 
   gboolean device_negotiation_supported;
@@ -156,14 +157,21 @@ typedef struct _MetaScreenCastStreamSrcPrivate
    */
   GList *dequeued_buffers;
 
+  CoglFramebuffer *framebuffer;
   MtkRectangle layout;
   MtkRegion *damage;
+  ClutterDamageHistory *damage_history;
 
   GHashTable *modifiers;
 
   gboolean must_drive;
   gboolean pending_process;
 } MetaScreenCastStreamSrcPrivate;
+
+typedef struct _MetaScreenCastStreamBuffer
+{
+  uint64_t age_sequence;
+} MetaScreenCastStreamBuffer;
 
 static void meta_screen_cast_stream_src_init_initable_iface (GInitableIface *iface);
 
@@ -222,6 +230,34 @@ meta_spa_dict_entry_clear (MetaSpaDictEntry *dict_entry)
 {
   g_free (dict_entry->key);
   g_free (dict_entry->value);
+}
+
+static void
+destroy_stream_buffer (MetaScreenCastStreamBuffer *stream_buffer)
+{
+  g_free (stream_buffer);
+}
+
+static MetaScreenCastStreamBuffer *
+ensure_stream_buffer (struct pw_buffer *buffer)
+{
+  if (!buffer->user_data)
+    buffer->user_data = g_new0 (MetaScreenCastStreamBuffer, 1);
+
+  return buffer->user_data;
+}
+
+static int64_t
+get_stream_buffer_age (MetaScreenCastStreamSrc    *src,
+                       MetaScreenCastStreamBuffer *stream_buffer)
+{
+  MetaScreenCastStreamSrcPrivate *priv =
+    meta_screen_cast_stream_src_get_instance_private (src);
+
+  if (!stream_buffer->age_sequence)
+    return 0;
+
+  return priv->buffer_age_counter - stream_buffer->age_sequence;
 }
 
 static gboolean
@@ -406,32 +442,158 @@ meta_screen_cast_stream_src_get_videocrop (MetaScreenCastStreamSrc *src,
   return FALSE;
 }
 
+static CoglFramebuffer *
+ensure_framebuffer (MetaScreenCastStreamSrc *src,
+                    CoglContext             *cogl_context,
+                    int                      width,
+                    int                      height,
+                    GError                 **error)
+{
+  MetaScreenCastStreamSrcPrivate *priv =
+    meta_screen_cast_stream_src_get_instance_private (src);
+
+  if (!priv->framebuffer)
+    {
+      CoglTexture *texture;
+      CoglOffscreen *offscreen;
+
+      texture = cogl_texture_2d_new_with_size (cogl_context,
+                                               width,
+                                               height);
+      if (!texture)
+        {
+          g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                       "Failed to create %dx%d texture",
+                       width, height);
+          return NULL;
+        }
+
+      offscreen = cogl_offscreen_new_with_texture (texture);
+      priv->framebuffer = COGL_FRAMEBUFFER (offscreen);
+
+      if (!cogl_framebuffer_allocate (priv->framebuffer, error))
+        g_clear_object (&priv->framebuffer);
+    }
+
+  return priv->framebuffer;
+}
+
+gboolean
+meta_screen_cast_stream_src_paint_to_buffer (MetaScreenCastStreamSrc   *src,
+                                             ClutterColorState         *color_state,
+                                             CoglFramebuffer           *framebuffer,
+                                             MtkRectangle              *area,
+                                             float                      scale,
+                                             int                        width,
+                                             int                        height,
+                                             int                        stride,
+                                             uint8_t                   *data,
+                                             CoglPixelFormat            format,
+                                             MtkRegion                 *damage,
+                                             GError                   **error)
+{
+  MetaScreenCastStream *stream = meta_screen_cast_stream_src_get_stream (src);
+  MetaScreenCastSession *session = meta_screen_cast_stream_get_session (stream);
+  MetaScreenCast *screen_cast =
+    meta_screen_cast_session_get_screen_cast (session);
+  MetaBackend *backend = meta_screen_cast_get_backend (screen_cast);
+  ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
+  ClutterContext *context =
+    clutter_actor_get_context (CLUTTER_ACTOR (stage));
+  ClutterBackend *clutter_backend = clutter_context_get_backend (context);
+  CoglContext *cogl_context =
+    clutter_backend_get_cogl_context (clutter_backend);
+  g_autoptr (CoglBitmap) bitmap = NULL;
+  ClutterPaintFlag paint_flags;
+  MtkRectangle extents;
+  int bpp;
+
+  paint_flags = CLUTTER_PAINT_FLAG_NONE;
+  switch (meta_screen_cast_stream_get_cursor_mode (stream))
+    {
+    case META_SCREEN_CAST_CURSOR_MODE_METADATA:
+    case META_SCREEN_CAST_CURSOR_MODE_HIDDEN:
+      paint_flags |= CLUTTER_PAINT_FLAG_NO_CURSORS;
+      break;
+    case META_SCREEN_CAST_CURSOR_MODE_EMBEDDED:
+      paint_flags |= CLUTTER_PAINT_FLAG_FORCE_CURSORS;
+      break;
+    }
+
+  if (!framebuffer)
+    {
+      framebuffer = ensure_framebuffer (src, cogl_context, width, height, error);
+      if (!framebuffer)
+        return FALSE;
+
+      clutter_stage_paint_to_framebuffer_clipped (stage,
+                                                  framebuffer,
+                                                  area,
+                                                  scale,
+                                                  color_state,
+                                                  damage,
+                                                  paint_flags);
+    }
+
+  if (damage)
+    {
+      extents = mtk_region_get_extents (damage);
+    }
+  else
+    {
+      extents.x = extents.y = 0;
+      extents.width = width;
+      extents.height = height;
+    }
+
+  bpp = cogl_pixel_format_get_bytes_per_pixel (format, 0);
+  bitmap = cogl_bitmap_new_for_data (cogl_context,
+                                     extents.width,
+                                     extents.height,
+                                     format,
+                                     stride,
+                                     data +
+                                     extents.y * stride +
+                                     extents.x * bpp);
+
+  cogl_framebuffer_read_pixels_into_bitmap (framebuffer,
+                                            extents.x,
+                                            extents.y,
+                                            COGL_READ_PIXELS_COLOR_BUFFER,
+                                            bitmap);
+  return TRUE;
+}
+
 static gboolean
 meta_screen_cast_stream_src_record_to_buffer (MetaScreenCastStreamSrc   *src,
+                                              MetaScreenCastRecordFlag   flags,
                                               MetaScreenCastPaintPhase   paint_phase,
                                               int                        width,
                                               int                        height,
                                               int                        stride,
                                               uint8_t                   *data,
+                                              MtkRegion                 *damage,
                                               GError                   **error)
 {
   MetaScreenCastStreamSrcClass *klass =
     META_SCREEN_CAST_STREAM_SRC_GET_CLASS (src);
 
-  return klass->record_to_buffer (src, paint_phase,
-                                  width, height, stride, data, error);
+  return klass->record_to_buffer (src, flags, paint_phase,
+                                  width, height, stride, data, damage, error);
 }
 
 static gboolean
 meta_screen_cast_stream_src_record_to_framebuffer (MetaScreenCastStreamSrc   *src,
                                                    MetaScreenCastPaintPhase   paint_phase,
                                                    CoglFramebuffer           *framebuffer,
+                                                   MtkRegion                 *damage,
                                                    GError                   **error)
 {
   MetaScreenCastStreamSrcClass *klass =
     META_SCREEN_CAST_STREAM_SRC_GET_CLASS (src);
 
-  return klass->record_to_framebuffer (src, paint_phase, framebuffer, error);
+  return klass->record_to_framebuffer (src, paint_phase,
+                                       framebuffer, damage, error);
 }
 
 static void
@@ -850,12 +1012,53 @@ static gboolean
 do_record_frame (MetaScreenCastStreamSrc   *src,
                  MetaScreenCastRecordFlag   flags,
                  MetaScreenCastPaintPhase   paint_phase,
-                 struct spa_buffer         *spa_buffer,
+                 struct pw_buffer          *buffer,
+                 MtkRegion                 *original_damage,
                  GError                   **error)
 {
   MetaScreenCastStreamSrcPrivate *priv =
     meta_screen_cast_stream_src_get_instance_private (src);
+  struct spa_buffer *spa_buffer = buffer->buffer;
   struct spa_data *spa_data = &spa_buffer->datas[0];
+  MetaScreenCastStreamBuffer *stream_buffer;
+  g_autoptr (MtkRegion) damage = NULL;
+  int buffer_age;
+
+  stream_buffer = ensure_stream_buffer (buffer);
+  buffer_age = get_stream_buffer_age (src, stream_buffer);
+  clutter_damage_history_record (priv->damage_history, original_damage);
+
+  if (clutter_damage_history_is_age_valid (priv->damage_history, buffer_age))
+    {
+      int age;
+
+      damage = mtk_region_copy (original_damage);
+
+      for (age = 1; age <= buffer_age; age++)
+        {
+          const MtkRegion *old_damage;
+
+          old_damage =
+            clutter_damage_history_lookup (priv->damage_history, age);
+          mtk_region_union (damage, old_damage);
+        }
+
+      meta_topic (META_DEBUG_SCREEN_CAST,
+                  "Reusing buffer(age=%d) - repairing region: num rects: %d",
+                  buffer_age,
+                  mtk_region_num_rectangles (damage));
+    }
+  else
+    {
+      MtkRectangle full_rect;
+
+      full_rect.x = full_rect.y = 0;
+      full_rect.width = priv->video_format.size.width;
+      full_rect.height = priv->video_format.size.height;
+      damage = mtk_region_create_rectangle (&full_rect);
+    }
+
+  clutter_damage_history_step (priv->damage_history);
 
   if (spa_data->data || spa_data->type == SPA_DATA_MemFd)
     {
@@ -867,11 +1070,13 @@ do_record_frame (MetaScreenCastStreamSrc   *src,
                                "Meta::ScreenCastStreamSrc::record_to_buffer()");
 
       return meta_screen_cast_stream_src_record_to_buffer (src,
+                                                           flags,
                                                            paint_phase,
                                                            width,
                                                            height,
                                                            stride,
                                                            spa_data->data,
+                                                           damage,
                                                            error);
     }
   else if (spa_data->type == SPA_DATA_DmaBuf)
@@ -889,6 +1094,7 @@ do_record_frame (MetaScreenCastStreamSrc   *src,
       result = meta_screen_cast_stream_src_record_to_framebuffer (src,
                                                                   paint_phase,
                                                                   dmabuf_fbo,
+                                                                  damage,
                                                                   error);
 
       if (result)
@@ -917,62 +1123,49 @@ meta_screen_cast_stream_src_is_driving (MetaScreenCastStreamSrc *src)
 
 static void
 maybe_add_damaged_regions_metadata (MetaScreenCastStreamSrc *src,
-                                    struct spa_buffer       *spa_buffer)
+                                    struct spa_buffer       *spa_buffer,
+                                    MtkRegion               *damage)
 {
-  MetaScreenCastStreamSrcPrivate *priv;
   struct spa_meta *spa_meta_video_damage;
   struct spa_meta_region *meta_region;
+  int num_buffers_available = 0;
+  int n_rectangles;
+  int i = 0;
 
   spa_meta_video_damage =
     spa_buffer_find_meta (spa_buffer, SPA_META_VideoDamage);
   if (!spa_meta_video_damage)
     return;
 
-  priv = meta_screen_cast_stream_src_get_instance_private (src);
-  if (!priv->damage)
+  n_rectangles = mtk_region_num_rectangles (damage);
+
+  spa_meta_for_each (meta_region, spa_meta_video_damage)
+    ++num_buffers_available;
+
+  if (num_buffers_available < n_rectangles)
     {
+      MtkRectangle extents;
+
+      meta_topic (META_DEBUG_SCREEN_CAST,
+                  "Not enough buffers (%d) to accommodate damaged regions (%d)",
+                  num_buffers_available, n_rectangles);
+      extents = mtk_region_get_extents (damage);
       meta_region = spa_meta_first (spa_meta_video_damage);
-      meta_region->region = SPA_REGION (0, 0, priv->video_format.size.width,
-                                        priv->video_format.size.height);
+      meta_region->region = SPA_REGION (extents.x, extents.y,
+                                        extents.width, extents.height);
     }
   else
     {
-      int i;
-      int n_rectangles;
-      int num_buffers_available;
-
-      i = 0;
-      n_rectangles = mtk_region_num_rectangles (priv->damage);
-      num_buffers_available = 0;
-
       spa_meta_for_each (meta_region, spa_meta_video_damage)
-        ++num_buffers_available;
-
-      if (num_buffers_available < n_rectangles)
         {
-          MtkRectangle extents;
+          MtkRectangle rect;
 
-          meta_topic (META_DEBUG_SCREEN_CAST,
-                      "Not enough buffers (%d) to accommodate damaged "
-                      "regions (%d)", num_buffers_available, n_rectangles);
-          extents = mtk_region_get_extents (priv->damage);
-          meta_region = spa_meta_first (spa_meta_video_damage);
-          meta_region->region = SPA_REGION (extents.x, extents.y,
-                                            extents.width, extents.height);
-        }
-      else
-        {
-          spa_meta_for_each (meta_region, spa_meta_video_damage)
-            {
-              MtkRectangle rect;
+          rect = mtk_region_get_rectangle (damage, i);
+          meta_region->region = SPA_REGION (rect.x, rect.y,
+                                            rect.width, rect.height);
 
-              rect = mtk_region_get_rectangle (priv->damage, i);
-              meta_region->region = SPA_REGION (rect.x, rect.y,
-                                                rect.width, rect.height);
-
-              if (++i == n_rectangles)
-                break;
-            }
+          if (++i == n_rectangles)
+            break;
         }
     }
 
@@ -980,8 +1173,6 @@ maybe_add_damaged_regions_metadata (MetaScreenCastStreamSrc *src,
   meta_region++;
   if (spa_meta_check (meta_region, spa_meta_video_damage))
     meta_region->region = SPA_REGION (0, 0, 0, 0);
-
-  g_clear_pointer (&priv->damage, mtk_region_unref);
 }
 
 MetaScreenCastRecordResult
@@ -1135,6 +1326,20 @@ dequeue_pw_buffer (MetaScreenCastStreamSrc  *src,
   return buffer;
 }
 
+static void
+queue_pw_buffer (MetaScreenCastStreamSrc *src,
+                 struct pw_buffer        *buffer)
+{
+  MetaScreenCastStreamSrcPrivate *priv =
+    meta_screen_cast_stream_src_get_instance_private (src);
+  MetaScreenCastStreamBuffer *stream_buffer;
+
+  stream_buffer = ensure_stream_buffer (buffer);
+  stream_buffer->age_sequence = priv->buffer_age_counter++;
+
+  pw_stream_queue_buffer (priv->pipewire_stream, buffer);
+}
+
 void
 meta_screen_cast_stream_src_accumulate_damage (MetaScreenCastStreamSrc  *src,
                                                MetaScreenCastRecordFlag  flags,
@@ -1213,6 +1418,7 @@ meta_screen_cast_stream_src_record_frame_with_timestamp (MetaScreenCastStreamSrc
   struct spa_buffer *spa_buffer;
   struct spa_meta_header *header;
   struct spa_data *spa_data;
+  g_autoptr (MtkRegion) damage = NULL;
   g_autoptr (GError) error = NULL;
 
   g_return_val_if_fail (priv->pipewire_stream,
@@ -1251,16 +1457,30 @@ meta_screen_cast_stream_src_record_frame_with_timestamp (MetaScreenCastStreamSrc
       if (header)
         header->flags = SPA_META_HEADER_FLAG_CORRUPTED;
 
-      pw_stream_queue_buffer (priv->pipewire_stream, buffer);
+      queue_pw_buffer (src, buffer);
       return record_result;
     }
 
   if (!(flags & META_SCREEN_CAST_RECORD_FLAG_CURSOR_ONLY))
     {
-      if (do_record_frame (src, flags, paint_phase, spa_buffer, &error))
+      if (priv->damage)
+        damage = mtk_region_ref (priv->damage);
+
+      if (!damage)
         {
-          maybe_add_damaged_regions_metadata (src, spa_buffer);
+          MtkRectangle full_rect;
+
+          full_rect.x = full_rect.y = 0;
+          full_rect.width = priv->video_format.size.width;
+          full_rect.height = priv->video_format.size.height;
+          damage = mtk_region_create_rectangle (&full_rect);
+        }
+
+      if (do_record_frame (src, flags, paint_phase, buffer, damage, &error))
+        {
           struct spa_meta_region *spa_meta_video_crop;
+
+          maybe_add_damaged_regions_metadata (src, spa_buffer, damage);
 
           spa_data->chunk->size = spa_data->maxsize;
           spa_data->chunk->flags = SPA_CHUNK_FLAG_NONE;
@@ -1308,6 +1528,14 @@ meta_screen_cast_stream_src_record_frame_with_timestamp (MetaScreenCastStreamSrc
       spa_data->chunk->flags = SPA_CHUNK_FLAG_CORRUPTED;
     }
 
+  if (spa_data->chunk->flags == SPA_CHUNK_FLAG_CORRUPTED)
+    {
+      g_clear_pointer (&damage, mtk_region_unref);
+      damage = mtk_region_create ();
+      do_record_frame (src, flags, paint_phase, buffer, damage, &error);
+      maybe_add_damaged_regions_metadata (src, spa_buffer, damage);
+    }
+
   record_result |= maybe_record_cursor (src, spa_buffer);
 
   priv->last_frame_timestamp_us = frame_timestamp_us;
@@ -1327,7 +1555,7 @@ meta_screen_cast_stream_src_record_frame_with_timestamp (MetaScreenCastStreamSrc
       meta_topic (META_DEBUG_SCREEN_CAST, "Queuing unsequenced PipeWire buffer");
     }
 
-  pw_stream_queue_buffer (priv->pipewire_stream, buffer);
+  queue_pw_buffer (src, buffer);
 
   return record_result;
 }
@@ -2580,6 +2808,8 @@ on_stream_remove_buffer (void             *data,
   struct spa_buffer *spa_buffer = buffer->buffer;
   struct spa_data *spa_data = &spa_buffer->datas[0];
 
+  g_clear_pointer (&buffer->user_data, destroy_stream_buffer);
+
   if (spa_data->type == SPA_DATA_DmaBuf)
     {
       maybe_remove_syncobj (src, buffer);
@@ -2809,6 +3039,7 @@ meta_screen_cast_stream_src_initable_init (GInitable     *initable,
   if (!priv->pipewire_stream)
     return FALSE;
 
+  priv->damage_history = clutter_damage_history_new ();
   return TRUE;
 }
 
@@ -2868,7 +3099,9 @@ meta_screen_cast_stream_src_dispose (GObject *object)
   g_clear_pointer (&priv->pipewire_context, pw_context_destroy);
   g_clear_pointer (&priv->pipewire_source, g_source_destroy);
   g_clear_pointer (&priv->damage, mtk_region_unref);
+  g_clear_pointer (&priv->damage_history, clutter_damage_history_free);
   g_clear_object (&priv->color_state);
+  g_clear_object (&priv->framebuffer);
 
   g_clear_handle_id (&priv->negotiate_with_device_handle_id, g_source_remove);
 
@@ -2906,6 +3139,7 @@ meta_screen_cast_stream_src_set_property (GObject      *object,
           priv->layout = *layout;
           region = mtk_region_create_rectangle (layout);
           meta_screen_cast_stream_src_accumulate_damage (src, flag, region);
+          g_clear_object (&priv->framebuffer);
         }
       break;
     default:
@@ -3061,7 +3295,7 @@ meta_screen_cast_stream_src_queue_empty_buffer (MetaScreenCastStreamSrc *src)
                   buffer->buffer);
     }
 
-  pw_stream_queue_buffer (priv->pipewire_stream, buffer);
+  queue_pw_buffer (src, buffer);
 }
 
 ClutterColorState *
