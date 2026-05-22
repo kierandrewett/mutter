@@ -35,6 +35,8 @@
 #include "backends/meta-color-device.h"
 #include "backends/meta-crtc.h"
 #include "backends/meta-renderer.h"
+#include "backends/native/meta-crtc-kms.h"
+#include "backends/native/meta-kms-crtc.h"
 #include "clutter/clutter-mutter.h"
 #include "core/boxes-private.h"
 #include "core/meta-debug-control-private.h"
@@ -110,6 +112,23 @@ set_color_states (MetaRendererView *view)
                                       view_color_state);
   clutter_stage_view_set_output_color_state (clutter_stage_view,
                                              output_color_state);
+
+  if (META_IS_CRTC_KMS (priv->crtc))
+    {
+      MetaCrtcKms *crtc_kms = META_CRTC_KMS (priv->crtc);
+      MetaKmsCrtc *kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
+      gboolean use_hw = meta_kms_crtc_has_color_pipeline (kms_crtc);
+
+      clutter_stage_view_set_use_hw_color_pipeline (clutter_stage_view,
+                                                    use_hw);
+
+      if (use_hw)
+        {
+          meta_topic (META_DEBUG_RENDER,
+                      "View %s: using DRM color pipeline (degamma+CTM+gamma)",
+                      clutter_stage_view_get_name (clutter_stage_view));
+        }
+    }
 }
 
 static void

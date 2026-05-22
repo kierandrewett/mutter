@@ -305,7 +305,7 @@ clutter_eotf_apply_gamma (float input,
          powf (input, gamma_exp);
 }
 
-static float
+float
 clutter_eotf_apply (ClutterEOTF eotf,
                     float       input)
 {
@@ -335,7 +335,7 @@ clutter_eotf_apply (ClutterEOTF eotf,
   return input;
 }
 
-static float
+float
 clutter_eotf_apply_inv (ClutterEOTF eotf,
                         float       input)
 {
@@ -1468,7 +1468,7 @@ clutter_color_state_params_get_from_XYZ (ClutterColorStateParams *color_state_pa
   graphene_matrix_multiply (matrix, &from_XYZ, matrix);
 }
 
-static void
+void
 clutter_color_state_params_get_color_space_mapping (ClutterColorStateParams *color_state_params,
                                                     ClutterColorStateParams *target_color_state_params,
                                                     graphene_matrix_t       *out_color_space_mapping)

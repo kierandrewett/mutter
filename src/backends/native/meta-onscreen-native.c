@@ -51,6 +51,7 @@
 #include "backends/native/meta-renderer-native-gles3.h"
 #include "backends/native/meta-renderer-native-private.h"
 #include "backends/native/meta-egl-gbm.h"
+#include "clutter/clutter-color-state-params.h"
 #include "cogl/cogl.h"
 #include "cogl/cogl-context-private.h"
 #include "cogl/cogl-display-private.h"
@@ -161,8 +162,9 @@ struct _MetaOnscreenNative
     struct {
       KmsProperty gamma_lut;
       KmsProperty privacy_screen;
+      KmsProperty color_pipeline;
     } property;
-    KmsProperty properties[2];
+    KmsProperty properties[3];
   };
 };
 
@@ -2333,6 +2335,171 @@ meta_onscreen_native_before_redraw (CoglOnscreen *onscreen,
   maybe_update_vrr (onscreen_native, frame);
 }
 
+static uint64_t
+float_to_s31_32 (float val)
+{
+  uint64_t result;
+
+  if (val < 0.0f)
+    {
+      result = (uint64_t) (-val * (double) (1ULL << 32));
+      result |= 1ULL << 63;
+    }
+  else
+    {
+      result = (uint64_t) (val * (double) (1ULL << 32));
+    }
+
+  return result;
+}
+
+static MetaGammaLut *
+generate_degamma_lut (ClutterEOTF eotf,
+                      int         size)
+{
+  MetaGammaLut *lut;
+  int i;
+
+  lut = meta_gamma_lut_new_sized (size);
+
+  for (i = 0; i < size; i++)
+    {
+      float t = (float) i / (float) (size - 1);
+      float val = clutter_eotf_apply (eotf, t);
+      uint16_t encoded = (uint16_t) (CLAMP (val, 0.0f, 1.0f) * 65535.0f + 0.5f);
+
+      lut->red[i] = encoded;
+      lut->green[i] = encoded;
+      lut->blue[i] = encoded;
+    }
+
+  return lut;
+}
+
+/*
+ * Compute luminance mapping scalar between source and target.
+ *
+ * The GPU shader path applies this as a separate stage:
+ *   color = luminance_mapping * color
+ * but the HW pipeline has no dedicated luminance stage, so we fold it
+ * into the CTM matrix.
+ */
+static float
+get_hw_lum_mapping (const ClutterLuminance *lum,
+                    const ClutterLuminance *target_lum)
+{
+  return (target_lum->ref / lum->ref) * (lum->max / target_lum->max);
+}
+
+static void
+generate_ctm (ClutterColorStateParams *source_params,
+              ClutterColorStateParams *target_params,
+              MetaCtm                 *ctm)
+{
+  graphene_matrix_t mapping;
+  const ClutterLuminance *lum;
+  const ClutterLuminance *target_lum;
+  float lum_scale;
+  float m[16];
+
+  clutter_color_state_params_get_color_space_mapping (source_params,
+                                                      target_params,
+                                                      &mapping);
+
+  /*
+   * Fold luminance mapping into the CTM.
+   * The GPU shader does: linear -> lum_scale -> matrix -> inv_eotf
+   * Since lum_scale is a scalar multiply in linear space, it commutes
+   * with the color space matrix: (S * M) = M' where M' = S * M.
+   */
+  lum = clutter_color_state_params_get_luminance (source_params);
+  target_lum = clutter_color_state_params_get_luminance (target_params);
+  lum_scale = get_hw_lum_mapping (lum, target_lum);
+
+  if (lum_scale != 1.0f)
+    {
+      graphene_matrix_t scale_matrix;
+
+      graphene_matrix_init_scale (&scale_matrix,
+                                  lum_scale, lum_scale, lum_scale);
+      graphene_matrix_multiply (&scale_matrix, &mapping, &mapping);
+    }
+
+  graphene_matrix_to_float (&mapping, m);
+
+  /*
+   * graphene_matrix_t is column-major 4x4.
+   * DRM CTM (struct drm_color_ctm) is row-major 3x3 in S31.32
+   * sign-magnitude format.
+   *
+   * Column-major 4x4 layout: m[col*4 + row]
+   *   m[0]=r0c0  m[4]=r0c1  m[8]=r0c2
+   *   m[1]=r1c0  m[5]=r1c1  m[9]=r1c2
+   *   m[2]=r2c0  m[6]=r2c1  m[10]=r2c2
+   */
+  ctm->matrix[0] = float_to_s31_32 (m[0]);
+  ctm->matrix[1] = float_to_s31_32 (m[4]);
+  ctm->matrix[2] = float_to_s31_32 (m[8]);
+  ctm->matrix[3] = float_to_s31_32 (m[1]);
+  ctm->matrix[4] = float_to_s31_32 (m[5]);
+  ctm->matrix[5] = float_to_s31_32 (m[9]);
+  ctm->matrix[6] = float_to_s31_32 (m[2]);
+  ctm->matrix[7] = float_to_s31_32 (m[6]);
+  ctm->matrix[8] = float_to_s31_32 (m[10]);
+}
+
+static MetaGammaLut *
+generate_gamma_lut (ClutterEOTF         eotf,
+                    int                 size,
+                    const MetaGammaLut *base_gamma)
+{
+  MetaGammaLut *lut;
+  int i;
+
+  lut = meta_gamma_lut_new_sized (size);
+
+  for (i = 0; i < size; i++)
+    {
+      float t = (float) i / (float) (size - 1);
+      float val = clutter_eotf_apply_inv (eotf, t);
+
+      val = CLAMP (val, 0.0f, 1.0f);
+
+      if (base_gamma && base_gamma->size > 1)
+        {
+          float idx_f = val * (float) (base_gamma->size - 1);
+          int idx = (int) idx_f;
+          float frac = idx_f - (float) idx;
+
+          if (idx >= (int) base_gamma->size - 1)
+            {
+              lut->red[i] = base_gamma->red[base_gamma->size - 1];
+              lut->green[i] = base_gamma->green[base_gamma->size - 1];
+              lut->blue[i] = base_gamma->blue[base_gamma->size - 1];
+            }
+          else
+            {
+              lut->red[i] = (uint16_t) (base_gamma->red[idx] * (1.0f - frac) +
+                                        base_gamma->red[idx + 1] * frac + 0.5f);
+              lut->green[i] = (uint16_t) (base_gamma->green[idx] * (1.0f - frac) +
+                                          base_gamma->green[idx + 1] * frac + 0.5f);
+              lut->blue[i] = (uint16_t) (base_gamma->blue[idx] * (1.0f - frac) +
+                                         base_gamma->blue[idx + 1] * frac + 0.5f);
+            }
+        }
+      else
+        {
+          uint16_t encoded = (uint16_t) (val * 65535.0f + 0.5f);
+
+          lut->red[i] = encoded;
+          lut->green[i] = encoded;
+          lut->blue[i] = encoded;
+        }
+    }
+
+  return lut;
+}
+
 void
 meta_onscreen_native_prepare_frame (CoglOnscreen *onscreen,
                                     ClutterFrame *frame)
@@ -2347,17 +2514,33 @@ meta_onscreen_native_prepare_frame (CoglOnscreen *onscreen,
 
   if (onscreen_native->property.gamma_lut.invalidated)
     {
-      const MetaGammaLut *gamma;
-      MetaKmsUpdate *kms_update;
-
-      kms_update = meta_frame_native_ensure_kms_update (frame_native,
-                                                        kms_device);
-
-      gamma = meta_crtc_kms_peek_gamma_lut (crtc_kms);
-      meta_kms_update_set_crtc_gamma (kms_update, kms_crtc, gamma);
       onscreen_native->property.gamma_lut.invalidated = FALSE;
       onscreen_native->property.gamma_lut.target_frame_counter =
         target_frame_counter;
+      if (meta_kms_crtc_has_color_pipeline (kms_crtc))
+        {
+          /*
+           * When the HW color pipeline is active, gamma is composed with
+           * the inverse EOTF. Defer to the color_pipeline block below by
+           * marking it invalidated so the full pipeline is regenerated
+           * with the updated base gamma (Night Light / VCGT).
+           */
+          onscreen_native->property.color_pipeline.invalidated = TRUE;
+        }
+      else
+        {
+          const MetaGammaLut *gamma;
+          MetaKmsUpdate *kms_update;
+
+          kms_update = meta_frame_native_ensure_kms_update (frame_native,
+                                                            kms_device);
+
+          gamma = meta_crtc_kms_peek_gamma_lut (crtc_kms);
+          meta_kms_update_set_crtc_gamma (kms_update, kms_crtc, gamma);
+          onscreen_native->property.gamma_lut.invalidated = FALSE;
+          onscreen_native->property.gamma_lut.target_frame_counter =
+            target_frame_counter;
+        }
     }
 
   if (onscreen_native->property.privacy_screen.invalidated)
@@ -2374,6 +2557,69 @@ meta_onscreen_native_prepare_frame (CoglOnscreen *onscreen,
       meta_kms_update_set_privacy_screen (kms_update, kms_connector, enabled);
       onscreen_native->property.privacy_screen.invalidated = FALSE;
       onscreen_native->property.privacy_screen.target_frame_counter =
+        target_frame_counter;
+    }
+
+  if (onscreen_native->property.color_pipeline.invalidated &&
+      meta_kms_crtc_has_color_pipeline (kms_crtc))
+    {
+      ClutterStageView *stage_view = CLUTTER_STAGE_VIEW (onscreen_native->view);
+      ClutterColorState *color_state =
+        clutter_stage_view_get_color_state (stage_view);
+      ClutterColorState *output_color_state =
+        clutter_stage_view_get_output_color_state (stage_view);
+
+      if (clutter_color_state_needs_mapping (color_state, output_color_state) &&
+          CLUTTER_IS_COLOR_STATE_PARAMS (color_state) &&
+          CLUTTER_IS_COLOR_STATE_PARAMS (output_color_state))
+        {
+          ClutterColorStateParams *source_params =
+            CLUTTER_COLOR_STATE_PARAMS (color_state);
+          ClutterColorStateParams *target_params =
+            CLUTTER_COLOR_STATE_PARAMS (output_color_state);
+          const ClutterEOTF *source_eotf =
+            clutter_color_state_params_get_eotf (source_params);
+          const ClutterEOTF *output_eotf =
+            clutter_color_state_params_get_eotf (target_params);
+          const MetaKmsCrtcState *crtc_state =
+            meta_kms_crtc_get_current_state (kms_crtc);
+          const MetaGammaLut *base_gamma =
+            meta_crtc_kms_peek_gamma_lut (crtc_kms);
+          g_autoptr (MetaGammaLut) degamma = NULL;
+          g_autoptr (MetaGammaLut) gamma = NULL;
+          MetaCtm ctm;
+          MetaKmsUpdate *kms_update;
+
+          kms_update = meta_frame_native_ensure_kms_update (frame_native,
+                                                            kms_device);
+
+          degamma = generate_degamma_lut (*source_eotf,
+                                          crtc_state->degamma.size);
+          generate_ctm (source_params, target_params, &ctm);
+          gamma = generate_gamma_lut (*output_eotf,
+                                      crtc_state->gamma.size,
+                                      base_gamma);
+
+          meta_kms_update_set_crtc_degamma (kms_update, kms_crtc, degamma);
+          meta_kms_update_set_crtc_ctm (kms_update, kms_crtc, &ctm);
+          meta_kms_update_set_crtc_gamma (kms_update, kms_crtc, gamma);
+        }
+      else
+        {
+          MetaKmsUpdate *kms_update;
+          const MetaGammaLut *base_gamma =
+            meta_crtc_kms_peek_gamma_lut (crtc_kms);
+
+          kms_update = meta_frame_native_ensure_kms_update (frame_native,
+                                                            kms_device);
+
+          meta_kms_update_set_crtc_degamma (kms_update, kms_crtc, NULL);
+          meta_kms_update_set_crtc_ctm (kms_update, kms_crtc, NULL);
+          meta_kms_update_set_crtc_gamma (kms_update, kms_crtc, base_gamma);
+        }
+
+      onscreen_native->property.color_pipeline.invalidated = FALSE;
+      onscreen_native->property.color_pipeline.target_frame_counter =
         target_frame_counter;
     }
 }
@@ -2948,12 +3194,53 @@ create_surfaces_egl_device (CoglOnscreen  *onscreen,
 }
 #endif /* HAVE_EGL_DEVICE */
 
+static void
+on_view_color_state_changed (ClutterStageView   *stage_view,
+                             GParamSpec         *pspec,
+                             MetaOnscreenNative *onscreen_native)
+{
+  MetaCrtcKms *crtc_kms;
+  MetaKmsCrtc *kms_crtc;
+
+  if (!g_str_equal (pspec->name, "color-state") &&
+      !g_str_equal (pspec->name, "output-color-state"))
+    return;
+
+  if (!META_IS_CRTC_KMS (onscreen_native->crtc))
+    return;
+
+  crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+  kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
+
+  if (!meta_kms_crtc_has_color_pipeline (kms_crtc))
+    return;
+
+  onscreen_native->property.color_pipeline.invalidated = TRUE;
+  clutter_stage_view_schedule_update (stage_view);
+}
+
 void
 meta_onscreen_native_set_view (CoglOnscreen     *onscreen,
                                MetaRendererView *view)
 {
   MetaOnscreenNative *onscreen_native = META_ONSCREEN_NATIVE (onscreen);
   onscreen_native->view = view;
+
+  if (view && META_IS_CRTC_KMS (onscreen_native->crtc))
+    {
+      MetaCrtcKms *crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+      MetaKmsCrtc *kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
+
+      if (meta_kms_crtc_has_color_pipeline (kms_crtc))
+        {
+          ClutterStageView *stage_view = CLUTTER_STAGE_VIEW (view);
+
+          onscreen_native->property.color_pipeline.signal_handler_id =
+            g_signal_connect (stage_view, "notify",
+                              G_CALLBACK (on_view_color_state_changed),
+                              onscreen_native);
+        }
+    }
 }
 
 static gboolean
@@ -3432,6 +3719,18 @@ meta_onscreen_native_invalidate (MetaOnscreenNative *onscreen_native)
     onscreen_native->property.gamma_lut.invalidated = TRUE;
   if (output_info->supports_privacy_screen)
     onscreen_native->property.privacy_screen.invalidated = TRUE;
+
+  if (META_IS_CRTC_KMS (onscreen_native->crtc))
+    {
+      MetaCrtcKms *crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+      MetaKmsCrtc *kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
+
+      if (meta_kms_crtc_has_color_pipeline (kms_crtc))
+        onscreen_native->property.color_pipeline.invalidated = TRUE;
+    }
+
+  if (onscreen_native->view)
+    clutter_stage_view_schedule_update (CLUTTER_STAGE_VIEW (onscreen_native->view));
 }
 
 static void
@@ -3502,6 +3801,15 @@ meta_onscreen_native_new (MetaRendererNative *renderer_native,
                           onscreen_native);
     }
 
+  if (META_IS_CRTC_KMS (crtc))
+    {
+      MetaCrtcKms *new_crtc_kms = META_CRTC_KMS (crtc);
+      MetaKmsCrtc *new_kms_crtc = meta_crtc_kms_get_kms_crtc (new_crtc_kms);
+
+      if (meta_kms_crtc_has_color_pipeline (new_kms_crtc))
+        onscreen_native->property.color_pipeline.invalidated = TRUE;
+    }
+
   return onscreen_native;
 }
 
@@ -3512,6 +3820,11 @@ clear_invalidation_handlers (MetaOnscreenNative *onscreen_native)
                           onscreen_native->crtc);
   g_clear_signal_handler (&onscreen_native->property.privacy_screen.signal_handler_id,
                           onscreen_native->output);
+  if (onscreen_native->view)
+    {
+      g_clear_signal_handler (&onscreen_native->property.color_pipeline.signal_handler_id,
+                              CLUTTER_STAGE_VIEW (onscreen_native->view));
+    }
 }
 
 static void
