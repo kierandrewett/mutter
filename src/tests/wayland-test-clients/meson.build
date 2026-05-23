@@ -51,6 +51,9 @@ wayland_test_clients = [
     'name': 'fractional-scale',
   },
   {
+    'name': 'popup-cursor',
+  },
+  {
     'name': 'fullscreen',
   },
   {

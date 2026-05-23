@@ -26,6 +26,7 @@
 #include "third_party/xcursor/xcursor.h"
 
 #define META_TYPE_CURSOR_XCURSOR meta_cursor_xcursor_get_type ()
+META_EXPORT_TEST
 G_DECLARE_FINAL_TYPE (MetaCursorXcursor, meta_cursor_xcursor,
                       META, CURSOR_XCURSOR, ClutterCursor)
 
@@ -35,6 +36,7 @@ MetaCursorXcursor * meta_cursor_xcursor_get (ClutterCursorType  cursor_type,
 void meta_cursor_xcursor_set_theme_scale (MetaCursorXcursor *sprite_xcursor,
                                           int                scale);
 
+META_EXPORT_TEST
 ClutterCursorType meta_cursor_xcursor_get_cursor (MetaCursorXcursor *sprite_xcursor);
 
 XcursorImage * meta_cursor_xcursor_get_current_image (MetaCursorXcursor *sprite_xcursor);
