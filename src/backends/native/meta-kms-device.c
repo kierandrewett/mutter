@@ -225,7 +225,14 @@ gboolean
 meta_kms_device_has_cursor_plane_for (MetaKmsDevice*device,
                                       MetaKmsCrtc  *crtc)
 {
-  return has_plane_with_type_for (device, crtc, META_KMS_PLANE_TYPE_CURSOR);
+  if (has_plane_with_type_for (device, crtc, META_KMS_PLANE_TYPE_CURSOR))
+    return TRUE;
+
+  if (meta_kms_device_get_flags (device) & META_KMS_DEVICE_FLAG_PADDED_CURSOR_ON_OVERLAY)
+    if (has_plane_with_type_for (device, crtc, META_KMS_PLANE_TYPE_OVERLAY))
+      return TRUE;
+
+  return FALSE;
 }
 
 GList *
@@ -781,6 +788,9 @@ meta_kms_device_new (MetaKms            *kms,
 
   if (device->caps.supports_color_modes)
     device->flags |= META_KMS_DEVICE_FLAG_SUPPORTS_COLOR_MODES;
+
+  if (!g_strcmp0 ("apple", device->driver_name))
+    device->flags |= META_KMS_DEVICE_FLAG_PADDED_CURSOR_ON_OVERLAY;
 
   return device;
 }

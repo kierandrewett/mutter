@@ -53,6 +53,7 @@
 #include "common/meta-cogl-drm-formats.h"
 #include "common/meta-drm-format-helpers.h"
 #include "core/boxes-private.h"
+#include "glib.h"
 #include "meta/boxes.h"
 #include "meta/meta-backend.h"
 #include "meta/util.h"
@@ -99,6 +100,8 @@ typedef struct _MetaCursorRendererNativeGpuData
   CoglPixelFormat cogl_format;
   uint64_t cursor_width;
   uint64_t cursor_height;
+  gboolean use_overlay;
+  uint32_t overlay_padding;
 } MetaCursorRendererNativeGpuData;
 
 typedef struct _KmsCursorData
@@ -116,7 +119,8 @@ static gboolean
 realize_cursor_sprite_for_crtc (MetaCursorRenderer *renderer,
                                 MetaCrtcKms        *crtc_kms,
                                 ClutterColorState  *target_color_state,
-                                ClutterCursor      *cursor);
+                                ClutterCursor      *cursor,
+                                gboolean            single_crtc);
 
 static void
 meta_cursor_renderer_native_invalidate_gpu_state (MetaCursorRendererNative *native);
@@ -361,6 +365,7 @@ meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
   MetaKms *kms = meta_backend_native_get_kms (backend_native);
   MetaKmsCursorManager *kms_cursor_manager = meta_kms_get_cursor_manager (kms);
   gboolean cursor_changed, cursor_hw_managed = FALSE;
+  gboolean single_view;
   GList *views;
   GList *l;
 
@@ -383,6 +388,8 @@ meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
 
   views = meta_renderer_get_views (renderer);
   g_list_foreach (views, (GFunc) ensure_cursor_stage_view, NULL);
+
+  single_view = views && views->next == NULL;
 
   for (l = views; l; l = l->next)
     {
@@ -416,7 +423,8 @@ meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
               has_hw_cursor = realize_cursor_sprite_for_crtc (cursor_renderer,
                                                               META_CRTC_KMS (crtc),
                                                               target_color_state,
-                                                              cursor);
+                                                              cursor,
+                                                              single_view);
 
               cursor_stage_view->is_hw_cursor_valid = TRUE;
             }
@@ -449,7 +457,8 @@ meta_cursor_renderer_native_update_cursor (MetaCursorRenderer *cursor_renderer,
                                                      kms_crtc,
                                                      NULL,
                                                      MTK_MONITOR_TRANSFORM_NORMAL,
-                                                     NULL);
+                                                     NULL,
+                                                     0);
             }
         }
 
@@ -664,6 +673,14 @@ get_optimal_cursor_size (MetaCrtcKms *crtc_kms,
   if (!kms_plane)
     return FALSE;
 
+  if (cursor_renderer_gpu_data->use_overlay)
+    {
+      // TODO check min size
+      *out_cursor_width = required_width;
+      *out_cursor_height = required_height;
+      return TRUE;
+    }
+
   size_hints = meta_kms_plane_get_cursor_size_hints (kms_plane);
 
   for (i = 0; i < size_hints->num_of_size_hints; i++)
@@ -735,14 +752,14 @@ supports_exact_cursor_size (MetaCrtcKms *crtc_kms,
 static gboolean
 load_cursor_sprite_gbm_buffer_for_crtc (MetaCursorRendererNative *native,
                                         MetaCrtcKms              *crtc_kms,
-                                        ClutterCursor            *cursor,
                                         uint8_t                  *pixels,
                                         uint                      width,
                                         uint                      height,
                                         int                       rowstride,
                                         graphene_point_t         *hotspot,
                                         MtkMonitorTransform       transform,
-                                        uint32_t                  gbm_format)
+                                        uint32_t                  gbm_format,
+                                        int                       padding)
 {
   MetaCursorRendererNativePrivate *priv =
     meta_cursor_renderer_native_get_instance_private (native);
@@ -799,7 +816,8 @@ load_cursor_sprite_gbm_buffer_for_crtc (MetaCursorRendererNative *native,
                                          kms_crtc,
                                          buffer,
                                          transform,
-                                         hotspot);
+                                         hotspot,
+                                         padding);
   return TRUE;
 }
 
@@ -809,13 +827,14 @@ scale_and_transform_cursor_sprite_cpu (MetaCursorRendererNative *cursor_renderer
                                        ClutterCursor            *cursor,
                                        uint8_t                  *pixels,
                                        CoglPixelFormat           pixel_format,
-                                       int                       width,
-                                       int                       height,
-                                       int                       rowstride,
+                                       int                       in_width,
+                                       int                       in_height,
+                                       int                       in_rowstride,
                                        const graphene_matrix_t  *matrix,
                                        CoglPixelFormat           dst_format,
                                        int                       dst_width,
                                        int                       dst_height,
+                                       MtkRectangle              dst_area,
                                        GError                  **error)
 {
   MetaCursorRendererNativePrivate *priv =
@@ -828,11 +847,12 @@ scale_and_transform_cursor_sprite_cpu (MetaCursorRendererNative *cursor_renderer
   g_autoptr (CoglOffscreen) offscreen = NULL;
   g_autoptr (CoglPipeline) pipeline = NULL;
   ClutterColorState *color_state;
+  float dst_x0, dst_y0, dst_x1, dst_y1;
 
   src_texture = cogl_texture_2d_new_from_data (cogl_context,
-                                               width, height,
+                                               in_width, in_height,
                                                pixel_format,
-                                               rowstride,
+                                               in_rowstride,
                                                pixels,
                                                error);
   if (!src_texture)
@@ -845,6 +865,12 @@ scale_and_transform_cursor_sprite_cpu (MetaCursorRendererNative *cursor_renderer
                    dst_width, dst_height);
       return NULL;
     }
+
+  /* Calcualte target coordinates for cursor */
+  dst_x0 = 2 * dst_area.x / (float)(dst_width) - 1;
+  dst_y0 = 2 * dst_area.y / (float)(dst_height) - 1;
+  dst_x1 = 2 * (dst_area.x + dst_area.width) / (float)(dst_width) - 1;
+  dst_y1 = 2 * (dst_area.y + dst_area.height) / (float)(dst_height) - 1;
 
   dst_texture = cogl_texture_2d_new_with_format (cogl_context,
                                                  dst_width,
@@ -875,12 +901,70 @@ scale_and_transform_cursor_sprite_cpu (MetaCursorRendererNative *cursor_renderer
                             0.0f, 0.0f, 0.0f, 0.0f);
   cogl_framebuffer_draw_textured_rectangle (COGL_FRAMEBUFFER (offscreen),
                                             pipeline,
-                                            -1.0f, -1.0f,
-                                            1.0f, 1.0f,
-                                            0.0f, 1.0f,
-                                            1.0f, 0.0f);
+                                            dst_x0, -dst_y0,
+                                            dst_x1, -dst_y1,
+                                            0.0f, 0.0,
+                                            1.0, 1.0f);
 
   return COGL_TEXTURE (g_steal_pointer (&dst_texture));
+}
+
+static MtkRectangle
+calculate_cursor_shift_and_extend(int      *crtc_dst_width,
+                                  int      *crtc_dst_height,
+                                  int      *hot_x,
+                                  int      *hot_y,
+                                  const int padding,
+                                  gboolean  single_crtc)
+{
+  MtkRectangle cursor_area = MTK_RECTANGLE_INIT (0, 0, *crtc_dst_width, *crtc_dst_height);
+
+  /*
+  If limited to a single crtc, the cursors hot spot can not leave the crtc. Due to this
+  fact padding can be applied around the hotspot only while still ensuring, that the
+  intersection with the screen is at least as large as the padding. This reduces the size
+  of the overlay.
+
+  In a multi crtc setup (e.g. multiple screens) a cursors hotspot can leave one screen
+  until the cursor has fully left the screen. To handle this case, the cursor must be
+  padded uniformly with full padding.
+  */
+  if (single_crtc)
+    {
+      /* only add padding around the hotspot */
+      if (*hot_x < padding)
+        {
+          int shift = padding - *hot_x;
+          *hot_x += shift;
+          cursor_area.x += shift;
+          *crtc_dst_width += shift;
+        }
+
+      if (*hot_y < padding)
+        {
+          int shift = padding - *hot_y;
+          *hot_y += shift;
+          cursor_area.y += shift;
+          *crtc_dst_height += shift;
+        }
+
+      *crtc_dst_width = *hot_x + MAX (*crtc_dst_width - *hot_x, padding);
+      *crtc_dst_height = *hot_y + MAX (*crtc_dst_height - *hot_y, padding);
+    }
+  else
+    {
+      /* extend the cursors surface uniformly to include padding */
+      cursor_area.x += padding;
+      cursor_area.y += padding;
+      *crtc_dst_width += 2 * padding;
+      *crtc_dst_height += 2 * padding;
+
+      /* and shift the hotspot */
+      *hot_x += padding;
+      *hot_y += padding;
+    }
+
+  return cursor_area;
 }
 
 static gboolean
@@ -892,7 +976,8 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
                                            int                       width,
                                            int                       height,
                                            int                       rowstride,
-                                           uint32_t                  gbm_format)
+                                           uint32_t                  gbm_format,
+                                           gboolean                  single_crtc)
 {
   MetaCursorRendererNativePrivate *priv =
     meta_cursor_renderer_native_get_instance_private (native);
@@ -1004,7 +1089,9 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
                                          &hot_x, &hot_y);
   hotspot = GRAPHENE_POINT_INIT (hot_x, hot_y);
 
-  if (width != crtc_dst_width || height != crtc_dst_height ||
+  const int crtc_cursor_padding = cursor_renderer_gpu_data->overlay_padding;
+
+  if (crtc_cursor_padding > 0 || width != crtc_dst_width || height != crtc_dst_height ||
       !graphene_matrix_is_identity (&matrix) ||
       gbm_format != cursor_renderer_gpu_data->drm_format ||
       clutter_color_state_needs_mapping (cursor_color_state, target_color_state))
@@ -1013,8 +1100,18 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
       g_autoptr (GError) error = NULL;
       g_autoptr (CoglTexture) texture = NULL;
       g_autofree uint8_t *cursor_data = NULL;
+      MtkRectangle crtc_dst_area;
       int bpp;
       int cursor_rowstride;
+
+      crtc_dst_area = calculate_cursor_shift_and_extend (&crtc_dst_width,
+                                                         &crtc_dst_height,
+                                                         &hot_x,
+                                                         &hot_y,
+                                                         crtc_cursor_padding,
+                                                         single_crtc);
+
+      hotspot = GRAPHENE_POINT_INIT (hot_x, hot_y);
 
       format_info = meta_format_info_from_drm_format (gbm_format);
       if (!format_info)
@@ -1032,6 +1129,7 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
                                                        cursor_renderer_gpu_data->cogl_format,
                                                        crtc_dst_width,
                                                        crtc_dst_height,
+                                                       crtc_dst_area,
                                                        &error);
       if (!texture)
         {
@@ -1052,27 +1150,27 @@ load_scaled_and_transformed_cursor_sprite (MetaCursorRendererNative *native,
       retval =
         load_cursor_sprite_gbm_buffer_for_crtc (native,
                                                 crtc_kms,
-                                                cursor,
                                                 cursor_data,
                                                 crtc_dst_width,
                                                 crtc_dst_height,
                                                 cursor_rowstride,
                                                 &hotspot,
                                                 relative_transform,
-                                                cursor_renderer_gpu_data->drm_format);
+                                                cursor_renderer_gpu_data->drm_format,
+                                                crtc_cursor_padding);
     }
   else
     {
       retval = load_cursor_sprite_gbm_buffer_for_crtc (native,
                                                        crtc_kms,
-                                                       cursor,
                                                        data,
                                                        width,
                                                        height,
                                                        rowstride,
                                                        &hotspot,
                                                        MTK_MONITOR_TRANSFORM_NORMAL,
-                                                       cursor_renderer_gpu_data->drm_format);
+                                                       cursor_renderer_gpu_data->drm_format,
+                                                       0);
     }
 
   return retval;
@@ -1082,7 +1180,8 @@ static gboolean
 realize_cursor_sprite_from_wl_buffer_for_crtc (MetaCursorRenderer *renderer,
                                                MetaCrtcKms        *crtc_kms,
                                                ClutterColorState  *target_color_state,
-                                               MetaCursorWayland  *cursor_wayland)
+                                               MetaCursorWayland  *cursor_wayland,
+                                               gboolean            single_crtc)
 {
   MetaCursorRendererNative *native = META_CURSOR_RENDERER_NATIVE (renderer);
   MetaCursorRendererNativePrivate *priv =
@@ -1091,7 +1190,7 @@ realize_cursor_sprite_from_wl_buffer_for_crtc (MetaCursorRenderer *renderer,
   MetaGpu *gpu = meta_crtc_get_gpu (META_CRTC (crtc_kms));
   MetaGpuKms *gpu_kms = META_GPU_KMS (gpu);
   CoglTexture *texture;
-  uint width, height;
+  int width, height;
   MetaWaylandBuffer *buffer;
   struct wl_shm_buffer *shm_buffer;
 
@@ -1137,7 +1236,8 @@ realize_cursor_sprite_from_wl_buffer_for_crtc (MetaCursorRenderer *renderer,
                                                           width,
                                                           height,
                                                           rowstride,
-                                                          gbm_format);
+                                                          gbm_format,
+                                                          single_crtc);
 
       wl_shm_buffer_end_access (shm_buffer);
 
@@ -1219,7 +1319,8 @@ realize_cursor_sprite_from_wl_buffer_for_crtc (MetaCursorRenderer *renderer,
                                              kms_crtc,
                                              META_DRM_BUFFER (buffer_gbm),
                                              MTK_MONITOR_TRANSFORM_NORMAL,
-                                             &GRAPHENE_POINT_INIT (hot_x, hot_y));
+                                             &GRAPHENE_POINT_INIT (hot_x, hot_y),
+                                             0);
 
       return TRUE;
     }
@@ -1229,7 +1330,8 @@ static gboolean
 realize_cursor_sprite_from_xcursor_for_crtc (MetaCursorRenderer *renderer,
                                              MetaCrtcKms        *crtc_kms,
                                              ClutterColorState  *target_color_state,
-                                             MetaCursorXcursor  *cursor_xcursor)
+                                             MetaCursorXcursor  *cursor_xcursor,
+                                             gboolean            single_crtc)
 {
   MetaCursorRendererNative *native = META_CURSOR_RENDERER_NATIVE (renderer);
   ClutterCursor *cursor = CLUTTER_CURSOR (cursor_xcursor);
@@ -1245,14 +1347,16 @@ realize_cursor_sprite_from_xcursor_for_crtc (MetaCursorRenderer *renderer,
                                                     xc_image->width,
                                                     xc_image->height,
                                                     xc_image->width * 4,
-                                                    GBM_FORMAT_ARGB8888);
+                                                    GBM_FORMAT_ARGB8888,
+                                                    single_crtc);
 }
 
 static gboolean
 realize_cursor_sprite_for_crtc (MetaCursorRenderer *renderer,
                                 MetaCrtcKms        *crtc_kms,
                                 ClutterColorState  *target_color_state,
-                                ClutterCursor      *cursor)
+                                ClutterCursor      *cursor,
+                                gboolean            single_crtc)
 {
   MetaKmsCrtc *kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
   MetaKmsDevice *kms_device = meta_kms_crtc_get_device (kms_crtc);
@@ -1271,7 +1375,8 @@ realize_cursor_sprite_for_crtc (MetaCursorRenderer *renderer,
       return realize_cursor_sprite_from_xcursor_for_crtc (renderer,
                                                           crtc_kms,
                                                           target_color_state,
-                                                          cursor_xcursor);
+                                                          cursor_xcursor,
+                                                          single_crtc);
     }
   else if (META_IS_CURSOR_WAYLAND (cursor))
     {
@@ -1280,7 +1385,8 @@ realize_cursor_sprite_for_crtc (MetaCursorRenderer *renderer,
       return realize_cursor_sprite_from_wl_buffer_for_crtc (renderer,
                                                             crtc_kms,
                                                             target_color_state,
-                                                            cursor_wayland);
+                                                            cursor_wayland,
+                                                            single_crtc);
     }
   else
     {
@@ -1319,13 +1425,20 @@ cursor_planes_support_format (MetaKmsDevice  *kms_device,
                               const uint32_t  format)
 {
   gboolean supported = FALSE;
+  gboolean use_overlays;
   GList *l;
+
+  use_overlays = meta_kms_device_get_flags (kms_device) &
+                 META_KMS_DEVICE_FLAG_PADDED_CURSOR_ON_OVERLAY;
 
   for (l = meta_kms_device_get_planes (kms_device); l; l = l->next)
     {
       MetaKmsPlane *plane = l->data;
+      MetaKmsPlaneType plane_type = meta_kms_plane_get_plane_type (plane);
+      gboolean is_cursor_plane = plane_type == META_KMS_PLANE_TYPE_CURSOR
+                                 || (use_overlays && plane_type == META_KMS_PLANE_TYPE_OVERLAY);
 
-      if (meta_kms_plane_get_plane_type (plane) != META_KMS_PLANE_TYPE_CURSOR)
+      if (!is_cursor_plane)
         continue;
 
       if (!meta_kms_plane_is_format_supported (plane, format))
@@ -1411,6 +1524,13 @@ init_hw_cursor_support_for_gpu (MetaGpuKms *gpu_kms)
   cursor_renderer_gpu_data->use_gbm = gbm_device != NULL;
   cursor_renderer_gpu_data->drm_format = format_info->drm_format;
   cursor_renderer_gpu_data->cogl_format = format_info->cogl_format;
+
+  if (meta_kms_device_get_flags (kms_device) &
+      META_KMS_DEVICE_FLAG_PADDED_CURSOR_ON_OVERLAY)
+    {
+      cursor_renderer_gpu_data->use_overlay = true;
+      cursor_renderer_gpu_data->overlay_padding = 32;
+    }
 
   meta_topic (META_DEBUG_KMS,
               "Using cursor plane format %s (0x%x) for %s, use_gbm=%d",

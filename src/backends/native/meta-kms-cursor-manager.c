@@ -15,6 +15,9 @@
  * along with this program; if not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "backends/native/meta-kms-device.h"
+#include "backends/native/meta-kms-impl-device.h"
+#include "backends/native/meta-kms-types.h"
 #include "config.h"
 
 #include "backends/native/meta-kms-cursor-manager.h"
@@ -52,6 +55,7 @@ typedef struct _CrtcStateImpl
   MtkMonitorTransform transform;
   MetaDrmBuffer *buffer;
   graphene_point_t hotspot;
+  int cursor_padding;
 
   gboolean cursor_invalidated;
   gboolean force_update;
@@ -267,6 +271,7 @@ calculate_cursor_rect (CrtcStateImpl          *crtc_state_impl,
 {
   int crtc_x, crtc_y, crtc_width, crtc_height;
   int buffer_width, buffer_height;
+  int cursor_padding;
   graphene_rect_t cursor_rect;
 
   crtc_x = (int) ((x - crtc_state_impl->layout.origin.x) * crtc_state_impl->scale);
@@ -293,10 +298,13 @@ calculate_cursor_rect (CrtcStateImpl          *crtc_state_impl,
       .height = buffer_height,
     },
   };
-  if (cursor_rect.origin.x + cursor_rect.size.width > 0.0 &&
-      cursor_rect.origin.y + cursor_rect.size.height > 0.0 &&
-      cursor_rect.origin.x < crtc_width &&
-      cursor_rect.origin.y < crtc_height)
+
+  cursor_padding = crtc_state_impl->cursor_padding;
+
+  if (cursor_rect.origin.x + cursor_rect.size.width - cursor_padding >= 0.0 &&
+      cursor_rect.origin.y + cursor_rect.size.height - cursor_padding >= 0.0 &&
+      cursor_rect.origin.x + cursor_padding < crtc_width &&
+      cursor_rect.origin.y + cursor_padding < crtc_height)
     {
       if (out_cursor_rect)
         *out_cursor_rect = cursor_rect;
@@ -755,6 +763,7 @@ typedef struct
   MetaDrmBuffer *buffer;
   MtkMonitorTransform transform;
   graphene_point_t hotspot;
+  int padding;
 } UpdateSpriteData;
 
 static gpointer
@@ -778,6 +787,7 @@ update_sprite_in_impl (MetaThreadImpl  *thread_impl,
   old_buffer = g_steal_pointer (&crtc_state_impl->buffer);
   crtc_state_impl->buffer = g_steal_pointer (&data->buffer);
   crtc_state_impl->transform = data->transform;
+  crtc_state_impl->cursor_padding = data->padding;
   crtc_state_impl->hotspot = data->hotspot;
   crtc_state_impl->cursor_invalidated = TRUE;
 
@@ -801,7 +811,8 @@ meta_kms_cursor_manager_update_sprite (MetaKmsCursorManager   *cursor_manager,
                                        MetaKmsCrtc            *crtc,
                                        MetaDrmBuffer          *buffer,
                                        MtkMonitorTransform     transform,
-                                       const graphene_point_t *hotspot)
+                                       const graphene_point_t *hotspot,
+                                       int                     padding)
 {
   UpdateSpriteData *data;
 
@@ -809,6 +820,7 @@ meta_kms_cursor_manager_update_sprite (MetaKmsCursorManager   *cursor_manager,
   data->crtc = crtc;
   data->buffer = buffer ? g_object_ref (buffer) : NULL;
   data->transform = transform;
+  data->padding = padding;
   if (hotspot)
     data->hotspot = *hotspot;
 

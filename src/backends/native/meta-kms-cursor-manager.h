@@ -56,7 +56,8 @@ void meta_kms_cursor_manager_update_sprite (MetaKmsCursorManager   *cursor_manag
                                             MetaKmsCrtc            *crtc,
                                             MetaDrmBuffer          *buffer,
                                             MtkMonitorTransform     transform,
-                                            const graphene_point_t *hotspot);
+                                            const graphene_point_t *hotspot,
+                                            int                     padding);
 
 META_EXPORT_TEST
 void meta_kms_cursor_manager_update_crtc_layout (MetaKmsCursorManager *cursor_manager,

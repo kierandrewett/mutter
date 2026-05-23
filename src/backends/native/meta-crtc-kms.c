@@ -253,7 +253,10 @@ is_plane_assigned (MetaKmsPlane     *plane,
             return TRUE;
           break;
         case META_KMS_PLANE_TYPE_OVERLAY:
-          g_assert_not_reached ();
+          /* there is an apple quirk where we use an overlay plane for our cursor */
+          if (kms_assignment->cursor_plane == plane)
+            return TRUE;
+          break;
         }
     }
 
@@ -264,16 +267,20 @@ static MetaKmsPlane *
 crtc_assigned_plane (MetaCrtcKms      *crtc_kms,
                      MetaKmsPlaneType  kms_plane_type)
 {
-  switch (kms_plane_type)
+  int i;
+  MetaKmsPlane*planes[2] = {
+    crtc_kms->assigned_primary_plane,
+    crtc_kms->assigned_cursor_plane,
+  };
+
+  for (i = 0; i < G_N_ELEMENTS (planes); i++)
     {
-    case META_KMS_PLANE_TYPE_PRIMARY:
-      return crtc_kms->assigned_primary_plane;
-    case META_KMS_PLANE_TYPE_CURSOR:
-      return crtc_kms->assigned_cursor_plane;
-    case META_KMS_PLANE_TYPE_OVERLAY:
-    default:
-      g_assert_not_reached ();
+      MetaKmsPlane *plane = planes[i];
+      if (plane && meta_kms_plane_get_plane_type (plane) == kms_plane_type)
+        return plane;
     }
+
+  return NULL;
 }
 
 static gboolean
@@ -357,6 +364,8 @@ meta_crtc_kms_assign_extra (MetaCrtc            *crtc,
                             GError             **error)
 {
   MetaCrtcKms *crtc_kms = META_CRTC_KMS (crtc);
+  MetaKmsCrtc *kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
+  MetaKmsDevice *kms_device = meta_kms_crtc_get_device (kms_crtc);
   MetaKmsPlane *primary_plane;
   MetaKmsPlane *cursor_plane;
   CrtcKmsAssignment *kms_assignment;
@@ -365,9 +374,6 @@ meta_crtc_kms_assign_extra (MetaCrtc            *crtc,
                                          crtc_assignments);
   if (!primary_plane)
     {
-      MetaKmsCrtc *kms_crtc = meta_crtc_kms_get_kms_crtc (crtc_kms);
-      MetaKmsDevice *kms_device = meta_kms_crtc_get_device (kms_crtc);
-
       g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
                    "No available primary plane found for CRTC %u (%s)",
                    meta_kms_crtc_get_id (kms_crtc),
@@ -377,6 +383,14 @@ meta_crtc_kms_assign_extra (MetaCrtc            *crtc,
 
   cursor_plane = find_unassigned_plane (crtc_kms, META_KMS_PLANE_TYPE_CURSOR,
                                         crtc_assignments);
+
+  if (!cursor_plane && meta_kms_device_get_flags (kms_device)
+      & META_KMS_DEVICE_FLAG_PADDED_CURSOR_ON_OVERLAY)
+    {
+      g_info ("No cursor plane found, but we can try an overlay plane for the cursor");
+      cursor_plane = find_unassigned_plane (crtc_kms, META_KMS_PLANE_TYPE_OVERLAY,
+                                            crtc_assignments);
+    }
 
   kms_assignment = g_new0 (CrtcKmsAssignment, 1);
   kms_assignment->primary_plane = primary_plane;
