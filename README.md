@@ -1,4 +1,29 @@
-# Mutter
+# Mutter — kierandrewett fork
+
+**Used by:** [kierandrewett/screen-mirror](https://github.com/kierandrewett/screen-mirror)
+— consumes the per-key D-Bus signal added by this fork's
+[meta-wayland-keyboard.c patch](https://github.com/kierandrewett/mutter/blob/jailbreak/src/wayland/meta-wayland-keyboard.c)
+to render a typed-key overlay on its mirror output. Pair with the
+matching [kierandrewett/gnome-shell jailbreak](https://github.com/kierandrewett/gnome-shell/tree/jailbreak).
+
+## What this fork adds
+
+Every Wayland key event broadcasts on the session bus as:
+
+- path: `/dev/kieran/mutter/keys`
+- iface: `dev.kieran.mutter.Keys`
+- signal: `Event(uuub)` — keysym, ClutterModifierType state, unicode
+  char, is_press
+
+so userspace tools can observe global key input without `/dev/input`
+access or AT-SPI (which is restricted to focused-app keys on
+Wayland).
+
+Built and installed as a drop-in replacement for the Fedora `mutter`
+package via the SPEC + patch in
+[kierandrewett/screen-mirror's `fork-build-mutter/`](https://github.com/kierandrewett/screen-mirror/tree/master/fork-build-mutter).
+
+---
 
 Mutter is a Wayland display server and X11 window manager and compositor library.
 
