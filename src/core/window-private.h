@@ -640,6 +640,8 @@ struct _MetaWindowClass
   MetaGravity (* get_gravity) (MetaWindow *window);
 
   void (* save_rect) (MetaWindow *window);
+
+  void (* notify_monitors_changed) (MetaWindow *window);
 };
 
 void        meta_window_unmanage           (MetaWindow  *window,
@@ -661,7 +663,6 @@ void        meta_window_restore_tile       (MetaWindow        *window,
                                             int                height);
 void        meta_window_queue_auto_maximize (MetaWindow       *window);
 
-void        meta_window_make_fullscreen_internal (MetaWindow    *window);
 void        meta_window_update_fullscreen_monitors (MetaWindow         *window,
                                                     MetaLogicalMonitor *top,
                                                     MetaLogicalMonitor *bottom,
@@ -740,7 +741,8 @@ int meta_window_stack_position_compare (gconstpointer window_a,
 void meta_window_set_user_time (MetaWindow *window,
                                 guint32     timestamp);
 
-void meta_window_update_for_monitors_changed (MetaWindow *window);
+void meta_window_notify_monitors_changed (MetaWindow *window);
+
 void meta_window_on_all_workspaces_changed (MetaWindow *window);
 
 gboolean meta_window_can_tile_side_by_side   (MetaWindow *window,
@@ -921,6 +923,9 @@ gboolean meta_window_is_tiled_right (MetaWindow *window);
 void meta_window_update_tile_fraction (MetaWindow *window,
                                        int         new_w,
                                        int         new_h);
+
+void meta_window_process_config (MetaWindow       *window,
+                                 MetaWindowConfig *config);
 
 void meta_window_apply_config (MetaWindow           *window,
                                MetaWindowConfig     *config,

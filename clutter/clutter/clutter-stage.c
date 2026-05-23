@@ -107,8 +107,6 @@ typedef struct _ClutterStagePrivate
 
   GSList *pending_relayouts;
 
-  int update_freeze_count;
-
   gboolean update_scheduled;
 
   GPtrArray *all_active_gestures;
@@ -3590,4 +3588,11 @@ clutter_stage_update_devices_in_view (ClutterStage     *stage,
   clutter_stage_foreach_sprite (stage,
                                 update_devices_in_view_foreach_cb,
                                 view);
+}
+
+void
+clutter_stage_layout (ClutterStage *stage)
+{
+  clutter_stage_maybe_relayout (CLUTTER_ACTOR (stage));
+  clutter_stage_finish_layout (stage);
 }

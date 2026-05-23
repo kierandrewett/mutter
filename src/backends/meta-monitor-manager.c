@@ -82,9 +82,9 @@ static GParamSpec *obj_props[PROP_LAST];
 
 enum
 {
-  MONITORS_CHANGED,
-  MONITORS_CHANGED_INTERNAL,
   MONITORS_CHANGING,
+  MONITORS_CHANGED_INTERNAL,
+  MONITORS_CHANGED,
   POWER_SAVE_MODE_CHANGED,
   CONFIRM_DISPLAY_CHANGE,
   MONITOR_PRIVACY_SCREEN_CHANGED,
@@ -1272,6 +1272,9 @@ ensure_monitor_backlights (MetaMonitorManager *manager)
 static void
 meta_monitor_manager_notify_monitors_changed (MetaMonitorManager *manager)
 {
+  MetaBackend *backend = meta_monitor_manager_get_backend (manager);
+  ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
+
   ensure_monitor_color_devices (manager);
   ensure_monitor_backlights (manager);
 
@@ -1282,6 +1285,7 @@ meta_monitor_manager_notify_monitors_changed (MetaMonitorManager *manager)
   meta_backend_monitors_changed (manager->backend);
 
   g_signal_emit (manager, signals[MONITORS_CHANGED_INTERNAL], 0);
+  clutter_stage_layout (stage);
   g_signal_emit (manager, signals[MONITORS_CHANGED], 0);
 
   meta_dbus_display_config_emit_monitors_changed (manager->display_config);
@@ -1506,14 +1510,30 @@ meta_monitor_manager_class_init (MetaMonitorManagerClass *klass)
   klass->read_edid = meta_monitor_manager_real_read_edid;
   klass->read_current_state = meta_monitor_manager_real_read_current_state;
 
-  signals[MONITORS_CHANGED] =
-    g_signal_new ("monitors-changed",
+  /**
+   * MetaMonitorManager::monitors-changing:
+   * @monitor_manager: a #MetaMonitorManager
+   *
+   * Signal emitted early when the monitor setup changes. Should be used to
+   * update state that subsequent steps have a hard dependency on being up to
+   * date.
+   */
+  signals[MONITORS_CHANGING] =
+    g_signal_new ("monitors-changing",
                   G_TYPE_FROM_CLASS (object_class),
                   G_SIGNAL_RUN_LAST,
                   0,
                   NULL, NULL, NULL,
                   G_TYPE_NONE, 0);
 
+  /**
+   * MetaMonitorManager::monitors-changed-internal:
+   * @monitor_manager: a #MetaMonitorManager
+   *
+   * Signalled as a first out of two signals after monitors have changed.
+   * Should be used for updating internal compositing state, e.g. things that
+   * will effect layout.
+   */
   signals[MONITORS_CHANGED_INTERNAL] =
     g_signal_new ("monitors-changed-internal",
                   G_TYPE_FROM_CLASS (object_class),
@@ -1522,8 +1542,16 @@ meta_monitor_manager_class_init (MetaMonitorManagerClass *klass)
                   NULL, NULL, NULL,
                   G_TYPE_NONE, 0);
 
-  signals[MONITORS_CHANGING] =
-    g_signal_new ("monitors-changing",
+  /**
+   * MetaMonitorManager::monitors-changed:
+   * @monitor_manager: a #MetaMonitorManager
+   *
+   * Signalled as the last of the two signals after monitors have changed.
+   * Any layout queued during 'monitors-changed-internal' will have have been
+   * performed.
+   */
+  signals[MONITORS_CHANGED] =
+    g_signal_new ("monitors-changed",
                   G_TYPE_FROM_CLASS (object_class),
                   G_SIGNAL_RUN_LAST,
                   0,
